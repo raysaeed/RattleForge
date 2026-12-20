@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize};
 use std::sync::{Arc, Mutex};
 
 /// The bytes that the process may map: of address space, or of data if that is less.
+#[cfg(not(target_family = "wasm"))]
 pub fn address_space() -> usize {
     let most = [libc::RLIMIT_AS, libc::RLIMIT_DATA].map(|of| {
         let mut limit = libc::rlimit {
@@ -26,6 +27,20 @@ pub fn address_space() -> usize {
         limit.rlim_cur as usize
     });
     most[0].min(most[1])
+}
+
+/// On WebAssembly there is no `getrlimit` or lazy virtual memory overcommit. Report a 512 MiB
+/// ceiling on `wasm32` so session tables size their heap allocations within linear memory.
+#[cfg(target_family = "wasm")]
+pub fn address_space() -> usize {
+    #[cfg(target_pointer_width = "32")]
+    {
+        512 << 20
+    }
+    #[cfg(not(target_pointer_width = "32"))]
+    {
+        usize::MAX
+    }
 }
 
 /// Whether the process may map less than 64 TiB.
@@ -47,7 +62,10 @@ mod os {
     pub const AHEAD: Option<i32> = Some(libc::MADV_POPULATE_WRITE);
 }
 
-#[cfg(not(all(target_os = "linux", not(antt_any_unix))))]
+#[cfg(all(
+    not(target_family = "wasm"),
+    not(all(target_os = "linux", not(antt_any_unix)))
+))]
 mod os {
     pub const THERE: i32 = 0;
     pub const ZEROED: Option<i32> = None;
@@ -60,6 +78,7 @@ fn reserve<T>(len: usize) -> Option<*mut T> {
 }
 
 /// The same in bytes, at the address `at` and nowhere else, unless that is 0.
+#[cfg(not(target_family = "wasm"))]
 fn map(at: usize, bytes: usize) -> Option<*mut u8> {
     let there = if at == 0 { 0 } else { os::THERE };
     let flags = libc::MAP_PRIVATE | libc::MAP_ANON | libc::MAP_NORESERVE | there;
@@ -81,6 +100,39 @@ fn map(at: usize, bytes: usize) -> Option<*mut u8> {
         return None;
     }
     (p != libc::MAP_FAILED).then_some(p.cast())
+}
+
+#[cfg(not(target_family = "wasm"))]
+unsafe fn unmap(ptr: *mut u8, bytes: usize) {
+    // SAFETY: the caller guarantees `ptr` came from `map` with `bytes` and is no longer borrowed.
+    unsafe { libc::munmap(ptr.cast(), bytes) };
+}
+
+#[cfg(target_family = "wasm")]
+const WASM_ALIGN: usize = 8;
+
+/// Heap-backed zeroed allocation on WebAssembly (`at != 0` cannot be satisfied without `mmap`).
+#[cfg(target_family = "wasm")]
+fn map(at: usize, bytes: usize) -> Option<*mut u8> {
+    if at != 0 || bytes == 0 {
+        return None;
+    }
+    let layout = std::alloc::Layout::from_size_align(bytes, WASM_ALIGN).ok()?;
+    // SAFETY: `bytes > 0` and `WASM_ALIGN` is a valid power-of-two alignment.
+    let p = unsafe { std::alloc::alloc_zeroed(layout) };
+    (!p.is_null()).then_some(p)
+}
+
+#[cfg(target_family = "wasm")]
+unsafe fn unmap(ptr: *mut u8, bytes: usize) {
+    if bytes == 0 {
+        return;
+    }
+    // SAFETY: the caller guarantees `ptr` came from `map(0, bytes)` and is no longer borrowed.
+    unsafe {
+        let layout = std::alloc::Layout::from_size_align_unchecked(bytes, WASM_ALIGN);
+        std::alloc::dealloc(ptr, layout);
+    }
 }
 
 /// What threads write, on cache lines of its own.
@@ -206,10 +258,15 @@ impl Words {
     /// All that was written into the chunk is taken back, and the pages past so many words are given back.
     pub fn take_back(&self, chunk: &mut Chunk, kept: usize) {
         assert!(chunk.end <= self.mask() + 1);
-        let at = |place: usize| self.base.addr() + 4 * place;
-        if chunk.next > chunk.first + kept {
-            give_back(self.base, pages(at(chunk.first + kept), at(chunk.next)));
+        #[cfg(not(target_family = "wasm"))]
+        {
+            let at = |place: usize| self.base.addr() + 4 * place;
+            if chunk.next > chunk.first + kept {
+                give_back(self.base, pages(at(chunk.first + kept), at(chunk.next)));
+            }
         }
+        #[cfg(target_family = "wasm")]
+        let _ = kept;
         chunk.next = chunk.first;
     }
 
@@ -279,7 +336,7 @@ impl Words {
 impl Drop for Words {
     fn drop(&mut self) {
         // SAFETY: the mapping is this value's own, and no borrow of it is left.
-        unsafe { libc::munmap(self.base.cast(), mapped(self.mask() + 1)) };
+        unsafe { unmap(self.base.cast(), mapped(self.mask() + 1)) };
     }
 }
 
@@ -339,6 +396,7 @@ impl<'h> Room<'h> {
 }
 
 /// The whole pages between two addresses.
+#[cfg(not(target_family = "wasm"))]
 fn pages(from: usize, to: usize) -> Range<usize> {
     // SAFETY: it reads a number.
     let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as usize;
@@ -347,6 +405,7 @@ fn pages(from: usize, to: usize) -> Range<usize> {
 
 /// Whether these pages of the memory to which `among` points were given back. On Linux they then read as zero; elsewhere only if they
 /// were zero before.
+#[cfg(not(target_family = "wasm"))]
 fn give_back<T>(among: *const T, pages: Range<usize>) -> bool {
     let (from, how) = (
         among.with_addr(pages.start).cast_mut().cast(),
@@ -358,13 +417,18 @@ fn give_back<T>(among: *const T, pages: Range<usize>) -> bool {
 
 /// Asks for the pages at once, which are about to be written. (An older system refuses, and nothing is lost.)
 pub fn commit(words: &[Cell<u64>]) {
-    let all = words.as_ptr_range();
-    let whole = pages(all.start.addr(), all.end.addr());
-    let from = all.start.with_addr(whole.start).cast_mut().cast();
-    if let Some(how) = os::AHEAD {
-        // SAFETY: it changes no content.
-        unsafe { libc::madvise(from, whole.len(), how) };
+    #[cfg(not(target_family = "wasm"))]
+    {
+        let all = words.as_ptr_range();
+        let whole = pages(all.start.addr(), all.end.addr());
+        let from = all.start.with_addr(whole.start).cast_mut().cast();
+        if let Some(how) = os::AHEAD {
+            // SAFETY: it changes no content.
+            unsafe { libc::madvise(from, whole.len(), how) };
+        }
     }
+    #[cfg(target_family = "wasm")]
+    let _ = words;
 }
 
 /// Sets the words to zero, and gives their whole pages back.
@@ -372,27 +436,34 @@ pub fn release(words: &[Cell<u64>]) {
     if words.is_empty() {
         return;
     }
-    let all = words.as_ptr_range();
-    let whole = pages(all.start.addr(), all.end.addr());
-    let [from, to] = [whole.start, whole.end].map(|at| (at - all.start.addr()) / 8);
-    if os::ZEROED.is_none() {
-        words[from..to].iter().for_each(|w| w.set(0));
+    #[cfg(target_family = "wasm")]
+    {
+        words.iter().for_each(|w| w.set(0));
     }
-    let gone = if give_back(all.start, whole) {
-        to
-    } else {
-        from
-    };
-    words[..from]
-        .iter()
-        .chain(&words[gone..])
-        .for_each(|w| w.set(0));
+    #[cfg(not(target_family = "wasm"))]
+    {
+        let all = words.as_ptr_range();
+        let whole = pages(all.start.addr(), all.end.addr());
+        let [from, to] = [whole.start, whole.end].map(|at| (at - all.start.addr()) / 8);
+        if os::ZEROED.is_none() {
+            words[from..to].iter().for_each(|w| w.set(0));
+        }
+        let gone = if give_back(all.start, whole) {
+            to
+        } else {
+            from
+        };
+        words[..from]
+            .iter()
+            .chain(&words[gone..])
+            .for_each(|w| w.set(0));
+    }
 }
 
 impl Drop for Cells {
     fn drop(&mut self) {
         // SAFETY: the mapping is this value's own, and no borrow of it is left.
-        unsafe { libc::munmap(self.0.cast(), self.1.get() * 8) };
+        unsafe { unmap(self.0.cast(), self.1.get() * 8) };
     }
 }
 
@@ -426,7 +497,7 @@ impl<T: Atomic> std::ops::Deref for Table<T> {
 impl<T> Drop for Table<T> {
     fn drop(&mut self) {
         // SAFETY: the mapping is this value's own, and no borrow of it is left.
-        unsafe { libc::munmap(self.0.cast(), self.1 * size_of::<T>()) };
+        unsafe { unmap(self.0.cast(), self.1 * size_of::<T>()) };
     }
 }
 
