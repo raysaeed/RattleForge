@@ -9,10 +9,12 @@
 //! and exits on; nothing faults later on that account.
 
 use std::ptr::NonNull;
+#[cfg(not(target_family = "wasm"))]
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// How much of the reservation is made writable at a time: large enough that the system call
 /// is rare (one per 64 MiB written), small enough that commit charge tracks use.
+#[cfg(not(target_family = "wasm"))]
 const CHUNK: usize = 64 << 20;
 
 /// True only under Miri (`cargo miri` alone sets `cfg(miri)`), which checks the crate's `unsafe`
@@ -21,7 +23,20 @@ const CHUNK: usize = 64 << 20;
 /// reservation is mapped accessible at once and [`Region::ensure_writable`] only moves the
 /// frontier. `false` in every other build, where its two uses fold away — and harmless were it
 /// ever true of one.
+#[cfg(not(target_family = "wasm"))]
 const MIRI: bool = cfg!(miri);
+
+#[cfg(target_family = "wasm")]
+fn wasm_enomem() -> i32 {
+    #[cfg(target_os = "wasi")]
+    {
+        libc::ENOMEM
+    }
+    #[cfg(not(target_os = "wasi"))]
+    {
+        12
+    }
+}
 
 /// Why a reservation failed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -54,11 +69,15 @@ impl std::fmt::Display for ReserveError {
                 } else {
                     write!(f, "cannot reserve {} MiB", bytes.div_ceil(1 << 20))?;
                 }
+                #[cfg(not(target_family = "wasm"))]
+                let is_enomem = errno == libc::ENOMEM;
+                #[cfg(target_family = "wasm")]
+                let is_enomem = errno == wasm_enomem();
                 write!(
                     f,
                     " of address space: {}{}",
                     std::io::Error::from_raw_os_error(errno),
-                    if errno == libc::ENOMEM {
+                    if is_enomem {
                         " — an address-space limit such as ulimit -v is the usual cause"
                     } else {
                         ""
@@ -92,6 +111,7 @@ impl std::error::Error for ReserveError {}
 /// The process's address-space limit (`RLIMIT_AS`, what `ulimit -v` sets), in bytes, if it
 /// has a finite one: what every reservation here counts against. For a caller sizing its
 /// reservations to fit (antt's default arena under a limit).
+#[cfg(not(target_family = "wasm"))]
 pub fn address_space_limit() -> Option<usize> {
     let mut rl = libc::rlimit {
         rlim_cur: 0,
@@ -106,9 +126,26 @@ pub fn address_space_limit() -> Option<usize> {
     usize::try_from(rl.rlim_cur).ok()
 }
 
+/// On WebAssembly there is no `getrlimit(RLIMIT_AS)` and no lazy `PROT_NONE` overcommit: every
+/// reserved byte is backed by linear memory immediately. On `wasm32` (4 GiB hard ceiling),
+/// report a 512 MiB budget so `ArenaCapacity::for_this_process` sizes the term arena to
+/// ~128 MiB rather than attempting `ArenaCapacity::LARGE` (~27 GiB).
+#[cfg(target_family = "wasm")]
+pub fn address_space_limit() -> Option<usize> {
+    #[cfg(target_pointer_width = "32")]
+    {
+        Some(512 << 20)
+    }
+    #[cfg(not(target_pointer_width = "32"))]
+    {
+        None
+    }
+}
+
 /// One anonymous private mapping: `len` bytes (whole pages) from `start`, of which the first
 /// `writable` (a multiple of `CHUNK`, or `len`) are `PROT_READ | PROT_WRITE` and the rest
 /// `PROT_NONE` (under Miri all of it is accessible: see `MIRI`). Unmapped on drop.
+#[cfg(not(target_family = "wasm"))]
 pub(crate) struct Region {
     start: NonNull<u8>,
     len: usize,
@@ -119,6 +156,7 @@ pub(crate) struct Region {
     writable: AtomicUsize,
 }
 
+#[cfg(not(target_family = "wasm"))]
 impl Region {
     /// Reserve `bytes` (rounded up to whole pages) aligned to at least `align`.
     pub(crate) fn reserve(bytes: usize, align: usize) -> Result<Region, ReserveError> {
@@ -217,6 +255,7 @@ impl Region {
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 impl Drop for Region {
     fn drop(&mut self) {
         // SAFETY: start/len are exactly the mapping reserve made; it is unmapped once, here,
@@ -227,12 +266,71 @@ impl Drop for Region {
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn page_size() -> usize {
     // SAFETY: sysconf has no preconditions.
     let p = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
     usize::try_from(p).ok().filter(|&p| p > 0).unwrap_or(4096)
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn errno() -> i32 {
     std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
+}
+
+/// Heap-backed fixed-address zeroed region on WebAssembly, where `mmap`/`mprotect` do not exist.
+#[cfg(target_family = "wasm")]
+pub(crate) struct Region {
+    start: NonNull<u8>,
+    len: usize,
+    align: usize,
+}
+
+#[cfg(target_family = "wasm")]
+impl Region {
+    /// Allocate `bytes` zeroed on the heap, aligned to at least `align`.
+    pub(crate) fn reserve(bytes: usize, align: usize) -> Result<Region, ReserveError> {
+        let align = align.max(8);
+        assert!(
+            align.is_power_of_two(),
+            "alignment {align} is not a power of two"
+        );
+        let len = bytes.max(1);
+        let layout =
+            std::alloc::Layout::from_size_align(len, align).map_err(|_| ReserveError::TooLarge)?;
+        // SAFETY: `layout` has non-zero size (`len >= 1`) and valid power-of-two alignment.
+        let p = unsafe { std::alloc::alloc_zeroed(layout) };
+        let Some(start) = NonNull::new(p) else {
+            return Err(ReserveError::Refused {
+                bytes: len,
+                errno: wasm_enomem(),
+            });
+        };
+        Ok(Region { start, len, align })
+    }
+
+    pub(crate) fn start(&self) -> NonNull<u8> {
+        self.start
+    }
+
+    #[inline]
+    pub(crate) fn ensure_writable(&self, upto: usize) -> Result<(), i32> {
+        assert!(
+            upto <= self.len,
+            "asked to make bytes writable past the reservation's end"
+        );
+        Ok(())
+    }
+}
+
+#[cfg(target_family = "wasm")]
+impl Drop for Region {
+    fn drop(&mut self) {
+        // SAFETY: `self.start` was allocated by `alloc_zeroed` with `(self.len, self.align)`,
+        // and is freed once here when the last owner drops.
+        unsafe {
+            let layout = std::alloc::Layout::from_size_align_unchecked(self.len, self.align);
+            std::alloc::dealloc(self.start.as_ptr(), layout);
+        }
+    }
 }
