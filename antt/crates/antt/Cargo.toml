@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 antt-cli = { path = "../antt-cli" }
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
 # the process allocator
 mimalloc.workspace = true
 

@@ -18,6 +18,7 @@ use antt_terms::syntax::{ConRef, SortRef};
 use antt_text::copy::Referent;
 use std::process::ExitCode;
 
+#[cfg(not(target_family = "wasm"))]
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 

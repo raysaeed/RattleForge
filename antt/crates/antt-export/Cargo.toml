@@ -15,6 +15,8 @@ antt-elab = { path = "../antt-elab" }
 antt-native = { path = "../antt-native" }
 antt-terms = { path = "../antt-terms" }
 antt-text = { path = "../antt-text" }
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
 mimalloc.workspace = true
 
 # Named for this crate, so that no two packages have a target of one name.
