@@ -10,12 +10,20 @@
 /// End this process NOW with `code`: no destructors, no atexit handlers, no flushing beyond what
 /// the caller did. For a thread that must end the whole process (the watcher of what the process holds).
 pub fn exit_now(code: u8) -> ! {
+    #[cfg(not(target_family = "wasm"))]
     // SAFETY: _exit never returns and touches no Rust state.
-    unsafe { libc::_exit(i32::from(code)) }
+    unsafe {
+        libc::_exit(i32::from(code))
+    }
+    #[cfg(target_family = "wasm")]
+    {
+        std::process::exit(i32::from(code))
+    }
 }
 
 /// Install `handler` for `sig` (SIG_IGN, SIG_DFL or a function), asserting in debug builds that the
 /// kernel accepted it.
+#[cfg(not(target_family = "wasm"))]
 fn set_signal(sig: libc::c_int, handler: libc::sighandler_t) {
     // SAFETY: signal(2) with a valid disposition; installing one has no memory preconditions
     // (what a HANDLER may do is argued where the handler is defined).
@@ -43,6 +51,7 @@ fn set_signal(sig: libc::c_int, handler: libc::sighandler_t) {
 /// two apart.
 ///
 /// Forked children inherit the handler, and the forking thread's `errno`. Call it once; a second call changes nothing.
+#[cfg(not(target_family = "wasm"))]
 pub fn exit_where_memory_ran_out(code: u8, says: &'static str) {
     static ENDS: std::sync::OnceLock<(u8, &'static str)> = std::sync::OnceLock::new();
     if ENDS.set((code, says)).is_err() {
@@ -71,6 +80,11 @@ pub fn exit_where_memory_ran_out(code: u8, says: &'static str) {
     );
 }
 
+/// WebAssembly/WASI has no POSIX signals (`SIGABRT`) or signal handlers; OOM traps instead of
+/// translating to an exit status.
+#[cfg(target_family = "wasm")]
+pub fn exit_where_memory_ran_out(_code: u8, _says: &'static str) {}
+
 /// From now on the system gives this process no transparent huge pages, even where its allocator asks for them.
 /// Children inherit this. Where the system refuses the call, or is not Linux, nothing changes.
 pub fn no_huge_pages() {
@@ -83,14 +97,22 @@ pub fn no_huge_pages() {
 }
 
 /// Whether another process group is in the foreground of standard error's terminal.
+#[cfg(not(target_family = "wasm"))]
 pub fn is_a_background_job() -> bool {
     // SAFETY: both calls take and return plain numbers and touch no memory of ours.
     let (in_front, own) = unsafe { (libc::tcgetpgrp(libc::STDERR_FILENO), libc::getpgrp()) };
     in_front != -1 && in_front != own
 }
 
+/// WebAssembly/WASI has no terminal process groups or job control.
+#[cfg(target_family = "wasm")]
+pub fn is_a_background_job() -> bool {
+    false
+}
+
 /// Whether a process with this id exists right now (`kill(pid, 0)`: no signal is sent). A process
 /// of another user's counts as existing (EPERM).
+#[cfg(not(target_family = "wasm"))]
 pub fn pid_alive(pid: u32) -> bool {
     let Ok(pid) = libc::pid_t::try_from(pid) else {
         return false;
@@ -101,4 +123,10 @@ pub fn pid_alive(pid: u32) -> bool {
     // SAFETY: kill with signal 0 performs only the existence and permission check.
     let r = unsafe { libc::kill(pid, 0) };
     r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+/// WebAssembly/WASI has no process table or `kill(2)`: only the current process is known alive.
+#[cfg(target_family = "wasm")]
+pub fn pid_alive(pid: u32) -> bool {
+    pid == std::process::id()
 }
