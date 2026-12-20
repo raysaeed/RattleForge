@@ -17,15 +17,25 @@
 //! Linux alone ([`resident`]): elsewhere nothing is watched.
 #![forbid(unsafe_code)]
 
+#[cfg(not(target_family = "wasm"))]
 use std::fs::File;
+#[cfg(not(target_family = "wasm"))]
 use std::io::Read;
+#[cfg(not(target_family = "wasm"))]
 use std::path::Path;
 #[cfg(test)]
 use std::sync::atomic::AtomicU32;
-use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(any(not(target_family = "wasm"), target_feature = "atomics"))]
+use std::sync::atomic::AtomicBool;
+#[cfg(any(test, not(target_family = "wasm"), target_feature = "atomics"))]
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::thread::{Builder, JoinHandle, Thread};
-use std::time::{Duration, Instant};
+use std::thread::Builder;
+#[cfg(any(not(target_family = "wasm"), target_feature = "atomics"))]
+use std::thread::{JoinHandle, Thread};
+use std::time::Duration;
+#[cfg(not(target_family = "wasm"))]
+use std::time::Instant;
 
 /// The least that a watcher rests between two looks. What the process comes to hold past its limit
 /// is what it can touch in this time, or in as long as the system keeps the watcher from running.
@@ -60,6 +70,7 @@ impl Hold {
 
 /// The bytes of memory that this process holds resident, if the system says.
 /// It allocates nothing and takes no lock, so a host's `fork` on another thread cannot catch it holding one.
+#[cfg(not(target_family = "wasm"))]
 pub fn resident() -> Option<u64> {
     let mut text = [0u8; 4096];
     let n = (std::fs::File::open("/proc/self/status")
@@ -69,8 +80,15 @@ pub fn resident() -> Option<u64> {
     kib_after(&text[..n], b"VmRSS:")?.checked_mul(1024)
 }
 
+/// WebAssembly/WASI has no `/proc/self/status`; resident memory is unknown.
+#[cfg(target_family = "wasm")]
+pub fn resident() -> Option<u64> {
+    None
+}
+
 /// How many bytes this process may still take: up to `limit`, and so that a tenth of all that it can have stays free. Under a limit on its address space (`ulimit -v`), a quarter of what
 /// one more thread's stack of 1 GiB would leave of that: a refusal there can fall on any thread, so most of that room is kept back.
+#[cfg(not(target_family = "wasm"))]
 pub fn left(limit: u64) -> Option<u64> {
     let spared = default_limit().map_or(0, |most| most / 9);
     let free = free()?.saturating_sub(spared);
@@ -78,6 +96,13 @@ pub fn left(limit: u64) -> Option<u64> {
     Some(free.min(addresses).min(limit.saturating_sub(resident()?)))
 }
 
+/// WebAssembly/WASI has no `/proc` or cgroup memory stats; remaining memory is unknown.
+#[cfg(target_family = "wasm")]
+pub fn left(_limit: u64) -> Option<u64> {
+    None
+}
+
+#[cfg(not(target_family = "wasm"))]
 fn address_space_left() -> Option<u64> {
     let limit = kib_after(
         &std::fs::read("/proc/self/limits").ok()?,
@@ -88,6 +113,7 @@ fn address_space_left() -> Option<u64> {
 }
 
 /// The number after the first `key` that begins a line of `text`: `/proc` gives these in KiB, a control group in bytes.
+#[cfg(not(target_family = "wasm"))]
 fn kib_after(text: &[u8], key: &[u8]) -> Option<u64> {
     let line = text.split(|&b| b == b'\n').find(|l| l.starts_with(key))?;
     let digits = (line[key.len()..].iter()).skip_while(|b| b.is_ascii_whitespace());
@@ -106,13 +132,21 @@ fn kib_after(text: &[u8], key: &[u8]) -> Option<u64> {
 /// Nine tenths of what this process can have: of the machine's memory or, if that is less, of the
 /// least limit on a control group that it stands in (cgroup v2 or v1), which is how a container is
 /// held. `None` where the system does not say how much memory the machine has.
+#[cfg(not(target_family = "wasm"))]
 pub fn default_limit() -> Option<u64> {
     let groups = groups();
     let limits = groups.iter().filter_map(Group::limit);
     Some(limits.fold(of_the_machine(b"MemTotal:")?, u64::min) / 10 * 9)
 }
 
+/// WebAssembly/WASI has no `/proc/meminfo` or cgroups; default memory limit is unknown.
+#[cfg(target_family = "wasm")]
+pub fn default_limit() -> Option<u64> {
+    None
+}
+
 /// How much more memory this process could have now: what the machine has available or, if that is less, what such a group has left.
+#[cfg(not(target_family = "wasm"))]
 pub fn free() -> Option<u64> {
     let available = of_the_machine(b"MemAvailable:")?;
     Some(
@@ -122,22 +156,33 @@ pub fn free() -> Option<u64> {
     )
 }
 
+/// WebAssembly/WASI has no `/proc/meminfo` or cgroups; free memory is unknown.
+#[cfg(target_family = "wasm")]
+pub fn free() -> Option<u64> {
+    None
+}
+
 /// What a control group gives up when memory is wanted, by its statistics `stat`.
+#[cfg(not(target_family = "wasm"))]
 fn given_up(stat: &[u8], cached: &[&[u8]]) -> u64 {
     cached.iter().filter_map(|key| kib_after(stat, key)).sum()
 }
 
 /// Pages of files, and the kernel's caches of their names and places, as cgroup v2 names them.
+#[cfg(not(target_family = "wasm"))]
 const CACHED_V2: &[&[u8]] = &[b"active_file ", b"inactive_file ", b"slab_reclaimable "];
 
+#[cfg(not(target_family = "wasm"))]
 fn of_the_machine(key: &[u8]) -> Option<u64> {
     kib_after(&std::fs::read("/proc/meminfo").ok()?, key)?.checked_mul(1024)
 }
 
 /// How long it is taken as true which groups the process stands in, and what a group with room to spare would give up.
+#[cfg(not(target_family = "wasm"))]
 const A_WHILE: Duration = Duration::from_secs(1);
 
 /// A control group, by its open files. To open one takes a lock that all processes of the machine share.
+#[cfg(not(target_family = "wasm"))]
 struct Group {
     limit: File,
     used: Option<File>,
@@ -149,16 +194,19 @@ struct Group {
 }
 
 /// Reads `file` from its start into `text`, and says how many bytes came.
+#[cfg(not(target_family = "wasm"))]
 fn said(file: &File, text: &mut [u8]) -> Option<usize> {
     std::os::unix::fs::FileExt::read_at(file, text, 0).ok()
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn number(file: &File) -> Option<u64> {
     let mut text = [0u8; 64];
     let n = said(file, &mut text)?;
     kib_after(&text[..n], b"")
 }
 
+#[cfg(not(target_family = "wasm"))]
 impl Group {
     /// ("max", and v1's number near 2^63, limit nothing.)
     fn limit(&self) -> Option<u64> {
@@ -192,9 +240,11 @@ impl Group {
 }
 
 /// The groups that were found, the text that named them, when that was read, and how often it has been read since they were opened.
+#[cfg(not(target_family = "wasm"))]
 type Found = (Arc<[Group]>, String, Instant, u32);
 
 /// The control groups that this process stands in. They are opened again if the process has moved, if one of them has gone, after sixty looks (a file may have come, or failed to open), and by a thread that finds `FOUND` held.
+#[cfg(not(target_family = "wasm"))]
 fn groups() -> Arc<[Group]> {
     // (one for the process, since hosts call `left`, `free` and `default_limit`, which take no state)
     static FOUND: Mutex<Option<Found>> = Mutex::new(None);
@@ -206,6 +256,7 @@ fn groups() -> Arc<[Group]> {
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn kept_or_opened(
     found: &mut Option<Found>,
     a_while: Duration,
@@ -228,6 +279,7 @@ fn kept_or_opened(
 }
 
 /// The groups that `named` names, a line for each hierarchy: `0::/a/b` (v2), `9:memory:/a/b` (v1). With each, every group above it.
+#[cfg(not(target_family = "wasm"))]
 fn opened(named: &str, root: &Path) -> Arc<[Group]> {
     let mut groups = Vec::new();
     for line in named.lines() {
@@ -263,8 +315,10 @@ fn opened(named: &str, root: &Path) -> Arc<[Group]> {
 /// Tells the thread that waits in [`run`] that the work has ended, however it ended, and wakes it.
 /// (`JoinHandle::is_finished` would not do: it turns true only after this has been dropped, so the
 /// waiter, woken, would find it false and rest again.)
+#[cfg(any(not(target_family = "wasm"), target_feature = "atomics"))]
 struct Wake(Thread, Arc<AtomicBool>);
 
+#[cfg(any(not(target_family = "wasm"), target_feature = "atomics"))]
 impl Drop for Wake {
     fn drop(&mut self) {
         self.1.store(true, Ordering::Release);
@@ -283,21 +337,31 @@ pub fn run<T: Send + 'static>(
     over: impl FnOnce(u64),
     work: impl FnOnce(Hold) -> T + Send + 'static,
 ) -> std::io::Result<std::thread::Result<T>> {
-    let (ended, hold) = (Arc::new(AtomicBool::new(false)), Hold::default());
-    let (wake, held_off) = (Wake(std::thread::current(), ended.clone()), hold.clone());
-    let working: JoinHandle<T> = thread.spawn(move || {
-        let _wake = wake;
-        work(hold)
-    })?;
-    while !ended.load(Ordering::Acquire) {
-        let held = resident().unwrap_or(0);
-        if held > limit {
-            held_off.during(|| over(held));
-            break;
-        }
-        std::thread::park_timeout(rest(held, limit));
+    #[cfg(all(target_family = "wasm", not(target_feature = "atomics")))]
+    {
+        let _ = (thread, limit, over);
+        return Ok(std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+            move || work(Hold::default()),
+        )));
     }
-    Ok(working.join())
+    #[cfg(any(not(target_family = "wasm"), target_feature = "atomics"))]
+    {
+        let (ended, hold) = (Arc::new(AtomicBool::new(false)), Hold::default());
+        let (wake, held_off) = (Wake(std::thread::current(), ended.clone()), hold.clone());
+        let working: JoinHandle<T> = thread.spawn(move || {
+            let _wake = wake;
+            work(hold)
+        })?;
+        while !ended.load(Ordering::Acquire) {
+            let held = resident().unwrap_or(0);
+            if held > limit {
+                held_off.during(|| over(held));
+                break;
+            }
+            std::thread::park_timeout(rest(held, limit));
+        }
+        Ok(working.join())
+    }
 }
 
 #[cfg(test)]
