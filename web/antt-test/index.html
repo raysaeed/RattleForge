@@ -28,6 +28,8 @@
 <p>
   <label>Memory budget for antt (ANTT_WASM_MEMORY)
     <select id="budget"><option>512M</option><option selected>1G</option><option>1536M</option></select></label>
+  <label>Stack budget for antt (ANTT_WASM_STACK)
+    <select id="stack"><option>384K</option><option>512K</option><option selected>640K</option><option>768K</option><option>1M</option><option value="">not set</option></select></label>
 </p>
 <p>
   <button id="run">Run all tests</button>
@@ -89,7 +91,9 @@ async function runAll() {
   $("run").disabled = true;
   $("rows").textContent = "";
   const budget = $("budget").value;
-  report.settings = { ANTT_WASM_MEMORY: budget, ANTT_WASM_STACK_tried: ["not set", "2M", "4M", "8M"] };
+  const stack = $("stack").value;
+  const ladder = [100, 250, 500, 1000, 2000, 5000];
+  report.settings = { ANTT_WASM_MEMORY: budget, ANTT_WASM_STACK: stack || "not set", depths: ladder };
   report.runs = [];
   $("status").textContent = "Downloading and compiling antt.wasm…";
   let module;
@@ -107,6 +111,7 @@ async function runAll() {
   }
   const spec = await (await fetch("tests.json")).json();
   const env = [`ANTT_WASM_MEMORY=${budget}`];
+  if (stack) env.push(`ANTT_WASM_STACK=${stack}`);
   for (const t of spec.tests) {
     $("status").textContent = `Running ${t.name}…`;
     const r = await inWorker(module, { args: t.args, files: spec.files, env });
@@ -114,21 +119,15 @@ async function runAll() {
     report.runs.push({ name: t.name, exitCode: r.exitCode, crash: r.crash, matchesNative: same, ms: r.ms, memoryBytes: r.memoryBytes, crashText: r.crashText || undefined, output: same ? undefined : (r.stdout + r.stderr).slice(0, 1500) });
     row(t.name, same ? "ok" : "bad", same ? "same as Linux" : (r.crash ? `crashed: ${r.crash}` : `differs (exit ${r.exitCode})`), `${r.ms} ms`, mib(r.memoryBytes), same ? "" : (r.crashText || r.stdout + r.stderr));
   }
-  // Deep nesting: where does the browser's own stack give out, and does AnTT stop cleanly first?
-  const ladder = [1000, 2000, 3000, 5000, 7000, 10000, 15000, 20000, 30000];
-  for (const stack of ["", "2M", "4M", "8M"]) {
-    const withStack = stack !== "";
-    const label = withStack ? `deep, ANTT_WASM_STACK=${stack}` : "deep, no stack setting";
-    for (const n of ladder) {
-      $("status").textContent = `Running ${label}, depth ${n}…`;
-      const jobEnv = withStack ? [...env, `ANTT_WASM_STACK=${stack}`] : env;
-      const r = await inWorker(module, { args: ["check", "-j", "1", "--no-cache", `/deep${n}/Lib.antt`], files: deepFiles(n), env: jobEnv });
-      const text = r.stdout + r.stderr;
-      const clean = r.exitCode === 0 ? "accepted" : r.exitCode === 3 && /ResourceLimit/.test(text) ? "stopped cleanly (ResourceLimit)" : null;
-      report.runs.push({ name: `${label} ${n}`, exitCode: r.exitCode, crash: r.crash, ms: r.ms, memoryBytes: r.memoryBytes, outcome: clean || "crash", crashText: r.crashText ? r.crashText.slice(0, 400) : undefined });
-      row(`${label}: ${n}`, clean === "accepted" ? "ok" : clean ? "warn" : "bad", clean || `crashed: ${r.crash || "exit " + r.exitCode}`, `${r.ms} ms`, mib(r.memoryBytes), clean ? "" : (r.crashText || text).slice(0, 600));
-      if (!clean || clean !== "accepted") break; // past the first failure the rest fail the same way
-    }
+  // Deep nesting ladder with the selected ANTT_WASM_STACK budget.
+  const label = stack ? `deep, ANTT_WASM_STACK=${stack}` : "deep, no stack setting";
+  for (const n of ladder) {
+    $("status").textContent = `Running ${label}, depth ${n}…`;
+    const r = await inWorker(module, { args: ["check", "-j", "1", "--no-cache", `/deep${n}/Lib.antt`], files: deepFiles(n), env });
+    const text = r.stdout + r.stderr;
+    const clean = r.exitCode === 0 ? "accepted" : r.exitCode === 3 && /ResourceLimit/.test(text) && !/Internal:/.test(text) ? "stopped cleanly (ResourceLimit)" : null;
+    report.runs.push({ name: `${label} ${n}`, exitCode: r.exitCode, crash: r.crash, ms: r.ms, memoryBytes: r.memoryBytes, outcome: clean || "crash", crashText: r.crashText ? r.crashText.slice(0, 400) : undefined });
+    row(`${label}: ${n}`, clean === "accepted" ? "ok" : clean ? "warn" : "bad", clean || `crashed: ${r.crash || "exit " + r.exitCode}`, `${r.ms} ms`, mib(r.memoryBytes), clean ? "" : (r.crashText || text).slice(0, 600));
   }
   finish();
 }

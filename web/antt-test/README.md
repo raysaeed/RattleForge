@@ -38,4 +38,4 @@ Chrome or Edge 137 or later is needed (for WebAssembly exception handling). Safa
 | `node-check.mjs` | The same tests in Node, which uses Chrome's engine (V8) |
 | `serve.ps1` | A local web server that needs only Windows PowerShell |
 
-To run the Node version: `node --experimental-wasm-exnref node-check.mjs antt.wasm` (unzip `antt.wasm.gz` first; Node 24 and later need no flag).
+To run the Node version (optionally imitating Chrome's ~1 MB worker stack): `node --experimental-wasm-exnref node-check.mjs antt.wasm --stack 640K --engine-stack-mb 1` (unzip `antt.wasm.gz` first; Node 24 and later need no flag).
