@@ -17,6 +17,10 @@ use std::sync::{Arc, Mutex};
 #[cfg(test)]
 mod tests;
 
+#[cfg(target_arch = "wasm32")]
+#[path = "../../../crates/antt-appendvec/src/wasm_pages.rs"]
+mod wasm_pages;
+
 /// Miri has not these three: what the system may do is done here.
 #[cfg(all(miri, not(target_family = "wasm")))]
 mod libc {
@@ -59,15 +63,15 @@ pub fn address_space() -> usize {
     all.min(written)
 }
 
-/// On WebAssembly there is no `getrlimit` or lazy virtual memory overcommit. Report a 512 MiB
-/// ceiling on `wasm32` so judge session tables size their heap allocations within linear memory.
+/// On WebAssembly there is no `getrlimit`. On `wasm32` report the linear-memory budget
+/// (`ANTT_WASM_MEMORY`, 512 MiB by default: `wasm_pages::budget`), from which the session's tables are sized.
 #[cfg(target_family = "wasm")]
 pub fn address_space() -> usize {
-    #[cfg(target_pointer_width = "32")]
+    #[cfg(target_arch = "wasm32")]
     {
-        512 << 20
+        wasm_pages::budget()
     }
-    #[cfg(not(target_pointer_width = "32"))]
+    #[cfg(not(target_arch = "wasm32"))]
     {
         usize::MAX
     }
@@ -147,6 +151,11 @@ fn map(at: usize, bytes: usize) -> Option<*mut u8> {
     if at != 0 || bytes == 0 {
         return None;
     }
+    // (large regions straight from `memory.grow`, whose pages are backed only when touched)
+    #[cfg(target_arch = "wasm32")]
+    if bytes >= wasm_pages::BIG {
+        return wasm_pages::take(bytes);
+    }
     let layout = std::alloc::Layout::from_size_align(bytes, WASM_ALIGN).ok()?;
     // SAFETY: `bytes > 0` and `WASM_ALIGN` is a valid power-of-two alignment.
     let p = unsafe { std::alloc::alloc_zeroed(layout) };
@@ -156,6 +165,12 @@ fn map(at: usize, bytes: usize) -> Option<*mut u8> {
 #[cfg(target_family = "wasm")]
 unsafe fn unmap(ptr: *mut u8, bytes: usize) {
     if bytes == 0 {
+        return;
+    }
+    #[cfg(target_arch = "wasm32")]
+    if bytes >= wasm_pages::BIG {
+        // SAFETY: `map` took it from there, for these bytes, and it is no longer borrowed.
+        unsafe { wasm_pages::give(ptr, bytes) };
         return;
     }
     // SAFETY: the caller guarantees `ptr` came from `map(0, bytes)` and is no longer borrowed.
@@ -263,7 +278,9 @@ impl Words {
     /// At most `most` words, a power of two. Unless address space is free, they begin as a few, at an address with
     /// much room behind it, and more are mapped there on need.
     pub fn new(most: usize) -> Words {
-        Words::begin(most, is_short() && most > FEW)
+        // (on wasm there is no address space to reserve apart from memory: all of it is taken at once, from pages that are
+        // backed only when touched, so that the words can grow to `most` as they do where address space is free)
+        Words::begin(most, !cfg!(target_family = "wasm") && is_short() && most > FEW)
     }
 
     fn begin(most: usize, short: bool) -> Words {

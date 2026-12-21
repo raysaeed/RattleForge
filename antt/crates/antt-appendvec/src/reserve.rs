@@ -126,17 +126,17 @@ pub fn address_space_limit() -> Option<usize> {
     usize::try_from(rl.rlim_cur).ok()
 }
 
-/// On WebAssembly there is no `getrlimit(RLIMIT_AS)` and no lazy `PROT_NONE` overcommit: every
-/// reserved byte is backed by linear memory immediately. On `wasm32` (4 GiB hard ceiling),
-/// report a 512 MiB budget so `ArenaCapacity::for_this_process` sizes the term arena to
-/// ~128 MiB rather than attempting `ArenaCapacity::LARGE` (~27 GiB).
+/// On WebAssembly there is no `getrlimit(RLIMIT_AS)`. On `wasm32` (4 GiB hard ceiling) report the
+/// linear-memory budget (`ANTT_WASM_MEMORY`, 512 MiB by default: `wasm_pages::budget`) so
+/// `ArenaCapacity::for_this_process` sizes the term arena from it rather than attempting
+/// `ArenaCapacity::LARGE` (~27 GiB).
 #[cfg(target_family = "wasm")]
 pub fn address_space_limit() -> Option<usize> {
-    #[cfg(target_pointer_width = "32")]
+    #[cfg(target_arch = "wasm32")]
     {
-        Some(512 << 20)
+        Some(wasm_pages::budget())
     }
-    #[cfg(not(target_pointer_width = "32"))]
+    #[cfg(not(target_arch = "wasm32"))]
     {
         None
     }
@@ -278,6 +278,10 @@ fn errno() -> i32 {
     std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
 }
 
+#[cfg(target_arch = "wasm32")]
+#[path = "wasm_pages.rs"]
+mod wasm_pages;
+
 /// Heap-backed fixed-address zeroed region on WebAssembly, where `mmap`/`mprotect` do not exist.
 #[cfg(target_family = "wasm")]
 pub(crate) struct Region {
@@ -298,6 +302,15 @@ impl Region {
         let len = bytes.max(1);
         let layout =
             std::alloc::Layout::from_size_align(len, align).map_err(|_| ReserveError::TooLarge)?;
+        // (large regions straight from `memory.grow`, whose pages are backed only when touched)
+        #[cfg(target_arch = "wasm32")]
+        let p = if len >= wasm_pages::BIG && align <= 1 << 16 {
+            wasm_pages::take(len).unwrap_or(std::ptr::null_mut())
+        } else {
+            // SAFETY: `layout` has non-zero size (`len >= 1`) and valid power-of-two alignment.
+            unsafe { std::alloc::alloc_zeroed(layout) }
+        };
+        #[cfg(not(target_arch = "wasm32"))]
         // SAFETY: `layout` has non-zero size (`len >= 1`) and valid power-of-two alignment.
         let p = unsafe { std::alloc::alloc_zeroed(layout) };
         let Some(start) = NonNull::new(p) else {
@@ -326,6 +339,12 @@ impl Region {
 #[cfg(target_family = "wasm")]
 impl Drop for Region {
     fn drop(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        if self.len >= wasm_pages::BIG && self.align <= 1 << 16 {
+            // SAFETY: `reserve` took it from there, for these bytes, and this is its last owner.
+            unsafe { wasm_pages::give(self.start.as_ptr(), self.len) };
+            return;
+        }
         // SAFETY: `self.start` was allocated by `alloc_zeroed` with `(self.len, self.align)`,
         // and is freed once here when the last owner drops.
         unsafe {
