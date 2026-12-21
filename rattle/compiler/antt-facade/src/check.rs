@@ -98,9 +98,17 @@ impl Leaves {
 ///
 /// A check that exports a library, or checks a folder whole, assumes that its interfaces are from one
 /// build. Any other makes sure of that, so only its result stands alone.
-pub fn check(project: Project, cache: &str, threads: usize) -> Report {
+pub fn check(mut project: Project, cache: &str, threads: usize) -> Report {
     let cache = PathBuf::from(cache);
-    report_of(move |stack| run(project, cache, threads, stack))
+    #[cfg(all(target_family = "wasm", not(target_feature = "atomics")))]
+    let threads = threads.min(1);
+    let emitted = project.recorder.take().map(|rec| rec.finish_before_check());
+    let start = emitted.as_ref().map(|_| std::time::Instant::now());
+    let report = report_of(move |stack| run(project, cache, threads, stack));
+    if let (Some(emitted), Some(start)) = (emitted, start) {
+        emitted.write_manifest(&report, start.elapsed().as_millis());
+    }
+    report
 }
 
 pub(crate) fn report_of(
@@ -385,8 +393,15 @@ struct FreedAside<T: Send + 'static>(Option<T>);
 impl<T: Send + 'static> Drop for FreedAside<T> {
     fn drop(&mut self) {
         let held = self.0.take();
-        let free = move || antt_terms::try_with_large_stack(move |_| drop(held));
-        _ = std::thread::Builder::new().spawn(free);
+        #[cfg(all(target_family = "wasm", not(target_feature = "atomics")))]
+        {
+            drop(held);
+        }
+        #[cfg(not(all(target_family = "wasm", not(target_feature = "atomics"))))]
+        {
+            let free = move || antt_terms::try_with_large_stack(move |_| drop(held));
+            _ = std::thread::Builder::new().spawn(free);
+        }
     }
 }
 

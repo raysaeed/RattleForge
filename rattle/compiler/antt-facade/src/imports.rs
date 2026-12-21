@@ -29,6 +29,17 @@ impl Imports {
         self.served.entry(snippet).or_default();
     }
 
+    pub(crate) fn raw_parts(&self) -> (&BTreeMap<u32, Line>, &BTreeMap<u32, Vec<u32>>) {
+        (&self.written, &self.served)
+    }
+
+    pub(crate) fn from_raw_parts(
+        written: BTreeMap<u32, Line>,
+        served: BTreeMap<u32, Vec<u32>>,
+    ) -> Imports {
+        Imports { written, served }
+    }
+
     pub(crate) fn refuse(&mut self, is_indirect: impl Fn(&Path) -> bool) {
         for line in self.written.values_mut() {
             if is_indirect(&line.from) {

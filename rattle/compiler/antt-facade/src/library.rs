@@ -275,4 +275,12 @@ impl Files {
         let repeated = self.0.iter().filter(|(_, files)| files.len() > 1);
         repeated.map(|(suffix, _)| suffix)
     }
+
+    pub(crate) fn raw_entries(&self) -> &BTreeMap<String, Vec<File>> {
+        &self.0
+    }
+
+    pub(crate) fn from_raw_entries(entries: BTreeMap<String, Vec<File>>) -> Files {
+        Files(entries)
+    }
 }

@@ -12,6 +12,7 @@
 mod axioms;
 mod check;
 mod compute;
+mod emit;
 mod explain;
 mod floors;
 mod handles;
@@ -40,6 +41,9 @@ mod term;
 mod threads;
 
 pub use check::check;
+pub use emit::ReplayOptions;
+pub use emit::replay_rproj;
+pub use emit::sha256_hex;
 pub use import_line::names_in_import;
 pub use import_line::whole_paths;
 pub use levels::Level;

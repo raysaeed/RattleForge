@@ -26,6 +26,9 @@ impl Project {
     /// Lets the check rest on an axiom that is built into antt, or is in a folder that was added. No other
     /// library's names begin as those do, by [`Project::find_shadowing_folder`].
     pub fn accept_axiom(&mut self, whole_name: &str) {
+        if let Some(rec) = &mut self.recorder {
+            rec.record_accept_axiom(whole_name);
+        }
         if let Some((module, name)) = whole_name.rsplit_once('.')
             && let Some(place) = self.place_of(module)
         {

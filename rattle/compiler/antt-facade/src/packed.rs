@@ -84,6 +84,14 @@ impl Packed {
         self.nodes.iter().map(|it| &**it)
     }
 
+    pub(crate) fn raw_nodes(&self) -> &[Arc<Term>] {
+        &self.nodes
+    }
+
+    pub(crate) fn raw_order(&self) -> Vec<u32> {
+        self.order.to_vec()
+    }
+
     pub(crate) fn unpack(&self) -> Term {
         let mut term = Preorder::default();
         for node in self.preorder() {

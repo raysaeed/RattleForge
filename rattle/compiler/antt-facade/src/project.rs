@@ -74,7 +74,6 @@ const MANY_ITEMS: usize = 1000;
 
 pub(crate) const DAMAGED: &str = "an interface is damaged";
 
-#[derive(Default)]
 pub struct Project {
     pub(crate) folders: Vec<(String, PathBuf)>,
     pub(crate) hashed: Hashed,
@@ -111,17 +110,63 @@ pub struct Project {
     pub(crate) has_few_mounts: bool,
     /// What was wrong with the inputs, for the check to report.
     pub(crate) problems: Vec<String>,
+    /// Present only when `RATTLE_EMIT_ANTT` is set.
+    pub(crate) recorder: Option<Box<crate::emit::Recorder>>,
+}
+
+impl Default for Project {
+    fn default() -> Project {
+        let mut project = Project::new_unrecorded();
+        project.recorder = crate::emit::emit_dir().map(|dir| Box::new(crate::emit::Recorder::new(dir)));
+        project
+    }
 }
 
 impl Project {
+    pub(crate) fn new_unrecorded() -> Project {
+        Project {
+            folders: Vec::new(),
+            hashed: Hashed::default(),
+            whole: Vec::new(),
+            axioms: BTreeMap::new(),
+            caches: Vec::new(),
+            interfaces: Vec::new(),
+            looking_for_damage: Vec::new(),
+            shared: BTreeSet::new(),
+            passed_on: BTreeSet::new(),
+            records: Records::default(),
+            libraries: Vec::new(),
+            exports: BTreeSet::new(),
+            reported_alone: BTreeSet::new(),
+            indirect: BTreeSet::new(),
+            computed: Vec::new(),
+            handles: Handles::default(),
+            redirects: BTreeMap::new(),
+            floors: Floors::default(),
+            homes: Homes::default(),
+            stand_in_tables: Vec::new(),
+            typed_by: Vec::new(),
+            greater_number: None,
+            has_few_mounts: false,
+            problems: Vec::new(),
+            recorder: None,
+        }
+    }
+
     /// Adds a library that is read from disk, and checked only as far as it is imported.
     pub fn add_folder(&mut self, name: &str, folder: &str) {
+        if let Some(rec) = &mut self.recorder {
+            rec.record_add_folder(name, folder);
+        }
         self.folders.push((name.to_string(), folder.into()));
     }
 
     /// Fails the check if antt finds that library's folder otherwise. `paths` has blanks between them, and
     /// `bytes` a zero after each file.
     pub fn hold_folder(&mut self, name: &str, paths: &str, bytes: &[u8]) {
+        if let Some(rec) = &mut self.recorder {
+            rec.record_hold_folder(name, paths, bytes);
+        }
         match Texts::new(name, paths, bytes) {
             Some(texts) => _ = self.hashed.libraries.insert(name.to_string(), Arc::new(texts)),
             None => self.problems.push(format!("the files of {name} don't fit their paths")),
@@ -130,6 +175,9 @@ impl Project {
 
     /// Checks all of a folder's library, and not only what is imported.
     pub fn check_whole(&mut self, name: &str) {
+        if let Some(rec) = &mut self.recorder {
+            rec.record_check_whole(name);
+        }
         let Some((_, folder)) = self.folders.iter().find(|(library, _)| library == name) else {
             return self
                 .problems
@@ -152,6 +200,9 @@ impl Project {
 
     /// Takes the folders' checked files from an earlier check's cache, which is only read.
     pub fn add_cache(&mut self, folder: &str) {
+        if let Some(rec) = &mut self.recorder {
+            rec.record_add_cache(folder);
+        }
         // The link fails unless they reach it, from here or from an interface.
         let folder = PathBuf::from(folder);
         let records = std::fs::read(folder.join(IN_CACHE)).unwrap_or_default();
@@ -161,6 +212,9 @@ impl Project {
 
     /// Adds the libraries that an earlier check exported. The bytes are trusted.
     pub fn add_interface(&mut self, bytes: &[u8]) {
+        if let Some(rec) = &mut self.recorder {
+            rec.record_add_interface(bytes);
+        }
         let bytes = self.records.take_from(bytes);
         let Some(head) = self.add_head(&bytes, None, false, false) else {
             return;
@@ -187,6 +241,17 @@ impl Project {
         is_shared: bool,
         is_passed_on: bool,
     ) {
+        if let Some(rec) = &mut self.recorder {
+            rec.record_add_stored_interface(
+                records,
+                path,
+                start,
+                length,
+                checksum,
+                is_shared,
+                is_passed_on,
+            );
+        }
         let is_cut = records.last().is_some_and(|it| *it != b'\n');
         if !self.records.take_from(records).is_empty() || is_cut {
             return self.problems.push(DAMAGED.to_string());
@@ -235,6 +300,9 @@ impl Project {
 
     /// Adds a library that an author wrote.
     pub fn add_files(&mut self, path: &Path, files: Files) {
+        if let Some(rec) = &mut self.recorder {
+            rec.record_add_files(path, &files);
+        }
         for suffix in files.duplicates() {
             self.problems
                 .push(format!("two files define `{path}{suffix}`"));
@@ -244,17 +312,26 @@ impl Project {
 
     /// Has later generated modules find the items of `from` in `to`, which is trusted to pass them on.
     pub fn redirect(&mut self, from: Path, to: Path) {
+        if let Some(rec) = &mut self.recorder {
+            rec.record_redirect(&from, &to);
+        }
         self.redirects.insert(from, to);
     }
 
     /// Names the function that gives the number of the greater of two levels, from their numbers.
     pub fn number_greater_level_by(&mut self, module: Path, item: &str) {
+        if let Some(rec) = &mut self.recorder {
+            rec.record_number_greater_level_by(&module, item);
+        }
         self.greater_number = Some((module, item.to_string()));
     }
 
     /// Says that an author's item `f` in `written` has the type `f` + `suffix` in `generated`, and so
     /// its bound on the level.
     pub fn type_by(&mut self, written: Path, generated: Path, suffix: &str) {
+        if let Some(rec) = &mut self.recorder {
+            rec.record_type_by(&written, &generated, suffix);
+        }
         self.typed_by.push(TypedBy {
             written,
             generated,
@@ -264,6 +341,9 @@ impl Project {
 
     /// Adds a library of one generated module.
     pub fn add_module(&mut self, path: &Path, mut module: Module) {
+        if let Some(rec) = &mut self.recorder {
+            rec.record_add_module(path, &module);
+        }
         if !module.passes_on_only_names() {
             self.problems
                 .push(format!("{path} may only pass on items by their names"));
@@ -293,16 +373,25 @@ impl Project {
 
     /// Puts a library of files or a generated one in the interface that the check returns.
     pub fn export(&mut self, path: &Path) {
+        if let Some(rec) = &mut self.recorder {
+            rec.record_export(path);
+        }
         self.exports.insert(path.0.join(JOINER));
     }
 
     /// Marks a library that others build on. If a marked one has errors, no unmarked one's are reported.
     pub fn report_alone(&mut self, path: &Path) {
+        if let Some(rec) = &mut self.recorder {
+            rec.record_report_alone(path);
+        }
         self.reported_alone.insert(path.0.join(JOINER));
     }
 
     /// Keeps authors' files, and their imports in later generated modules, from naming a library.
     pub fn mark_indirect(&mut self, path: &Path) {
+        if let Some(rec) = &mut self.recorder {
+            rec.record_mark_indirect(path);
+        }
         self.indirect.insert(path.0.join(JOINER));
     }
 
@@ -316,6 +405,9 @@ impl Project {
 
     /// Has the check compute a generated definition, whose type is `Option (List ℕ)`.
     pub fn compute(&mut self, path: &Path, item: &str) {
+        if let Some(rec) = &mut self.recorder {
+            rec.record_compute(path, item);
+        }
         self.computed.push((path.0.join(JOINER), item.to_string()));
     }
 
@@ -326,7 +418,7 @@ impl Project {
             hashed: self.hashed.clone(),
             axioms: self.axioms.clone(),
             problems: self.problems.clone(),
-            ..Project::default()
+            ..Project::new_unrecorded()
         };
         for cache in &self.caches {
             project.add_cache(&cache.to_string_lossy());

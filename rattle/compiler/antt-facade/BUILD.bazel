@@ -40,6 +40,7 @@ rust_library(
         "check",
         "checked_folders",
         "definitions",
+        "emit",
         "faults",
         "imports",
         "libraries",

@@ -354,7 +354,7 @@ fn node_of(kind: Kind, number: u128, mut words: Vec<String>, paths: &mut Paths) 
     }
 }
 
-fn citations_of(node: &Term) -> Vec<Citation> {
+pub(crate) fn citations_of(node: &Term) -> Vec<Citation> {
     match node {
         Term::Global(module, item) => vec![(module.clone(), item.clone(), None)],
         Term::GlobalAt(module, item, levels) => {

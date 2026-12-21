@@ -320,6 +320,55 @@ impl Module {
         });
     }
 
+    /// Replays a definition directly from already-packed terms (without unpacking into trees).
+    pub(crate) fn define_packed(
+        &mut self,
+        name: String,
+        ty: Packed,
+        body: Packed,
+        opaque: bool,
+        location_id: u32,
+        signature: Signature,
+    ) {
+        self.set_signature(signature);
+        let mut cited = Vec::new();
+        for term in [&ty, &body] {
+            for node in term.nodes() {
+                for citation in crate::packer::citations_of(node) {
+                    cited.push(self.citations.share(citation));
+                }
+            }
+        }
+        let (mut snippets, mut numbered, mut names_levels) = (Vec::new(), BTreeSet::new(), false);
+        for term in [&body, &ty] {
+            self.collect(term, (&mut snippets, &mut numbered, &mut names_levels));
+        }
+        for same_module in cited.chunk_by(|a, b| a.0 == b.0) {
+            self.import(&same_module[0].0);
+        }
+        for snippet in &snippets {
+            Arc::make_mut(&mut self.authors_imports).add_snippet(snippet.location_id);
+        }
+        self.definitions.push(Definition {
+            name,
+            ty,
+            body,
+            opaque,
+            location_id,
+            signature: self.signature.clone(),
+            names_levels: names_levels || !snippets.is_empty() || !numbered.is_empty(),
+            numbered,
+            numbers: BTreeMap::new(),
+            cited: cited.into(),
+            snippets,
+            sum_of_terms: OnceLock::new(),
+        });
+    }
+
+    pub(crate) fn ensure_import(&mut self, module: &Path) {
+        self.import(module);
+    }
+
     /// Does most of the work of hashing it now, on this thread.
     pub(crate) fn sum_terms(&self) {
         for definition in &self.definitions {
