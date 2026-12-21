@@ -134,6 +134,13 @@ function runNativeOrWasmtime(opts, checks) {
 
   for (let i = 0; i < checks.length; i++) {
     const m = checks[i];
+    for (const inp of m.input_interfaces || []) {
+      if (!ifaceMap.has(inp.sha256)) {
+        throw new Error(
+          `Soundness error: missing re-checked interface for native hash ${inp.sha256} required by ${m.rproj} (${m.label}); refusing to reuse un-rechecked Linux bundle interfaces`
+        );
+      }
+    }
     const cacheDir = path.join(cacheRoot, `c_${i}`);
     fs.mkdirSync(cacheDir, { recursive: true });
     const outIface = path.join(ifaceDir, `out_${i}.iantt`);
@@ -237,9 +244,9 @@ async function runNodeWasi(opts, checks) {
   const wasmBytes = fs.readFileSync(opts.wasm);
   const module = await WebAssembly.compile(wasmBytes);
 
+  // Never mount bundle/interfaces into Wasm VFS: every interface must come from this binary's own replay.
   const baseFiles = {};
   collectFilesRecursively(path.join(opts.bundle, "folders"), "bundle/folders", baseFiles);
-  collectFilesRecursively(path.join(opts.bundle, "interfaces"), "bundle/interfaces", baseFiles);
   for (const m of checks) {
     baseFiles[`bundle/checks/${m.rproj}`] = fs.readFileSync(
       path.join(opts.bundle, "checks", m.rproj)
@@ -285,6 +292,13 @@ async function runNodeWasi(opts, checks) {
 
   for (let i = 0; i < checks.length; i++) {
     const m = checks[i];
+    for (const inp of m.input_interfaces || []) {
+      if (!ifaceMap.has(inp.sha256)) {
+        throw new Error(
+          `Soundness error: missing re-checked interface for native hash ${inp.sha256} required by ${m.rproj} (${m.label}); refusing to reuse un-rechecked Linux bundle interfaces`
+        );
+      }
+    }
     const allFiles = { ...baseFiles, ...generatedFiles };
     const rootMap = buildTree(allFiles);
     // Ensure cache dir exists in VFS
@@ -383,9 +397,9 @@ async function runNodeWasi(opts, checks) {
 
 async function runChrome(opts, checks) {
   const vendorDir = path.join(REPO_ROOT, "web/antt-test/vendor");
+  // Never mount bundle/interfaces into Chrome VFS: every interface must come from this binary's own replay.
   const baseFiles = {};
   collectFilesRecursively(path.join(opts.bundle, "folders"), "bundle/folders", baseFiles);
-  collectFilesRecursively(path.join(opts.bundle, "interfaces"), "bundle/interfaces", baseFiles);
   for (const m of checks) {
     baseFiles[`bundle/checks/${m.rproj}`] = fs.readFileSync(
       path.join(opts.bundle, "checks", m.rproj)
@@ -459,6 +473,14 @@ self.onmessage = async () => {
 
     for (let i = 0; i < meta.checks.length; i++) {
       const m = meta.checks[i];
+      for (const inp of m.input_interfaces || []) {
+        if (!ifaceMap.has(inp.sha256)) {
+          throw new Error(
+            "Soundness error: missing re-checked interface for native hash " +
+              inp.sha256 + " required by " + m.rproj + " (" + m.label + ")"
+          );
+        }
+      }
       const rootMap = buildTree({ ...baseFiles, ...generatedFiles });
       rootMap.get("work").contents.get("caches").contents.set("c_" + i, new Directory(new Map()));
 

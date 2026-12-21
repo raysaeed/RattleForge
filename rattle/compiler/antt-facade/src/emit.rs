@@ -590,66 +590,57 @@ pub fn replay_rproj(bytes: &[u8], opts: &ReplayOptions) -> Result<Report, String
             OP_ADD_INTERFACE => {
                 let hash = reader.read_str()?;
                 let _raw_len = reader.read_u64()?;
-                let path = opts
-                    .interface_map
-                    .get(&hash)
-                    .cloned()
-                    .unwrap_or_else(|| opts.bundle_dir.join("interfaces").join(format!("{hash}.iantt")));
-                let data = fs::read(&path)
+                let path = opts.interface_map.get(&hash).ok_or_else(|| {
+                    format!(
+                        "soundness error: op {idx} add_interface requires a re-checked interface \
+                         for hash {hash}, but none was provided via --map-interface"
+                    )
+                })?;
+                let data = fs::read(path)
                     .map_err(|e| format!("op {idx} add_interface `{}`: {e}", path.display()))?;
                 project.add_interface(&data);
             }
             OP_ADD_STORED_INTERFACE => {
                 let records = reader.read_bytes()?;
                 let hash = reader.read_str()?;
-                let length = reader.read_u64()?;
-                let checksum = reader.read_bytes()?;
+                let _length = reader.read_u64()?;
+                let _checksum = reader.read_bytes()?;
                 let is_shared = reader.read_bool()?;
                 let is_passed_on = reader.read_bool()?;
 
-                if let Some(mapped) = opts.interface_map.get(&hash) {
-                    let full = fs::read(mapped).map_err(|e| {
-                        format!(
-                            "op {idx} mapped stored_interface `{}`: {e}",
-                            mapped.display()
-                        )
-                    })?;
-                    let rec_len = records_length(&full);
-                    let body = full
-                        .get(rec_len..)
-                        .ok_or_else(|| format!("op {idx} mapped interface truncated"))?;
-                    let new_checksum = body
-                        .get(..16)
-                        .ok_or_else(|| format!("op {idx} mapped interface shorter than 16 bytes"))?;
-                    let new_records = if records.is_empty() {
-                        &[][..]
-                    } else {
-                        &full[..rec_len]
-                    };
-                    project.add_stored_interface(
-                        new_records,
-                        &mapped.to_string_lossy(),
-                        rec_len as u64,
-                        body.len() as u64,
-                        new_checksum,
-                        is_shared,
-                        is_passed_on,
-                    );
+                let mapped = opts.interface_map.get(&hash).ok_or_else(|| {
+                    format!(
+                        "soundness error: op {idx} add_stored_interface requires a re-checked \
+                         interface for hash {hash}, but none was provided via --map-interface"
+                    )
+                })?;
+                let full = fs::read(mapped).map_err(|e| {
+                    format!(
+                        "op {idx} mapped stored_interface `{}`: {e}",
+                        mapped.display()
+                    )
+                })?;
+                let rec_len = records_length(&full);
+                let body = full
+                    .get(rec_len..)
+                    .ok_or_else(|| format!("op {idx} mapped interface truncated"))?;
+                let new_checksum = body
+                    .get(..16)
+                    .ok_or_else(|| format!("op {idx} mapped interface shorter than 16 bytes"))?;
+                let new_records = if records.is_empty() {
+                    &[][..]
                 } else {
-                    let path = opts
-                        .bundle_dir
-                        .join("interfaces")
-                        .join(format!("{hash}.iantt"));
-                    project.add_stored_interface(
-                        &records,
-                        &path.to_string_lossy(),
-                        0,
-                        length,
-                        &checksum,
-                        is_shared,
-                        is_passed_on,
-                    );
-                }
+                    &full[..rec_len]
+                };
+                project.add_stored_interface(
+                    new_records,
+                    &mapped.to_string_lossy(),
+                    rec_len as u64,
+                    body.len() as u64,
+                    new_checksum,
+                    is_shared,
+                    is_passed_on,
+                );
             }
             OP_ADD_FILES => {
                 let path = reader.read_path()?;

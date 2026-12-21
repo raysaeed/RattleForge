@@ -285,7 +285,7 @@ fn emit_does_not_change_normal_build_and_replays_identically() {
             bundle_dir: emit_dir.clone(),
             cache_dir: replay_root.join("c3"),
             below_cache: None,
-            interface_map: iface_map,
+            interface_map: iface_map.clone(),
             threads: 1,
         },
     )
@@ -293,6 +293,105 @@ fn emit_does_not_change_normal_build_and_replays_identically() {
     assert!(!r3.is_accepted(), "replayed step 3 must reject");
     assert!(r3.error_count() > 0);
     assert_eq!(r3.error(0).location_id(), PROOF_LOC);
+
+    // Soundness check (a): missing re-checked interface MUST be a hard error (no fallback to Linux bundle).
+    let missing_stored = replay_rproj(
+        &fs::read(&rprojs[1]).unwrap(),
+        &ReplayOptions {
+            bundle_dir: emit_dir.clone(),
+            cache_dir: replay_root.join("c_missing_stored"),
+            below_cache: None,
+            interface_map: BTreeMap::new(),
+            threads: 1,
+        },
+    );
+    let err_stored = missing_stored
+        .err()
+        .expect("missing stored interface must hard-error");
+    assert!(
+        err_stored.contains("requires a re-checked interface"),
+        "unexpected error for missing stored interface: {err_stored}"
+    );
+
+    let missing_inline = replay_rproj(
+        &fs::read(&rprojs[2]).unwrap(),
+        &ReplayOptions {
+            bundle_dir: emit_dir.clone(),
+            cache_dir: replay_root.join("c_missing_inline"),
+            below_cache: None,
+            interface_map: BTreeMap::new(),
+            threads: 1,
+        },
+    );
+    let err_inline = missing_inline
+        .err()
+        .expect("missing inline interface must hard-error");
+    assert!(
+        err_inline.contains("requires a re-checked interface"),
+        "unexpected error for missing inline interface: {err_inline}"
+    );
+
+    // Soundness check (c): tampered interface (1 flipped byte) MUST be rejected cleanly.
+    let mut tampered_bytes = fs::read(replay_root.join("replayed_iface1.iantt")).unwrap();
+    let flip_at = tampered_bytes.len() - 40;
+    tampered_bytes[flip_at] ^= 0xff;
+    let tampered_path = replay_root.join("tampered_iface1.iantt");
+    fs::write(&tampered_path, &tampered_bytes).unwrap();
+    let mut tampered_map = BTreeMap::new();
+    for k in iface_map.keys() {
+        tampered_map.insert(k.clone(), tampered_path.clone());
+    }
+    let tampered_stored = replay_rproj(
+        &fs::read(&rprojs[1]).unwrap(),
+        &ReplayOptions {
+            bundle_dir: emit_dir.clone(),
+            cache_dir: replay_root.join("c_tampered_stored"),
+            below_cache: None,
+            interface_map: tampered_map.clone(),
+            threads: 1,
+        },
+    )
+    .expect("tampered stored replay returns rejected report");
+    assert!(
+        !tampered_stored.is_accepted(),
+        "tampered stored interface must be rejected"
+    );
+    assert!(
+        tampered_stored.error_count() > 0
+            && tampered_stored.error(0).message().contains("damaged"),
+        "expected damaged-interface error, got: {}",
+        if tampered_stored.error_count() > 0 {
+            tampered_stored.error(0).message().to_string()
+        } else {
+            String::new()
+        }
+    );
+
+    let tampered_inline = replay_rproj(
+        &fs::read(&rprojs[2]).unwrap(),
+        &ReplayOptions {
+            bundle_dir: emit_dir.clone(),
+            cache_dir: replay_root.join("c_tampered_inline"),
+            below_cache: None,
+            interface_map: tampered_map,
+            threads: 1,
+        },
+    )
+    .expect("tampered inline replay returns rejected report");
+    assert!(
+        !tampered_inline.is_accepted(),
+        "tampered inline interface must be rejected"
+    );
+    assert!(
+        tampered_inline.error_count() > 0
+            && tampered_inline.error(0).message().contains("damaged"),
+        "expected damaged-interface error, got: {}",
+        if tampered_inline.error_count() > 0 {
+            tampered_inline.error(0).message().to_string()
+        } else {
+            String::new()
+        }
+    );
 
     let _ = fs::remove_dir_all(&root);
 }
