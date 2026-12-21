@@ -8,9 +8,11 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
-mimalloc.workspace = true
 # Agda's --interaction-json protocol answers in JSON, one document per line (src/agda.rs)
 serde_json.workspace = true
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+mimalloc.workspace = true
 
 [lints]
 workspace = true
