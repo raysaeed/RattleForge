@@ -62,6 +62,8 @@ impl StackBudget {
     #[inline(never)]
     #[must_use]
     pub fn at_thread_entry(stack_bytes: usize) -> StackBudget {
+        #[cfg(target_family = "wasm")]
+        let stack_bytes = wasm_stack_bytes(stack_bytes);
         debug_assert!(
             stack_bytes >= 2 * Self::MARGIN,
             "a {stack_bytes}-byte stack leaves nothing after the probe's margin"
@@ -171,4 +173,28 @@ mod tests {
         // (4 MiB − 1 MiB of margin) over frames of a few hundred bytes: thousands of levels
         assert!(depth > 1_000, "fired at depth {depth}");
     }
+}
+
+/// On WebAssembly a call uses two stacks: the module's own stack in linear memory, whose depth
+/// [`stack_address`] measures, and the engine's stack for the call frames, which no module can
+/// see. A browser's engine stack is often far smaller than the stack the module was linked with,
+/// and running out of it ends the run with a trap instead of `OutOfStack`. So a host can lower
+/// the budget with `ANTT_WASM_STACK` (bytes, or a number with `K` or `M`), at least twice
+/// [`StackBudget::MARGIN`], to stop cleanly before the engine's stack is spent; unset, the
+/// budget is `stack_bytes`, as before.
+#[cfg(target_family = "wasm")]
+fn wasm_stack_bytes(stack_bytes: usize) -> usize {
+    static ASKED: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
+    let asked = ASKED.get_or_init(|| {
+        let text = std::env::var("ANTT_WASM_STACK").ok()?;
+        let text = text.trim();
+        let (digits, shift) = match text.as_bytes().last() {
+            Some(b'k' | b'K') => (&text[..text.len() - 1], 10),
+            Some(b'm' | b'M') => (&text[..text.len() - 1], 20),
+            _ => (text, 0),
+        };
+        let bytes = digits.parse::<usize>().ok()?.checked_shl(shift)?;
+        Some(bytes.max(2 * StackBudget::MARGIN))
+    });
+    asked.map_or(stack_bytes, |it| it.min(stack_bytes))
 }
