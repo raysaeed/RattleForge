@@ -1,0 +1,91 @@
+{
+ "note": "Expected outputs are those of native Linux antt (target/debug/antt) built from this branch, 2026-12-21. The page passes absolute paths (/fixtures/...), so it compares after reading '/fixtures/' in antt's output as 'fixtures/'.",
+ "files": {
+  "fixtures/accept/cubical/AbsurdFaces.core.antt": "-- expect: accept\n-- Copyright 2026 Anthropic PBC\n-- SPDX-License-Identifier: Apache-2.0\n-- Ill-typed text under hypotheses that cannot hold. Nothing is typed in a dead position: a premise under `[φ]` runs\n-- once for each disjunct of φ that the context allows, and with none it holds (docs/kernel/cubical.md, \"Dead\n-- positions\"). Each body below is ill typed on its own. Each is a raw term of the class of\n-- terms, and that is all that the walk asks of it (docs/kernel/raw-terms.md): one application takes an argument of\n-- any class, and the body of a line, the type of an `hcom` and the argument of `out_s` are places for terms.\n-- Ill-sorted text in such a position is still refused: reject/cubical/DeadProofLambdaBody, DeadTubeHoldsInterval.\ndata ℕ : Type 0 where\n  zero : ℕ\n  suc : ℕ → ℕ\n\n-- an over-applied identity under λ[0 = 1]\nunderFalseProof : (A : Type 0) → [0 = 1] → A\nunderFalseProof = λ A. λ [0 = 1]. (λ x. x) zero zero\n\n-- an ill-typed tube body on the false face of an hcom\nfalseTube : (A : Type 0) (a : A) → A\nfalseTube = λ A a. hcom 0 1 A [ 0 = 1 ↦ z. a a a ] a\n\n-- a system component on the face i = 1, under the hypothesis i = 0\ndeadComponent : (A : Type 0) (a : A) (i : 𝕀) → [i = 0] → A\ndeadComponent = λ A a (i : 𝕀). λ [i = 0]. [ i = 0 ↦ a | i = 1 ↦ (⟨j⟩ a) a zero ]\n\n-- out_s, coe, hcom and path application at nonsense, under i = 0 ∧ i = 1\ndeadOutS : (A : Type 0) (a : A) (i : 𝕀) → [i = 0 ∧ i = 1] → A\ndeadOutS = λ A a (i : 𝕀). λ [i = 0 ∧ i = 1]. out_s a\n\ndeadCoe : (A : Type 0) (a : A) (i : 𝕀) → [i = 0 ∧ i = 1] → A\ndeadCoe = λ A a (i : 𝕀). λ [i = 0 ∧ i = 1]. coe 0 1 (z. a) a\n\ndeadHcom : (A : Type 0) (a : A) (i : 𝕀) → [i = 0 ∧ i = 1] → A\ndeadHcom = λ A a (i : 𝕀). λ [i = 0 ∧ i = 1]. hcom 0 1 a [] a\n\ndeadPathApp : (A : Type 0) (a : A) (i : 𝕀) → [i = 0 ∧ i = 1] → A\ndeadPathApp = λ A a (i : 𝕀). λ [i = 0 ∧ i = 1]. a @ 0\n",
+  "fixtures/surface/accept/hits/AccumulatorBeneathPendingCube.antt": "-- expect: accept\n-- nf: probe\n-- Copyright 2026 Anthropic PBC\n-- SPDX-License-Identifier: Apache-2.0\n-- A structural call that VARIES a later argument the pending cube owns: under `w (loop i) (suc\n-- n)` the split on `n` opens no cube, loop's cube re-binds `acc` inside, so the hypothesis is\n-- `Ext i. Π acc'. ℕ` and the call `uwa (w (loop i) n) (suc acc)` is `h @ i (suc acc)` — the\n-- cube's re-bound whole arguments are parameters of the hypothesis like Ω's (\n-- matches §14/matches §11.8; guards against a refusal as \"keeps argument 2 as acc\").\ndata ℕ : Type 0 where\n  zero : ℕ\n  suc : ℕ → ℕ\ndata S¹ : Type 0 where\n  base : S¹\n  loop : (i : 𝕀) → S¹ [ i = 0 ↦ base | i = 1 ↦ base ]\ndata Wrap : Type 0 where\n  w : S¹ → ℕ → Wrap\nabbrev uwa : Wrap → ℕ → ℕ\nuwa (w base zero) acc = acc\nuwa (w base (suc n)) acc = uwa (w base n) (suc acc)\nuwa (w (loop i) zero) acc = acc\nuwa (w (loop i) (suc n)) acc = uwa (w (loop i) n) (suc acc)\nabbrev probe : (i : 𝕀) → ℕ\nprobe i = uwa (w (loop i) (suc (suc zero))) zero\n",
+  "fixtures/reject/core/AClosedCallIsNoStuckTerm.core.antt": "-- expect: reject [TypeMismatch] bad\n-- Copyright 2026 Anthropic PBC\n-- SPDX-License-Identifier: Apache-2.0\n-- The attempt on `keeps` refuses `none` against the stuck eliminator before computing it to its end, and that must not turn into a yes.\n\ndata ℕ : Type 0 where\n  zero : ℕ\n  suc : ℕ → ℕ\n\ntwice : ℕ → ℕ\ntwice = λ n. elim ℕ {0} (λ _. ℕ) zero (λ _ h. suc (suc h)) n\n\ndown : ℕ → ℕ\ndown = λ n. elim ℕ {0} (λ _. ℕ) zero (λ _ h. h) n\n\nnone : ℕ\nnone = down (twice (twice (twice (twice (twice (twice (suc zero)))))))\n\nkeeps : ℕ → ℕ\nkeeps = λ n. n\n\ndrops : ℕ → ℕ\ndrops = λ n. zero\n\nbad : (n : ℕ) (P : ℕ → Type 0) → P (keeps (elim ℕ {0} (λ _. ℕ) zero (λ _ h. h) n)) → P (keeps none)\nbad = λ n P k. k\n",
+  "fixtures/surface/accept/antt-project.json": "{\n  \"name\": \"accept\",\n  \"src\": \".\",\n  \"axioms\": [\n    \"Prim.Axiom.ac\",\n    \"Prim.Axiom.lem\",\n    \"accept.axioms.APathTypedAxiom.seg\",\n    \"accept.axioms.AnAxiomAsALemmaOfRwAndSimp.+-zero\",\n    \"accept.axioms.AnAxiomAtTwoLevels.pick\",\n    \"accept.axioms.AnAxiomInAModuleBlock.inside\",\n    \"accept.axioms.AnAxiomInAWhereFunctionAndAMutualBlock.base\",\n    \"accept.axioms.AnAxiomIsARigidHead.f\",\n    \"accept.axioms.AnAxiomOnAnUnfoldingLineIsIdle.f\",\n    \"accept.axioms.AnAxiomWithImplicitArguments.funext\",\n    \"accept.axioms.AnAxiomsTypeRestsOnAnother.f\",\n    \"accept.axioms.AnAxiomsTypeRestsOnAnother.f-zero\",\n    \"accept.axioms.AnOperatorAxiomWithAFixity.◌+◌\",\n    \"accept.axioms.RecordsAndDataOverAnAxiom.Carrier\",\n    \"accept.axioms.RecordsAndDataOverAnAxiom.point\",\n    \"accept.axioms.RestsOnAnAxiomAtSeveralRemoves.a\",\n    \"accept.axioms.TheEscapedWordIsAName.real\",\n    \"accept.clauses.ACheckInACaseWaitsForABlankOutsideTheElim.any\"\n  ]\n}\n",
+  "fixtures/surface/accept/Lib.antt": "-- Copyright 2026 Anthropic PBC\n-- SPDX-License-Identifier: Apache-2.0\n\nmod axioms\nmod clauses\nmod core\nmod cubical\nmod hits\nmod holes\nmod «opaque»\nmod records\nmod signatures\n",
+  "fixtures/surface/accept/hits.antt": "-- Copyright 2026 Anthropic PBC\n-- SPDX-License-Identifier: Apache-2.0\n\nmod ACaseIsNotComparedPastASiblingsCaseThatWaitsTwin\nmod ADisjunctiveTubeInAFaceIsATubePerBranch\nmod AFaceLeavesItsImplicitsOut\nmod AFacesArgumentIsTypedUnderTheFace\nmod AFacesValueIsComputedUnderItsFace\nmod APathCaseUnderAnotherCubeWaitsForItsOwnBoundaryTwin\nmod APathConstructorBySpellingsOfAPathType\nmod APathConstructorIsNotPutOnAFaceWhileItsTypeWaitsTwin\nmod APathConstructorWithItsFacesTurned\nmod APlainPathConstructorShortOfItsDimensionWaitsForItsType\nmod ARecursionVariableWhoseTypeIsStuckAtTheRootTwin\nmod ARecursiveCallUnderAFaceOfItsClause\nmod ATermOfACallWhoseBoundaryWaitsIsNotTakenForABlank\nmod ATubeDeadInOneBranchOfADisjunction\nmod AValueAtALoopOfAFunctionThatMatchesOnRefl\nmod AccumulatorBeneathPendingCube\nmod AnEmptySystemInACoeLinesIndex\nmod AnEmptySystemInAFacesArgument\nmod AnIndexThatIsAPathConstructor\nmod BoundaryShapes\nmod CallSuppliesADependentComponentBeneathAPathConstructor\nmod CallsBeneathAPathConstructorPattern\nmod ChainInLiftedCaseUnderMovingMotive\nmod Circle\nmod ClausesOverPathConstructors\nmod CoeInFaceTwin\nmod CompositeFaceNested\nmod DeadTubeInACoeLinesIndex\nmod DeadTubeInAFacesArgument\nmod DeadTubeInEveryBranchHoldingAnEmptySystem\nmod DeadTubeInEveryBranchOfADisjunction\nmod DeadTubeInFace\nmod DeepLeftNestedDependentTupleField\nmod DeepLeftNestedTupleField\nmod DependentArgumentBeneathPendingCube\nmod ElimNotFlatInAFunctionOnAHigherInductiveType\nmod ElimPathConstructors\nmod ElimWithNestedPathPatternsInABoundary\nmod ElimWithNestedPatternsBesideAPathCase\nmod EmptyOwedArgumentBeneathPendingCubeTwin\nmod FcoeInFace\nmod FieldSplitBeneathCubeUnderDeterminedIndex\nmod FieldSplitGeneralizingBeneathPendingCube\nmod FieldSplitUnderPathConstructor\nmod GlobularTorus\nmod HypothesisOwedByCube\nmod IndexedEmptyFieldBeneathCube\nmod IndexedFamilyFieldSplitUnderPathConstructor\nmod IndexedFamilyFieldSplitUnderPathConstructorTwin\nmod IndexedFieldSplitBeneathPendingCube\nmod IndexedRecursionBeneathCircles\nmod IndexedRecursivePathCaseAtAFixedIndex\nmod IndexedRecursivePathCaseAtAVariableIndex\nmod IndexedRecursivePathCaseAtAVariableIndexTwin\nmod IndexedRecursivePathCaseByAWrittenMotive\nmod InfinitaryFace\nmod InfinitaryHypothesisBeneathCube\nmod InsideNodeBeneathLineHypothesis\nmod LineHypothesisTrailingInterval\nmod MatchStylesBeneathPendingCube\nmod MemberOfOuterCubeSplitBeneathInner\nmod MutualCompositeFace\nmod NestedPendingCubesWithFaces\nmod OuterHypothesisInCubeFaces\nmod OwedEmptyArgumentThroughPendingCube\nmod OwedSplitAtCommutedCubeTwin\nmod OwedSplitBeneathNestedCubes\nmod PathConstructorHypothesisRebound\nmod PathSpelling\nmod PathSpellingBehindALet\nmod PathSpellingBehindALetComputedFamily\nmod PathSpellingOnePointAtBothEnds\nmod PinnedArgumentBeneathPendingCube\nmod PointOrderMovesADependentParameter\nmod RP2\nmod RecursionOnFieldUnderPathConstructor\nmod RecursionThroughSiblingBeneathPendingCubeTwin\nmod SectionsOfAPathConstructor\nmod SiblingFieldBeneathPendingCube\nmod SiblingHypothesisBeneathPendingCube\nmod Simplex\nmod Torus\nmod TupleOfPathConstructors\nmod TupleSiblingBeneathPendingCube\nmod TupleSiblingSplitAfterFieldSplit\nmod UniformSiblingsLeafAboveAComponent\nmod UniformSiblingsLeafCountsForTheOuterMatch\nmod WhereChainStrandedUnderMovingMotive\nmod WhereInLiftedCaseUnderMovingMotive\nmod WrittenEmptyElimBeneathPendingCube\n"
+ },
+ "tests": [
+  {
+   "name": "accept",
+   "args": [
+    "check",
+    "-j",
+    "1",
+    "--no-cache",
+    "/fixtures/accept/cubical/AbsurdFaces.core.antt"
+   ],
+   "expected": {
+    "exitCode": 0,
+    "stdout": "fixtures/accept/cubical/AbsurdFaces.core.antt: ok, 7 definition(s), 1 data declaration(s), 0 record declaration(s)\n",
+    "stderr": ""
+   }
+  },
+  {
+   "name": "hit",
+   "args": [
+    "check",
+    "-j",
+    "1",
+    "--no-cache",
+    "/fixtures/surface/accept/hits/AccumulatorBeneathPendingCube.antt"
+   ],
+   "expected": {
+    "exitCode": 0,
+    "stdout": "",
+    "stderr": "fixtures/surface/accept/hits/AccumulatorBeneathPendingCube.antt: 5 declaration(s) admitted, 0 rejected, 0 with holes\n"
+   }
+  },
+  {
+   "name": "nf",
+   "args": [
+    "nf",
+    "-j",
+    "1",
+    "--no-cache",
+    "/fixtures/surface/accept/hits/AccumulatorBeneathPendingCube.antt",
+    "probe"
+   ],
+   "expected": {
+    "exitCode": 0,
+    "stdout": "λ (i : 𝕀). suc (suc zero)\n",
+    "stderr": ""
+   }
+  },
+  {
+   "name": "reject",
+   "args": [
+    "check",
+    "-j",
+    "1",
+    "--no-cache",
+    "/fixtures/reject/core/AClosedCallIsNoStuckTerm.core.antt"
+   ],
+   "expected": {
+    "exitCode": 1,
+    "stdout": "",
+    "stderr": "fixtures/reject/core/AClosedCallIsNoStuckTerm.core.antt:26:16: TypeMismatch: in the body of `bad`: `k` has type `P (keeps (elim ℕ {0} (λ x. ℕ) zero (λ x h. h) n))` but is expected to have type `P (keeps none)`\nrejected [TypeMismatch]\n"
+   }
+  },
+  {
+   "name": "steplimit",
+   "args": [
+    "check",
+    "-j",
+    "1",
+    "--no-cache",
+    "--step-limit",
+    "10",
+    "/fixtures/surface/accept/hits/AccumulatorBeneathPendingCube.antt"
+   ],
+   "expected": {
+    "exitCode": 3,
+    "stdout": "fixtures/surface/accept/hits/AccumulatorBeneathPendingCube.antt:10:6: ResourceLimit: in `ℕ`: deriving this declaration's constructors and eliminators built more than the step limit of 10 terms (11 by the time it stopped, at the sorts' formation and eliminator types). In general, what is built grows with the parameters × (constructors + recursive fields + sorts), with the sorts × (sorts + constructors), and with every use of a type that several fields or indices share. If the declaration is meant to be this large, raise the step limit; `--step-limit N` sets the step limit\n  the declaration's elaboration had ended; what met the limit is the kernel's check of the finished term\nfixtures/surface/accept/hits/AccumulatorBeneathPendingCube.antt:13:6: ResourceLimit: in `S¹`: in its elaboration: stopped at the step limit (10 steps a task, where the default is 50000000); `--step-limit N` sets the step limit — what to try: docs/slow-checks.md in antt's source tree\n  of its 10 steps, 100% went to the signature (antt's JSON report has the figures, under `steps.phases`)\nfixtures/surface/accept/hits/AccumulatorBeneathPendingCube.antt:16:6: DependsOnUnadmitted: 2 declarations that depend on `S¹`, which was rejected, were not checked: Wrap, uwa (via Wrap)\nfixtures/surface/accept/hits/AccumulatorBeneathPendingCube.antt:23:8: DependsOnUnadmitted: 1 declaration that depends on `ℕ`, which was rejected, was not checked: probe\n",
+    "stderr": "fixtures/surface/accept/hits/AccumulatorBeneathPendingCube.antt: 0 declaration(s) admitted, 5 rejected, 0 with holes; each task was allowed 10 steps (--step-limit; the default is 50000000)\nfixtures/surface/accept/hits/AccumulatorBeneathPendingCube.antt: verdict step-limit: nothing here was found wrong. What is rejected or stopped above met a limit of this run (the steps that one task may take), or needs something that met it or nearly met it. That says nothing about the text. A run with more room may accept it: --step-limit N; or a proof that computes less, or is split\n"
+   }
+  }
+ ]
+}
