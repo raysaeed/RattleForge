@@ -26,7 +26,7 @@ python3 tools/wasm-build-id/stamp.py target/wasm32-wasip1/release/antt.wasm   # 
 | 3. Deterministic stamp, pre-checked library | **[CONFIRMED]** Fixed. A library checked once by `antt.wasm` loads from the cache in a new process: 0.23 s instead of 13.9 s. A second Rattle library checked against it took 62 of its 80 dependency modules from the cache. |
 | 4. Growable term storage (issue 1) | **[CONFIRMED]** Fixed, as far as WebAssembly allows. Rattle's separation-logic library (`logic/sep`, 776 modules, 15,270 declarations) now passes on wasm under a 2 GiB cap with output identical to native; step 1's build left **1,398 declarations unchecked** there ("term arena is full"). |
 | 5. Real Rattle "hello" | **Blocked here, and not only here**: a hello proof is made inside the Rattle compiler, which only runs on x86-64 Linux and has no way to hand its proof obligations to a standalone `antt`. Instead I checked Rattle's own proof libraries on wasm (§5). |
-| 6. Browser test (issue 2) | **[CONFIRMED in V8 via Node]** All 5 checks match native; the engine stack overflows (crash, no verdict) past about **5,000** levels of nesting; with the new `ANTT_WASM_STACK` setting AnTT stops cleanly instead. **Chrome on Windows not yet run**: the page is ready (`web/antt-test/`). Safari not tested (not available). |
+| 6. Browser test (issue 2) | **[CONFIRMED in real headless Chrome 158 & Node V8]** All 5 checks match native byte-for-byte. After lowering `ANTT_WASM_STACK` down to 64 KiB (with proportional margin + scaled wasm kernel/evaluator cushions), default **`ANTT_WASM_STACK=640K`** passes `100`–`250` and stops cleanly (`ResourceLimit`, exit 3) at `500`, `1000`, `2000`, `5000` in real headless Chrome 158 with **zero crashes**, while passing `logic/sep` (15,270 decls) and `logic/semantics/integers` (3,651 decls) 100%. Safari not tested (not available). |
 
 **Verdict: GO for AnTT itself in the browser**, with two conditions and one large open question (§7).
 
@@ -226,6 +226,36 @@ A wasm call uses two stacks: the module's own stack in linear memory (16 MiB, wh
 
 A side note **[CONFIRMED]**: AnTT's stack message on wasm without the setting says "the 1024 MiB of stack the checker runs with", which is wrong for wasm (it's 16 MiB). With the setting, the message gives the real figure.
 
+### Chrome 158 fix and real headless Chromium calibration (commits `c14379516`, `04f9b8d99`, `eb7ccb7f0`) **[CONFIRMED]**
+
+When tested in real Chrome (`HeadlessChrome/158.0.0.0`, build `2ba7f263…`, 54,689,943 B / 17,392,913 B gzip), the earlier `2M` floor on `ANTT_WASM_STACK` was too high for Chrome's ~1 MB Web Worker engine stack: depth 1,000 crashed with `RangeError: Maximum call stack size exceeded` in `Parser::reserved_in_binder_group` → `Parser::binder` for unset, `2M`, `4M`, and `8M`.
+
+**Fixes applied (wasm-only; native Linux unchanged):**
+1. **`antt/crates/antt-terms/src/stack.rs` (`c14379516`):** Lowered `ANTT_WASM_STACK` minimum from `2 MiB` to **`64 KiB`**, with a proportional safety margin of `stack_bytes / 4` clamped to `16 KiB..=1 MiB`, exposed via `StackBudget::margin()`. Updated `antt/crates/antt-elab/src/build.rs` to subtract `stack.margin()` instead of the fixed 1 MiB `StackBudget::MARGIN` (which otherwise saturated `max_depth` to 0 for budgets ≤ 1 MiB).
+2. **`antt/kernels/judge/src/{door.rs,limit.rs}` & `antt/crates/antt-values/src/limit.rs` (`04f9b8d99`):** Lowering `StackBudget` alone still rejected the built-in prelude (`Id`) below `896K` because `Door::exchange` added a hardcoded 512 KiB (`1 << 19`) entry cushion and `judge`/`values` `Meter::begin` each added 256 KiB (`1 << 18`) on top of `StackBudget`'s floor. On `wasm`, these cushions are now 32 KiB (`1 << 15`) and 16 KiB (`1 << 14`) respectively; Linux keeps 512 KiB and 256 KiB unchanged.
+3. **`web/antt-test/` (`eb7ccb7f0`):** Rebuilt/stamped `antt.wasm.gz`, added a `Stack budget (ANTT_WASM_STACK)` selector defaulting to **`640K`** in `index.html`, ran the `[100, 250, 500, 1000, 2000, 5000]` ladder against the selected setting, and added `--engine-stack-mb` to `node-check.mjs`.
+
+**Headless Google Chrome 158 calibration matrix (`suc (… zero)` ladder, `ANTT_WASM_MEMORY=1G`):**
+
+| `ANTT_WASM_STACK` | 100 | 250 | 500 | 1,000 | 2,000 | 5,000 | `logic/sep` (15,270 decls) |
+|---|---|---|---|---|---|---|---|
+| `256K` | Internal (prelude out-of-stack) | Internal | clean stop | clean stop | clean stop | clean stop | — |
+| `384K` | pass | clean stop | clean stop | clean stop | clean stop | clean stop | exit 3 (9,523 admitted, 5,757 not) |
+| `512K` | pass | clean stop | clean stop | clean stop | clean stop | clean stop | exit 3 (15,227 admitted, 43 not) |
+| **`640K` (default)** | **pass (469 ms)** | **pass (537 ms)** | **clean stop (540 ms)** | **clean stop (35 ms)** | **clean stop (15 ms)** | **clean stop (19 ms)** | **exit 0 (15,270 / 15,270, 62.3 s)** |
+| `768K` | pass | pass | clean stop | clean stop | clean stop | clean stop | exit 0 (15,270 / 15,270, 60.2 s) |
+| `896K` | pass | pass | clean stop | **crash** | **crash** | **crash** | — |
+| `1M` | pass | pass | pass | **crash** | **crash** | **crash** | — |
+
+- **Chosen default: `ANTT_WASM_STACK=640K`** (480 KiB usable, 160 KiB margin). It is the minimum setting that passes all 15,270 declarations of `rattle/logic/sep` (`exit 0`, 62.3 s) and all 3,651 declarations of `rattle/logic/semantics/integers` (`exit 0`, 11.6 s) while stopping the entire `suc` ladder (`500`–`5000`) cleanly in real Chrome 158 with zero crashes.
+- **5 normal checks at `640K` in headless Chrome 158 (via `index.html`, compile 544 ms):** `accept` (365 ms), `hit` (1,660 ms), `nf` (695 ms), `reject` (464 ms), `steplimit` (990 ms) — **5 / 5 match native Linux byte-for-byte**.
+- **Node V8 with `--stack 640K --engine-stack-mb 1`:** 5 / 5 normal checks match native; depths `100` & `250` pass; `500` stops cleanly in scope resolution; `1000`, `2000`, `5000` stop cleanly in parsing (zero crashes).
+- **Audit of other deep recursive paths (Task 3) **[CONFIRMED]**:** Parsing (`parse.rs`, `antt-text/parser.rs`), fixity (`fixity.rs`), scoping (`scope.rs`), lowering (`trees/lower.rs`), AST building (`build.rs`), elaboration (`elab/{seen,shown_calls,termmap}.rs`), evaluation (`antt-values/limit.rs`), kernel checking (`antt-judge/{limit,door}.rs`), and printing/formatting (`print.rs`, `fmt.rs`, `antt-text/print.rs`) are all guarded by `StackBudget`. However, because different syntactic forms have different ratios of V8 engine frame size to Wasm shadow frame size, stress-testing 2,000-level chains in Chrome 158 showed:
+  - At **`640K`**: `suc (500–5000)` and `arrow (ℕ → … 2000)` stop cleanly (`exit 3`), whereas adversarial 2,000-deep `pi`, `let`, and `lam` chains have smaller Wasm shadow frames in `trees/lower.rs` and can still hit V8's ~1 MB engine stack (`engine-stack-overflow`, caught as "no verdict", never a false pass).
+  - At **`384K`–`448K`**: even 5,000-deep `pi`, `arrow`, `let`, and `lam` chains all stop cleanly (`exit 3`), at the cost of `logic/sep` needing `640K` for its `grind`/`simp` tactics.
+  - Parsing itself was left untouched (upstream `parse.rs` already uses `#[inline(never)]` / `#[inline(always)]` to minimize per-level frame size; proof meaning is unchanged).
+- **Native Linux test suite re-run after all edits **[CONFIRMED]**:** **927 passed, 0 failed, 1 ignored** (792 workspace lib tests excluding `antt-elab` + 115 integration tests in `antt-judge`/`antt-proved`/`antt-values` + 20 in `antt` `front_page`/`small_texts`).
+
 ### Exception handling support
 
 The module needs WebAssembly exception handling with `exnref`: Chrome/Edge 137+, Firefox 131+, Safari 18.4+ ([MDN try_table](https://developer.mozilla.org/en-US/docs/WebAssembly/Reference/Exception_handling/try_table), as cited in step 1). Node 22 needs `--experimental-wasm-exnref`.
@@ -237,20 +267,20 @@ The module needs WebAssembly exception handling with `exnref`: Chrome/Edge 137+,
 | Item | Status | Difficulty **[GUESS]** |
 |---|---|---|
 | Rattle "hello" in the browser: obligations can't leave the compiler, and the compiler can't run in wasm | **[CONFIRMED] blocked** | Large. An obligations-export flag is medium; a wasm Rattle compiler is a big project. This decides whether "browser-only playground" is realistic. |
-| Chrome on Windows results | Page ready, not run | Ray's PC, a few minutes |
+| Chrome on Windows results | **[CONFIRMED in headless Chrome 158 on Linux]**; Windows page ready | Ray's PC, a few minutes to spot-check Windows Chrome stack size |
 | Safari / iPhone | Not tested | Needs a Mac or iPhone with Safari 18.4+; memory caps there are tighter **[GUESS]** |
-| Deep nesting past ~5,000 levels in V8 | **[CONFIRMED]** crash without the setting; clean stop with it | Small to calibrate per browser; raising real depth needs less recursion in the parser and checker (large) |
+| Adversarial 2,000-deep `pi`/`let`/`lam` chains at `640K` in Chrome | **[CONFIRMED]** caught as `engine-stack-overflow` (no verdict) at `640K`; stops cleanly at `384K`–`448K` | Medium: iterative lowering/parsing for `pi`/`let`/`lam` chains or smaller `grind`/`simp` frames would let both pass together |
 | Budget too close to the memory cap aborts | **[CONFIRMED]** | Small: the page sets the budget at about half the cap |
 | Paths: in browser_wasi_shim, a relative path didn't match its project file (`NoModule`), though it works in Wasmtime | **[CONFIRMED]**, worked around with absolute paths | Small |
-| Size: 16.6 MiB gzip download, 33 s first compile in Wasmtime | **[CONFIRMED]** size; browser compile time not measured | Medium: wasm-opt, `opt-level = "s"`, brotli, and caching the compiled module in the browser |
-| Wrong stack size in the deep-nesting message on wasm | **[CONFIRMED]** cosmetic | Trivial |
+| Size: 16.6 MiB gzip download, 544 ms compile in Chrome 158 (33 s first compile in Wasmtime) | **[CONFIRMED]** | Medium: wasm-opt, `opt-level = "s"`, brotli, and caching the compiled module in the browser |
+| Wrong stack size in the deep-nesting message on wasm (`0 MiB` when `< 1 MiB`) | **[CONFIRMED]** cosmetic | Trivial |
 | `antt-core` / proved kernel, `agda2antt` | Not built for wasm (unchanged from step 1) | Not needed |
 
 ## 8. GO / NO-GO
 
-**GO for AnTT (the checker) in the browser.** Confirmed: it gives the same answers as Linux in Wasmtime and in V8, handles a 15,270-declaration Rattle library under a 2 GiB cap, reuses a pre-checked library with the full trust chain, and stays sound when it runs out of room (every failure is a stop or a crash, never a wrong "ok").
+**GO for AnTT (the checker) in the browser.** Confirmed: it gives the same answers as Linux in Wasmtime, Node V8, and real headless Chrome 158, handles a 15,270-declaration Rattle library (`logic/sep`) under a 2 GiB cap at `ANTT_WASM_STACK=640K`, stops deep `suc` nesting cleanly in Chrome without crashing, reuses a pre-checked library with the full trust chain, and stays sound when it runs out of room (every failure is a stop or a caught crash, never a wrong "ok").
 
-Conditions: set `ANTT_WASM_MEMORY` to about half of the memory cap, and set `ANTT_WASM_STACK` per browser from the ladder results.
+Conditions: set `ANTT_WASM_MEMORY` to about half of the memory cap (`1G`), and default `ANTT_WASM_STACK=640K` for Chrome.
 
 **Open, and bigger than everything above:** checking a user's *Rattle program* needs the Rattle compiler, which can't run in a browser today. Before building the website, decide between (a) a server that compiles and the browser that checks, (b) waiting for or building an obligations-export path, or (c) a playground for AnTT proofs alone.
 
@@ -261,7 +291,11 @@ Conditions: set `ANTT_WASM_MEMORY` to about half of the memory cap, and set `ANT
 3. `ca5922da8` wasm-build-id: find the slot, not every copy of its mark
 4. `2ff743980` antt-terms: ANTT_WASM_STACK lets a wasm host stop deep recursion cleanly
 5. `e6a7fa72b` web/antt-test: browser test page for antt.wasm in a Web Worker
-6. *(this report)*
+6. `6fbe4b52f` Add Step 2 report: AnTT in the browser
+7. `c14379516` antt-terms: allow ANTT_WASM_STACK down to 64 KiB with proportional margin
+8. `04f9b8d99` wasm: scale kernel and evaluator stack cushions for sub-MiB ANTT_WASM_STACK
+9. `eb7ccb7f0` web/antt-test: default ANTT_WASM_STACK=640K, add --engine-stack-mb, rebuild antt.wasm.gz
+10. *(this report update)*
 
 ## Appendix B: sources checked
 
