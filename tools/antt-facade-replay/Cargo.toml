@@ -1,0 +1,87 @@
+# Copyright 2026 Anthropic PBC / RattleForge contributors
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "antt-facade-replay"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "antt_facade"
+path = "../../rattle/compiler/antt-facade/src/lib.rs"
+
+[[bin]]
+name = "antt-facade-replay"
+path = "src/main.rs"
+
+[[test]]
+name = "axioms"
+path = "../../rattle/compiler/antt-facade/tests/axioms.rs"
+
+[[test]]
+name = "cache"
+path = "../../rattle/compiler/antt-facade/tests/cache.rs"
+
+[[test]]
+name = "check"
+path = "../../rattle/compiler/antt-facade/tests/check.rs"
+
+[[test]]
+name = "checked_folders"
+path = "../../rattle/compiler/antt-facade/tests/checked_folders.rs"
+
+[[test]]
+name = "definitions"
+path = "../../rattle/compiler/antt-facade/tests/definitions.rs"
+
+[[test]]
+name = "emit"
+path = "../../rattle/compiler/antt-facade/tests/emit.rs"
+
+[[test]]
+name = "faults"
+path = "../../rattle/compiler/antt-facade/tests/faults.rs"
+
+[[test]]
+name = "imports"
+path = "../../rattle/compiler/antt-facade/tests/imports.rs"
+
+[[test]]
+name = "libraries"
+path = "../../rattle/compiler/antt-facade/tests/libraries.rs"
+
+[[test]]
+name = "linking"
+path = "../../rattle/compiler/antt-facade/tests/linking.rs"
+
+[[test]]
+name = "parsed"
+path = "../../rattle/compiler/antt-facade/tests/parsed.rs"
+
+[[test]]
+name = "parts"
+path = "../../rattle/compiler/antt-facade/tests/parts.rs"
+
+[[test]]
+name = "pieces"
+path = "../../rattle/compiler/antt-facade/tests/pieces.rs"
+
+[[test]]
+name = "terms"
+path = "../../rattle/compiler/antt-facade/tests/terms.rs"
+
+[dependencies]
+antt-elab = { path = "../../antt/crates/antt-elab" }
+antt-meter = { path = "../../antt/crates/antt-meter" }
+antt-native = { path = "../../antt/crates/antt-native" }
+antt-process-sys = { path = "../../antt/crates/antt-process-sys" }
+antt-terms = { path = "../../antt/crates/antt-terms" }
+antt-text = { path = "../../antt/crates/antt-text" }
+
+[workspace]
+exclude = ["../../antt"]
+
+[profile.release]
+lto = false
+overflow-checks = true
+package.antt-appendvec.debug-assertions = true
