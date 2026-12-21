@@ -63,18 +63,42 @@ impl StackBudget {
     #[must_use]
     pub fn at_thread_entry(stack_bytes: usize) -> StackBudget {
         #[cfg(target_family = "wasm")]
-        let stack_bytes = wasm_stack_bytes(stack_bytes);
+        let (stack_bytes, margin) = {
+            let bytes = wasm_stack_bytes(stack_bytes);
+            (bytes, wasm_margin(bytes))
+        };
+        #[cfg(not(target_family = "wasm"))]
+        let margin = Self::MARGIN;
         debug_assert!(
-            stack_bytes >= 2 * Self::MARGIN,
+            stack_bytes >= 2 * margin,
             "a {stack_bytes}-byte stack leaves nothing after the probe's margin"
         );
         let here = stack_address();
         StackBudget {
             floor: here
                 .saturating_sub(stack_bytes)
-                .saturating_add(Self::MARGIN),
+                .saturating_add(margin),
             bytes: stack_bytes,
             thread: Some(std::thread::current().id()),
+        }
+    }
+
+    /// The safety margin reserved below [`Self::floor`]. On non-wasm targets this is always
+    /// [`Self::MARGIN`]; on wasm it scales with `ANTT_WASM_STACK` (a quarter of the budget,
+    /// clamped to 16 KiB..=1 MiB).
+    #[must_use]
+    pub fn margin(self) -> usize {
+        #[cfg(target_family = "wasm")]
+        {
+            if self.floor == 0 {
+                Self::MARGIN
+            } else {
+                wasm_margin(self.bytes)
+            }
+        }
+        #[cfg(not(target_family = "wasm"))]
+        {
+            Self::MARGIN
         }
     }
 
@@ -175,13 +199,27 @@ mod tests {
     }
 }
 
+/// Minimum configurable `ANTT_WASM_STACK` budget on WebAssembly (64 KiB).
+#[cfg(target_family = "wasm")]
+const WASM_MIN_STACK: usize = 64 << 10;
+
+/// Minimum safety margin reserved below the wasm stack floor (16 KiB).
+#[cfg(target_family = "wasm")]
+const WASM_MIN_MARGIN: usize = 16 << 10;
+
+/// Proportional safety margin for a wasm stack budget: a quarter of the setting,
+/// clamped between 16 KiB and [`StackBudget::MARGIN`] (1 MiB).
+#[cfg(target_family = "wasm")]
+fn wasm_margin(stack_bytes: usize) -> usize {
+    (stack_bytes / 4).clamp(WASM_MIN_MARGIN, StackBudget::MARGIN)
+}
+
 /// On WebAssembly a call uses two stacks: the module's own stack in linear memory, whose depth
 /// [`stack_address`] measures, and the engine's stack for the call frames, which no module can
 /// see. A browser's engine stack is often far smaller than the stack the module was linked with,
 /// and running out of it ends the run with a trap instead of `OutOfStack`. So a host can lower
-/// the budget with `ANTT_WASM_STACK` (bytes, or a number with `K` or `M`), at least twice
-/// [`StackBudget::MARGIN`], to stop cleanly before the engine's stack is spent; unset, the
-/// budget is `stack_bytes`, as before.
+/// the budget with `ANTT_WASM_STACK` (bytes, or a number with `K` or `M`), down to 64 KiB, to
+/// stop cleanly before the engine's stack is spent; unset, the budget is `stack_bytes`, as before.
 #[cfg(target_family = "wasm")]
 fn wasm_stack_bytes(stack_bytes: usize) -> usize {
     static ASKED: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
@@ -194,7 +232,7 @@ fn wasm_stack_bytes(stack_bytes: usize) -> usize {
             _ => (text, 0),
         };
         let bytes = digits.parse::<usize>().ok()?.checked_shl(shift)?;
-        Some(bytes.max(2 * StackBudget::MARGIN))
+        Some(bytes.max(WASM_MIN_STACK))
     });
     asked.map_or(stack_bytes, |it| it.min(stack_bytes))
 }

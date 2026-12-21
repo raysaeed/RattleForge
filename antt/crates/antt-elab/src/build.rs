@@ -1169,9 +1169,7 @@ impl<'t> Builder<'t> {
             _ => (u32::MAX - 1, u32::MAX),
         };
         let max_depth = if stack.is_limited() {
-            let room = stack
-                .bytes()
-                .saturating_sub(antt_terms::StackBudget::MARGIN);
+            let room = stack.bytes().saturating_sub(stack.margin());
             u32::try_from(room / DEPTH_BYTES).unwrap_or(u32::MAX)
         } else {
             u32::MAX
