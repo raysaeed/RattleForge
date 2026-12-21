@@ -29,10 +29,20 @@ ZEROS = b"0" * 64
 
 
 def slot_of(data: bytes) -> int:
+    # (the mark also stands alone among the module's constants, where antt compares against it;
+    # the slot is the one place where 64 hex digits follow it)
+    hexdigits = set(b"0123456789abcdef")
+    slots = []
     at = data.find(MARK)
-    if at < 0 or data.find(MARK, at + 1) >= 0:
-        sys.exit(f"stamp.py: the mark {MARK!r} must occur exactly once in the module")
-    return at + len(MARK)
+    while at >= 0:
+        digits = data[at + len(MARK) : at + len(MARK) + 64]
+        if len(digits) == 64 and set(digits) <= hexdigits:
+            slots.append(at + len(MARK))
+        at = data.find(MARK, at + 1)
+    if len(slots) != 1:
+        sys.exit(f"stamp.py: the mark {MARK!r} followed by 64 hex digits must occur exactly once "
+                 f"in the module (found {len(slots)})")
+    return slots[0]
 
 
 def id_of(data: bytes, at: int) -> str:
