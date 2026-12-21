@@ -734,7 +734,11 @@ pub(crate) const CARRIED: &str = "carried";
 fn beside_the_parts(dir: &std::path::Path, which: &str) -> std::path::PathBuf {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
     let now = now.map_or(0, |since| since.as_nanos());
-    dir.join(format!("{CARRIED}.{which}.{}.{now:x}", std::process::id()))
+    #[cfg(not(target_family = "wasm"))]
+    let pid = std::process::id();
+    #[cfg(target_family = "wasm")]
+    let pid = 0u32;
+    dir.join(format!("{CARRIED}.{which}.{pid}.{now:x}"))
 }
 
 /// Takes the folder of parts out of `dir` by one rename, so that its sum never lies over only some of its files.

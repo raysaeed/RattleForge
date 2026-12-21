@@ -441,7 +441,11 @@ fn build_stamp() -> &'static (String, Option<String>) {
                 let now = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map_or(0, |d| d.as_nanos());
-                let this = format!("unidentified-{}-{now}", std::process::id());
+                #[cfg(not(target_family = "wasm"))]
+                let pid = std::process::id();
+                #[cfg(target_family = "wasm")]
+                let pid = 0u32;
+                let this = format!("unidentified-{pid}-{now}");
                 (format!("src-{sources}.{this}"), Some(why))
             }
         }

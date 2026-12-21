@@ -45,7 +45,11 @@ pub(crate) fn write_temporary_beside(
     let mut tried = 0;
     loop {
         let mut tmp = path.as_os_str().to_os_string();
-        tmp.push(format!(".tmp.{}.{number:x}", std::process::id()));
+        #[cfg(not(target_family = "wasm"))]
+        let pid = std::process::id();
+        #[cfg(target_family = "wasm")]
+        let pid = 0u32;
+        tmp.push(format!(".tmp.{pid}.{number:x}"));
         let tmp = std::path::PathBuf::from(tmp);
         tried += 1;
         let made = std::fs::OpenOptions::new()

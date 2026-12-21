@@ -125,8 +125,8 @@ pub fn pid_alive(pid: u32) -> bool {
     r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
-/// WebAssembly/WASI has no process table or `kill(2)`: only the current process is known alive.
+/// WebAssembly/WASI has no process table or PIDs (`std::process::id()` panics on WASI).
 #[cfg(target_family = "wasm")]
-pub fn pid_alive(pid: u32) -> bool {
-    pid == std::process::id()
+pub fn pid_alive(_pid: u32) -> bool {
+    false
 }
