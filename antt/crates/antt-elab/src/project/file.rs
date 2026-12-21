@@ -252,11 +252,14 @@ impl Reading {
                 )
             };
             // (by its real path alone: as it is written, it could be taken for another folder that was met)
+            #[cfg(not(target_os = "wasi"))]
             let real = match folder == folder_of(&it.file) {
                 true => resolved(folder),
                 false => std::fs::canonicalize(folder)
                     .map_err(|e| bad(format!("cannot read its {PROJECT_FILE}: {e}")))?,
             };
+            #[cfg(target_os = "wasi")]
+            let real = resolved(folder);
             let library = match self.met.get(&real) {
                 Some(&library) => library,
                 None if folder.is_file() => self.admit_interface(folder).map_err(bad)?,

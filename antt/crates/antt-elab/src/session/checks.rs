@@ -901,7 +901,10 @@ fn library_roots(
         let within = |real: std::path::PathBuf| {
             real.starts_with(folder) || real.with_extension("") == folder
         };
+        #[cfg(not(target_os = "wasi"))]
         let real = std::fs::canonicalize(src).map_err(|e| format!("{}: {e}", src.display()))?;
+        #[cfg(target_os = "wasi")]
+        let real = src.to_path_buf();
         files.retain(|file| (file.strip_prefix(src)).is_ok_and(|it| within(real.join(it))));
     }
     files.sort();
