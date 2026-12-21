@@ -222,8 +222,7 @@ fn wasm_margin(stack_bytes: usize) -> usize {
 /// stop cleanly before the engine's stack is spent; unset, the budget is `stack_bytes`, as before.
 #[cfg(target_family = "wasm")]
 fn wasm_stack_bytes(stack_bytes: usize) -> usize {
-    static ASKED: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
-    let asked = ASKED.get_or_init(|| {
+    let asked = (|| {
         let text = std::env::var("ANTT_WASM_STACK").ok()?;
         let text = text.trim();
         let (digits, shift) = match text.as_bytes().last() {
@@ -233,6 +232,6 @@ fn wasm_stack_bytes(stack_bytes: usize) -> usize {
         };
         let bytes = digits.parse::<usize>().ok()?.checked_shl(shift)?;
         Some(bytes.max(WASM_MIN_STACK))
-    });
+    })();
     asked.map_or(stack_bytes, |it| it.min(stack_bytes))
 }

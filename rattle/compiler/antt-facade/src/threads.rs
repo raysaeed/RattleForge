@@ -3,6 +3,8 @@
 
 //! Shares work that needs little stack among threads.
 
+#![cfg_attr(all(target_family = "wasm", not(target_feature = "atomics")), allow(unused_imports))]
+
 use std::sync::Mutex;
 use std::sync::PoisonError;
 use std::thread::Builder;
@@ -30,18 +32,27 @@ pub(crate) fn for_each<T>(
     threads: usize,
     work: impl Fn(T) + Sync,
 ) {
-    let items = Mutex::new(items);
-    let next = || items.lock().unwrap_or_else(PoisonError::into_inner).next();
-    let work_off = || {
-        while let Some(item) = next() {
-            work(item);
-        }
-    };
+    #[cfg(all(target_family = "wasm", not(target_feature = "atomics")))]
+    {
+        let _ = threads;
+        items.for_each(work);
+        return;
+    }
+    #[cfg(not(all(target_family = "wasm", not(target_feature = "atomics"))))]
+    {
+        let items = Mutex::new(items);
+        let next = || items.lock().unwrap_or_else(PoisonError::into_inner).next();
+        let work_off = || {
+            while let Some(item) = next() {
+                work(item);
+            }
+        };
 
-    std::thread::scope(|scope| {
-        for _ in 1..threads {
-            _ = Builder::new().spawn_scoped(scope, work_off);
-        }
-        work_off();
-    });
+        std::thread::scope(|scope| {
+            for _ in 1..threads {
+                _ = Builder::new().spawn_scoped(scope, work_off);
+            }
+            work_off();
+        });
+    }
 }

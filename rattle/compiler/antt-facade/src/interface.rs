@@ -19,11 +19,21 @@ use std::collections::BTreeSet;
 use std::fs::File;
 use std::io;
 use std::io::Read;
+#[cfg(not(unix))]
+use std::io::Seek;
+#[cfg(not(unix))]
+use std::io::SeekFrom;
 use std::ops::Range;
+#[cfg(unix)]
 use std::os::unix::fs::FileExt;
 use std::sync::Arc;
+#[cfg(not(unix))]
+use std::sync::Mutex;
+#[cfg(not(unix))]
+use std::sync::PoisonError;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
+#[cfg(not(all(target_family = "wasm", not(target_feature = "atomics"))))]
 use std::thread::Builder;
 use std::thread::JoinHandle;
 
@@ -161,7 +171,10 @@ impl Bytes for &[u8] {
 
 /// A range of a file.
 pub(crate) struct Stored {
+    #[cfg(unix)]
     file: File,
+    #[cfg(not(unix))]
+    file: Mutex<File>,
     start: u64,
     length: usize,
 }
@@ -171,6 +184,8 @@ impl Stored {
         let file = File::open(path).ok()?;
         let is_within = start.checked_add(length)? <= file.metadata().ok()?.len();
         let length = usize::try_from(length).ok()?;
+        #[cfg(not(unix))]
+        let file = Mutex::new(file);
         is_within.then_some(Stored {
             file,
             start,
@@ -185,7 +200,16 @@ impl Bytes for Stored {
     }
 
     fn read(&self, to: &mut [u8], at: usize) -> io::Result<()> {
-        self.file.read_exact_at(to, self.start + at as u64)
+        #[cfg(unix)]
+        {
+            self.file.read_exact_at(to, self.start + at as u64)
+        }
+        #[cfg(not(unix))]
+        {
+            let mut file = self.file.lock().unwrap_or_else(PoisonError::into_inner);
+            file.seek(SeekFrom::Start(self.start + at as u64))?;
+            file.read_exact(to)
+        }
     }
 }
 
@@ -305,9 +329,17 @@ impl Interface {
             let (mut all, mut share) = (it.reader(0..it.head.body.len()), vec![0; SHARE]);
             while let Ok(1..) = all.read(&mut share) {}
         };
-        let shared = self.clone();
-        let thread = Builder::new().spawn(move || go_through(shared));
-        thread.inspect_err(|_| go_through(self.clone())).ok()
+        #[cfg(all(target_family = "wasm", not(target_feature = "atomics")))]
+        {
+            go_through(self.clone());
+            None
+        }
+        #[cfg(not(all(target_family = "wasm", not(target_feature = "atomics"))))]
+        {
+            let shared = self.clone();
+            let thread = Builder::new().spawn(move || go_through(shared));
+            thread.inspect_err(|_| go_through(self.clone())).ok()
+        }
     }
 
     /// Nothing that was made from it counts then.

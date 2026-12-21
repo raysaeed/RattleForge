@@ -4,6 +4,8 @@
 //! Runs antt's parser on threads that have a large stack. They stay until a check begins, since starting one
 //! costs more than parsing most texts does.
 
+#![cfg_attr(all(target_family = "wasm", not(target_feature = "atomics")), allow(dead_code, unused_imports))]
+
 use std::panic::AssertUnwindSafe;
 use std::panic::catch_unwind;
 use std::panic::resume_unwind;
@@ -38,33 +40,40 @@ static PARSERS: [Mutex<Option<Parser>>; MOST_PARSERS] = [const { Mutex::new(None
 pub(crate) fn on_large_stack<T: Send + 'static>(
     work: impl FnOnce(StackBudget) -> T + Send + 'static,
 ) -> T {
-    let mut held = hold_one();
-    if held.is_none() {
-        *held = start();
-    }
-    let Some(parser) = &*held else {
-        drop(held);
+    #[cfg(all(target_family = "wasm", not(target_feature = "atomics")))]
+    {
         return antt_terms::with_large_stack(work);
-    };
-
-    let reply = Arc::new((Mutex::new(None), Condvar::new()));
-    let theirs = reply.clone();
-    let job = move |stack| {
-        *lock(&theirs.0) = Some(catch_unwind(AssertUnwindSafe(|| work(stack))));
-        theirs.1.notify_one();
-    };
-    let sent = parser.jobs.send(Box::new(job));
-    sent.expect("a parser runs until its sender is dropped");
-
-    let mut slot = lock(&reply.0);
-    let outcome = loop {
-        match slot.take() {
-            Some(outcome) => break outcome,
-            None => slot = reply.1.wait(slot).unwrap_or_else(PoisonError::into_inner),
+    }
+    #[cfg(not(all(target_family = "wasm", not(target_feature = "atomics"))))]
+    {
+        let mut held = hold_one();
+        if held.is_none() {
+            *held = start();
         }
-    };
-    drop(held);
-    outcome.unwrap_or_else(|panic| resume_unwind(panic))
+        let Some(parser) = &*held else {
+            drop(held);
+            return antt_terms::with_large_stack(work);
+        };
+
+        let reply = Arc::new((Mutex::new(None), Condvar::new()));
+        let theirs = reply.clone();
+        let job = move |stack| {
+            *lock(&theirs.0) = Some(catch_unwind(AssertUnwindSafe(|| work(stack))));
+            theirs.1.notify_one();
+        };
+        let sent = parser.jobs.send(Box::new(job));
+        sent.expect("a parser runs until its sender is dropped");
+
+        let mut slot = lock(&reply.0);
+        let outcome = loop {
+            match slot.take() {
+                Some(outcome) => break outcome,
+                None => slot = reply.1.wait(slot).unwrap_or_else(PoisonError::into_inner),
+            }
+        };
+        drop(held);
+        outcome.unwrap_or_else(|panic| resume_unwind(panic))
+    }
 }
 
 /// Waits for running jobs, then ends the threads to give back their address space.
