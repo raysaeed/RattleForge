@@ -53,7 +53,12 @@ pub fn caught<T>(work: impl FnOnce() -> T) -> Result<T, Limit> {
 }
 
 /// The stack that is left unused above the floor, for what runs between two probes.
+/// On wasm, `StackBudget` already reserves a proportional margin (16 KiB..=1 MiB), so keep
+/// this extra cushion small enough not to consume sub-MiB `ANTT_WASM_STACK` budgets.
+#[cfg(not(target_family = "wasm"))]
 const MARGIN: usize = 1 << 18;
+#[cfg(target_family = "wasm")]
+const MARGIN: usize = 1 << 14;
 /// So many units of work are one step of the wire.
 pub(crate) const A_STEP: u64 = 5;
 

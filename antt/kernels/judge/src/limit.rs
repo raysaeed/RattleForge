@@ -115,7 +115,12 @@ pub fn filled<T: Clone>(len: usize, it: T) -> Vec<T> {
 }
 
 /// The stack that is left unused above the floor, for what runs between two probes.
+/// On wasm, `StackBudget` already reserves a proportional margin (16 KiB..=1 MiB), so keep
+/// this extra cushion small enough not to consume sub-MiB `ANTT_WASM_STACK` budgets.
+#[cfg(not(target_family = "wasm"))]
 const MARGIN: usize = 1 << 18;
+#[cfg(target_family = "wasm")]
+const MARGIN: usize = 1 << 14;
 /// So many units of work are one step of the wire.
 const A_STEP: u64 = 7;
 

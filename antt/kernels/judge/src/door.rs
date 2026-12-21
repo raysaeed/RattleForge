@@ -120,7 +120,11 @@ impl Door {
         };
         let (told, last, from) = (&mut self.told, &mut self.last, answer.len());
         let whole = || {
-            let deep = stack_address() < floor.saturating_add(1 << 19);
+            #[cfg(not(target_family = "wasm"))]
+            const DOOR_MARGIN: usize = 1 << 19;
+            #[cfg(target_family = "wasm")]
+            const DOOR_MARGIN: usize = 1 << 15;
+            let deep = stack_address() < floor.saturating_add(DOOR_MARGIN);
             // (address: it picks among idle hands, which are alike)
             let place = |hand: &Hand| std::ptr::from_ref(hand).addr();
             let idle = || {
