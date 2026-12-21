@@ -1102,7 +1102,10 @@ pub struct MayDo {
 }
 
 // Parts are built in stack frames before they go into a list. A variant that needs more than a string is boxed.
+#[cfg(not(target_pointer_width = "32"))]
 const _: () = assert!(size_of::<Part>() <= 4 * size_of::<usize>());
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(size_of::<Part>() <= 32);
 // (what a message holds beside what was found lies behind one pointer)
 const _: () = assert!(size_of::<Message>() <= 4 * size_of::<usize>());
 

@@ -1303,7 +1303,10 @@ pub(crate) fn over_bounds(passes: &Passes, bounds: &LevelBounds) -> Passes {
 // A larger `Head` costs memory and nesting depth: `Tm::OpApp`, the largest node, holds one, and the scope checker's recursion keeps nodes on the stack.
 // rustc keeps `Head`'s tag in spare values of `Head::Con`'s vector, which leaves 16 bytes for each other variant. `Global` and `Hole` use
 // all 16; one byte more makes `Head` 32 bytes and each node 8 larger.
+#[cfg(not(target_pointer_width = "32"))]
 const _: () = assert!(std::mem::size_of::<Head>() == 24);
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(std::mem::size_of::<Head>() <= 24);
 
 /// Which of a sort's derived definitions a [`Head::Derived`] names.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
