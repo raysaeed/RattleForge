@@ -456,6 +456,7 @@ fn build_stamp() -> &'static (String, Option<String>) {
 /// a note inside the file ([`build_id_of`]). Read from the file the process was started from:
 /// `/proc/self/exe` opens that file even after a rebuild has put another at its path. `Err`: why
 /// there is none to read, and what to do about it.
+#[cfg(not(target_family = "wasm"))]
 fn linker_build_id() -> Result<String, String> {
     let mut exe = std::fs::File::open("/proc/self/exe").map_err(|e| {
         format!("it cannot open its own executable to read the build id (/proc/self/exe: {e}). antt finds its executable through /proc, as on Linux: on a system without it there is no cache")
@@ -465,10 +466,54 @@ fn linker_build_id() -> Result<String, String> {
     })
 }
 
+/// On WebAssembly there is no `/proc/self/exe` and no ELF note, and a module cannot read its own
+/// bytes. So the build id is written into the module after it is built, by
+/// `tools/wasm-build-id/stamp.py`: the SHA-256 of the whole `.wasm` file, taken while this slot
+/// holds 64 ASCII zeros, then written into the slot as 64 lower-case hex digits. Like the
+/// linker's build id it is a hash of the file that runs, so every copy of one `.wasm` shares it
+/// and no module built from other code does. A module that was not stamped still holds the zeros
+/// and is unidentified, as before: it uses no cache.
+#[cfg(target_family = "wasm")]
+#[used]
+static ANTT_WASM_BUILD_ID: [std::sync::atomic::AtomicU8; WASM_BUILD_ID_MARK.len() + 64] = {
+    use std::sync::atomic::AtomicU8;
+    // (atomics: a static with interior mutability lies in writable data, and its loads are never
+    // folded to the zeros it was compiled with)
+    let mut slot = [const { AtomicU8::new(b'0') }; WASM_BUILD_ID_MARK.len() + 64];
+    let mut i = 0;
+    while i < WASM_BUILD_ID_MARK.len() {
+        slot[i] = AtomicU8::new(WASM_BUILD_ID_MARK[i]);
+        i += 1;
+    }
+    slot
+};
+
+/// What comes before the slot, so that the stamping tool finds it, once, in the module's data.
+#[cfg(target_family = "wasm")]
+const WASM_BUILD_ID_MARK: &[u8] = b"antt-wasm-build-id:v1:";
+
+#[cfg(target_family = "wasm")]
+fn linker_build_id() -> Result<String, String> {
+    let slot: Vec<u8> = ANTT_WASM_BUILD_ID
+        .iter()
+        .map(|b| b.load(std::sync::atomic::Ordering::Relaxed))
+        .collect();
+    let id = &slot[WASM_BUILD_ID_MARK.len()..];
+    let hex = |b: &u8| b.is_ascii_digit() || (b'a'..=b'f').contains(b);
+    if slot[..WASM_BUILD_ID_MARK.len()] != *WASM_BUILD_ID_MARK || !id.iter().all(hex) {
+        return Err("its build id slot in the module is damaged, so there is no cache".to_string());
+    }
+    if id.iter().all(|b| *b == b'0') {
+        return Err("this WebAssembly module was not stamped with a build id, so there is no cache. Run tools/wasm-build-id/stamp.py on the .wasm file as the last step of its build (after wasm-opt, if any)".to_string());
+    }
+    Ok(format!("wasm-{}", String::from_utf8_lossy(id)))
+}
+
 /// The GNU build id of a 64-bit little-endian ELF file, in hex; `None` for any other file, for one
 /// linked without a build id, and for one whose headers do not hold together. It is the note
 /// named `GNU` of type 3 in a `PT_NOTE` segment. Three reads where the first such segment holds it:
 /// the file header, the table of program headers, the segment.
+#[cfg_attr(target_family = "wasm", allow(dead_code))]
 fn build_id_of(file: &mut (impl std::io::Read + std::io::Seek)) -> Option<String> {
     use std::io::SeekFrom;
     let u16_at =
@@ -523,6 +568,7 @@ fn build_id_of(file: &mut (impl std::io::Read + std::io::Seek)) -> Option<String
 
 /// The build id among `notes`. Each note has the lengths of its name and its contents and its type, four bytes each,
 /// then the name and the contents, each followed by padding up to an offset that is a multiple of `to`.
+#[cfg_attr(target_family = "wasm", allow(dead_code))]
 fn build_id_among(notes: &[u8], to: usize) -> Option<String> {
     const NT_GNU_BUILD_ID: usize = 3;
     let u32_at =
