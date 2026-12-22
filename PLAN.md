@@ -17,7 +17,7 @@ Both the **Browser App** and the **Desktop App** share the same compiler fronten
 |---|---|---|---|---|
 | **AnTT Proof Engine** (`antt` + `antt-facade`) | Type-checks & proves obligations (`contracts`, `theorem`) | `antt-facade.wasm` in Web Worker #2 (`ANTT_WASM_STACK=640K`) | Stage 1: `antt-facade.wasm` in Wasmtime; Stage 2 (later): native multithreaded Rust | `[BUILT]` `[TESTED]` (Stage 1 Wasm); `[PLANNED]` (Stage 2 Windows native) |
 | **Obligation Boundary** (`.rproj` + ~12 RPC calls) | Replaces 141 fine-grained FFI shims; avoids 64-bit Rattle / 32-bit Rust ABI mismatch | Byte-buffer RPC between Web Worker #1 and #2 | Byte-buffer RPC between frontend and Wasmtime/Rust backend | `.rproj` recorder & replay `[BUILT]` `[TESTED]`; 12-call compiler bridge `[PLANNED]` (gated on Phase 2 trial) |
-| **Rattle Frontend** (69 crates / 497k LOC, zero FFI; 83 crates / 686k LOC with prover) | Parses, resolves, type-checks, emits MIR / obligations (no x86-64 backend, no AVX2) | `rattle-frontend.wasm` via `mikamika06/rattle-wasm` in Web Worker #1 | Option (a) Wasmtime Rust host OR Option (b) Tauri WebView JS host (decided after Phase 2 trial) | `rattle-frontend.wasm` `[BUILT]` `[TESTED]` in Node (trial passed 7/7, section 3); in Chrome `[NOT RUN]` |
+| **Rattle Frontend** (69 crates / 497k LOC, zero FFI; 83 crates / 686k LOC with prover) | Parses, resolves, type-checks, emits MIR / obligations (no x86-64 backend, no AVX2) | `rattle-frontend.wasm` via `mikamika06/rattle-wasm` in Web Worker #1 | Option (a) Wasmtime Rust host OR Option (b) Tauri WebView JS host (decided after Phase 2 trial) | `rattle-frontend.wasm` `[BUILT]` `[TESTED]` in Node and in Chrome on Linux (section 3); Chrome on Windows `[NOT RUN]` |
 | **Pre-Checked Stdlib Cache** | `rattle/logic/*` + `library/{core,os,access,heap,global,alloc,std}` interfaces & checked logic | Downloaded in ≤20 MiB static chunks, cached in OPFS/IndexedDB | Read directly from local disk | `[PLANNED]` (exact size to be measured in Kaggle C1 run) |
 | **Editor UI & Installers** | Code editor, diagnostics, run user Rattle code via `rattle-wasm` | Static web app (free GitHub Pages / Cloudflare Pages) | Tauri desktop app: unsigned Windows `.exe`/`.zip` first, unsigned macOS `.dmg` later | Editor page `[BUILT]` `[TESTED]` in Chromium 158 on Linux (`web/app/`: 20 of 20 checks, no proofs checked); on Windows `[NOT RUN]`. Installers `[PLANNED]` |
 
@@ -63,7 +63,51 @@ Both the **Browser App** and the **Desktop App** share the same compiler fronten
 
 (a) A `mir` file holds the path of its source, so its hash depends on the folder. With Kaggle's path, `hello` gives Kaggle's hash, `1cc42c0c...`.
 
-`[NOT RUN]`: the module in Chrome, its stack use there, and what it prints for programs with errors.
+### In Chrome, and on programs with mistakes `[TESTED]`
+
+**Result:** no difference from native in any of the 1,308 programs below, and no crash. Of 5 more programs that are huge natively too, 3 did not finish (see "Memory"). `tools/frontend-chrome-test/run.sh` runs them all again (its `README.md` describes each group). Chrome for Testing 160.0.8195.19 on Linux, in a Web Worker, with the hosts of `tools/rattle-wasm` unchanged. The seven commands of the table above also match in Chrome 153.0.8010.12.
+
+| Programs | Count | Same exit code, messages and output as native, in Chrome |
+|---|---|---|
+| The seven commands of the table above | 7 | 7 |
+| Every program that upstream's own tests expect to be refused: syntax, types, borrows, lifetimes, names, traits, macros, constants | 444 | 444, and native prints what upstream expects |
+| Our own small programs with common mistakes, at three steps each | 111 | 111 |
+| Missing, damaged and empty files, unknown options, Windows line ends, text that isn't UTF-8 | 13 | 13 |
+| Upstream's programs with one to three random changes | 399 | 399 |
+| Source that nests 100 to 20,000 deep, in 85 ways | 334 | 334 |
+
+The errors and the seven commands match in Node 22 too. The deep programs did not all run in Node.
+
+**What the front end can't tell.** It checks where a contract may stand and that its braces close, but not what is in the braces: `ensures { nonsense ((( 3 }` passes, natively too. Only AnTT reads that, so the playground can't show mistakes in contracts before the bridge exists.
+
+**Time and memory**, each in a new browser on this 4-core cloud machine. Compiling the 19.9 MB module takes 0.1 s, because Chrome compiles each function when it is first called, so that work is in the times below.
+
+| Command | Fetch and compile | Work | Peak memory of the page's process |
+|---|---|---|---|
+| `interface` of `hello` | 0.2 s | 1.0 s | 231 MiB |
+| `mir` of `hello` | 0.2 s | 1.1 s | 236 MiB |
+| `interface` of `compiler/base` | 0.2 s | 1.2 s | 247 MiB |
+| `interface` of `library/core` | 0.2 s | 13.7 s | 400 MiB |
+| `interface` of `library/std` | 0.2 s | 10.8 s | 391 MiB |
+| `interface` of `compiler/types` | 0.2 s | 2.7 s | 283 MiB |
+| `mir` of `library/core` | 0.2 s | 14.2 s | 412 MiB |
+
+In a page that has run the front end once, the next runs are faster: `mir` of `hello` takes 0.6 s, and a type error is reported after 0.07 s (0.4 s the first time).
+
+**Stack.** Nothing overflowed. Rattle's parser doesn't recurse (`compiler/syntax/src/parser.rt` says so), and no later pass ran out of stack either. Depth costs heap and time instead: most programs that nest 20,000 deep took 2 s, and the slowest 142 s. Chrome gives a worker 500 KB of stack, not the 1 MB that this plan assumed: [`kWorkerMaxStackSize`](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc) in Chromium is the same for 64-bit Linux and Windows. In Node, 82 of the programs that nest 1,000 deep also ran with a stack of 0.3 MB.
+
+**Memory is the limit that can be reached.** A wasm module has 4 GiB at most. Five programs need over 1 GiB natively, so they are apart in the group `heavy`:
+
+| Program | Native | Chrome |
+|---|---|---|
+| Two shapes of modules, 20,000 deep | 1.9 GiB, 4 s | Both match; 3.3 GiB, 4 s |
+| A type of 5,000 references, `&&&...u8` | 1.1 GiB, 14 s | **Stops at 4 GiB** after 33 s with "heap overflow" and no message from the compiler |
+| 5,000 functions, each inside the one before | 2.2 GiB, 12 s, a 602 MB output | **Stopped by us** after 10 minutes at 2.6 GiB |
+| Upstream's test with 80,000 large functions, with a syntax error | 4.2 GiB, 144 s | **Stopped by us** after 10 minutes at 2.2 GiB |
+
+The page survives a heap overflow: the next program in it ran as usual. But the playground has to say itself that memory ran out, and it needs a Stop button. `rattle-wasm` gives back only the block that was mapped last (see the audit below), which probably explains why wasm needs more than native. The free list of Phase 2 Full is the likely fix. It was not made here, because it is no small change.
+
+`[NOT RUN]`: Chrome on Windows and WebView2. Outputs should be the same there, since wasm defines them. Times will differ, and so may how much of 4 GiB Chrome can get. The stack limit is the same constant, but was measured only on Linux.
 
 ### From source to output with WebAssembly only (`tools/browser-run/`, 2026-12-22)
 
@@ -94,7 +138,7 @@ Both the **Browser App** and the **Desktop App** share the same compiler fronten
   4. Raw and gzipped `.wasm` size.
   5. Peak RSS and wall time of every step.
 
-**Gate:** passed on 2026-12-22. The 12-call compiler bridge and the UI may start.
+**Gate:** the trial passed on 2026-12-22. Whether the 12-call compiler bridge and the UI start now is Ray's decision.
 
 ---
 
@@ -111,7 +155,7 @@ From our direct audit of `mikamika06/rattle-wasm/host/` (`eddf482896`), the JS h
 
 | Dimension | Option (a): Rewrite syscalls in Rust for Wasmtime (both frontend & AnTT in Wasmtime) | Option (b): Run frontend in Tauri WebView with existing JS host; only AnTT in Wasmtime |
 |---|---|---|
-| **WebView / Engine Call-Stack Limit** | **No ~1 MB limit.** Wasmtime lets us configure a multi-MB native stack (`Config::max_wasm_stack`), avoiding engine-stack crashes completely. | **Inherits WebView worker stack limit:** Windows WebView2 (Chromium) ≈ **1 MB**; macOS WKWebView (WebKit) ≈ **512 KB–1 MB** (tighter than Chrome!). Deeply recursive Rattle frontend passes could trap here just like AnTT did before our Step 2 fix. |
+| **WebView / Engine Call-Stack Limit** | **No ~1 MB limit.** Wasmtime lets us configure a multi-MB native stack (`Config::max_wasm_stack`), avoiding engine-stack crashes completely. | **Inherits WebView worker stack limit:** Windows WebView2 (Chromium) **500 KB** on 64-bit (corrected on 2026-12-22, section 3); macOS WKWebView (WebKit) ≈ **512 KB–1 MB** (tighter than Chrome!). Deeply recursive Rattle frontend passes could trap here just like AnTT did before our Step 2 fix. |
 | **Filesystem & Stdlib I/O** | Direct sandboxed access to local stdlib files on disk (zero serialization overhead). | Must stream/copy stdlib `.interface` files and `.rproj` bytes across Tauri's WebView↔Rust IPC bridge into JS memory. |
 | **Headless CLI / VS Code support** | **Yes** — same Rust+Wasmtime binary works as a standalone CLI `.exe` with zero WebView. | **No** — tied to a WebView (or Node.js) to run the frontend. |
 | **Browser parity** | Needs separate JS host (already provided by `rattle-wasm`) for the web app. | Identical JS host (`host.mjs`/`files.mjs`) in both Desktop and Browser. |
@@ -177,7 +221,7 @@ No paid Apple Developer (\$99/yr) or Windows Authenticode (\$200+/yr) certificat
 | Part C1 Local (`rattle-c`): `RATTLE_EMIT_ANTT`, `antt-facade.wasm`, 174/174 native tests, 3/3 Chrome 158 replay, soundness (a)/(b)/(c) closed & verified | `[BUILT]` `[TESTED]` | Done |
 | **Part C1 Kaggle (`tools/kaggle-emit-c1.sh`)**: Patched `rattle` on `hello` + 4 examples, real-program Native vs Wasmtime vs Chrome table + stdlib cache size | Script `[BUILT]`, Kaggle `[NOT RUN]` | ~2–3 days (Hermes Kaggle turnaround) |
 | **Phase 2 Go/No-Go Trial (`tools/frontend-wasm-trial.sh`)**: 69-crate frontend / 76-crate `bootstrap` → `rattle mir` → `mikamika06/rattle-wasm` | `[BUILT]` `[TESTED]`, GO 7/7 | Done |
-| **Phase 2 Full (Milestone 1)**: Fix `rattle-wasm` `munmap` free-list + any trapped MIR ops; type-check `hello` in Chrome & Desktop | `[PLANNED]` (gated on trial) | ~1.5–2.5 weeks |
+| **Phase 2 Full (Milestone 1)**: Fix `rattle-wasm` `munmap` free-list + any trapped MIR ops; type-check `hello` in Chrome (`[TESTED]` on Linux, section 3) & Desktop | `[PLANNED]` (gated on trial) | ~1.5–2.5 weeks |
 | **Phase 3 (Milestone 2)**: 12-call RPC bridge in `compiler/antt`, Wasm-stamped pre-checked stdlib cache, full `contracts`+`theorem` of `hello` | `[PLANNED]` (gated on Milestone 1) | ~3–5 weeks |
 | **Phase 4a (Desktop App — Windows first, Tauri + Stage 1 Wasmtime)**: Option (b) WebView JS host (~2–3 days) OR Option (a) Rust Wasmtime host (~1–1.5 weeks) + shared editor UI + unsigned Windows `.zip`/`.exe` | `[PLANNED]` | ~2–3.5 weeks |
 | **Phase 4b (Browser Playground)**: Free static hosting + chunked OPFS stdlib cache + shared editor UI | `[PLANNED]` | ~1.5–2.5 weeks |
@@ -189,9 +233,9 @@ No paid Apple Developer (\$99/yr) or Windows Authenticode (\$200+/yr) certificat
 
 We will **stop and re-evaluate with Ray & Claude** (rather than forcing a bad path) if any of the following occur:
 
-1. **Phase 2 Trial Failure:** `rattle-wasm` fails to compile the 76-crate `bootstrap` / 69-crate frontend closure due to pervasive unsupported MIR constructs (e.g., deep table/forwarding patterns requiring a major rewrite of `rattle-wasm`) OR produces an unworkably huge binary (>80 MiB gzipped).
-2. **Unfixable WebView/Chrome Engine Stack Overflow in Frontend:** `rattle-frontend.wasm` hits Chrome/WebView2's ~1 MB worker stack limit on `hello` (or small examples) and cannot be made to pass without rewriting large parts of Rattle's parser/type-checker. *(If this happens: stop Browser-frontend and pivot to Desktop Wasmtime Option (a) where stack size is configurable!)*
+1. **Phase 2 Trial Failure:** `rattle-wasm` fails to compile the 76-crate `bootstrap` / 69-crate frontend closure due to pervasive unsupported MIR constructs (e.g., deep table/forwarding patterns requiring a major rewrite of `rattle-wasm`) OR produces an unworkably huge binary (>80 MiB gzipped; measured on 2026-12-22: 19.9 MB, 6.1 MB gzipped. A tighter limit is Ray's to choose).
+2. **Unfixable WebView/Chrome Engine Stack Overflow in Frontend:** `rattle-frontend.wasm` hits Chrome/WebView2's worker stack limit (500 KB, see section 3) on `hello` (or small examples) and cannot be made to pass without rewriting large parts of Rattle's parser/type-checker. *(If this happens: stop Browser-frontend and pivot to Desktop Wasmtime Option (a) where stack size is configurable!)*
 3. **Wasm32 Memory Ceiling Breached After Free-List Fix:** Even with a proper `munmap` free-list and 2 separate Workers, compiling/proving `hello` with warm stdlib exceeds 2 GiB in a single `wasm32` Worker (and `Memory64` cannot run cleanly on Ray's Windows Chrome).
 4. **Pre-Checked Stdlib Cache Unhostable for Free:** Minimal stdlib interfaces + Wasm-stamped checked logic exceed ~250 MiB compressed even after excluding x86 `.object` / `verdict` artifacts, making free static hosting + browser first-load impractical.
 5. **Any Soundness Regression:** Any step requires bypassing, weakening, or spoofing AnTT's `build_stamp()`, `ANTT_WASM_BUILD_ID`, or interface checksums/records.
-6. **Any Difference From Native:** An output of `rattle-frontend.wasm` differs from what the native compiler writes for the same command, even by one byte. The phase stops until the difference is explained. A trap is not a difference, but it is never replaced by a guessed value.
+6. **Any Difference From Native:** An output of `rattle-frontend.wasm` differs from what the native compiler writes for the same command, even by one byte. The phase stops until the difference is explained. A trap or a crash is a failure too. It never counts as a match, and it is never replaced by a guessed value.
