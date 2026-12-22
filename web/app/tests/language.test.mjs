@@ -8,6 +8,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { StringStream } from '@codemirror/language';
 import { highlightTree, tagHighlighter } from '@lezer/highlight';
+import { isGuarded } from '../src/engine.ts';
 import { rattle, rattleParser, rattleTags } from '../src/rattle-language.ts';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
@@ -76,4 +77,11 @@ test('indentation follows brackets', () => {
   const indent = (after) => rattleParser.indent(state, after, { unit: 4 });
   assert.equal(indent('x'), 8);
   assert.equal(indent('}'), 4);
+});
+
+test('a program without run-time checks is recognized', () => {
+  const guarded = ['#![dialect(Rust)]', '// a\n/* b\n */\n#![targets("x86_64-linux")]\n#![dialect( Rust )]\nfn main() {}'];
+  const bare = ['', 'fn main() {}', '// #![dialect(Rust)]\nfn main() {}', '/* #![dialect(Rust)] */ fn main() {}', '#![total]\nfn main() {}', 'mod a { #![dialect(Rust)] }'];
+  for (const source of guarded) assert.equal(isGuarded(source), true, source);
+  for (const source of bare) assert.equal(isGuarded(source), false, source);
 });

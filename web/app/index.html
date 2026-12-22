@@ -34,6 +34,7 @@
         <button id="retry" hidden>Try again</button>
       </div>
     </div>
+    <p id="unguarded" hidden><strong>The output may be wrong.</strong> This program doesn’t start with <code>#![dialect(Rust)]</code>, so overflows and out-of-range indexes aren’t caught while it runs. Rattle’s proofs would rule them out, and this version doesn’t check proofs.</p>
     <ol id="mistakes" hidden></ol>
     <pre id="output" tabindex="0" aria-label="Output" hidden></pre>
     <details id="input">

@@ -175,6 +175,20 @@ await check('mistakes on the right lines', async () => {
   assert.equal(await page.locator('.mistake-note').count(), 2, 'editing a line clears its mark');
 });
 
+await check('a program that may print wrong answers says so', async () => {
+  const body = 'fn main() {\n    let list = [1u8, 2, 3];\n    let at: usize = "7".parse().unwrap_or(0);\n    println!("{}", list[at]);\n}\n';
+  await write(page, `#[unconfined]\n${body}`);
+  await run(page);
+  // Plain Rattle reads past the end of the list and goes on. The page has to say that this can happen.
+  assert.equal(await state(page), 'finished');
+  assert(await page.locator('#unguarded').isVisible());
+  await shot(page, 'desktop-unguarded');
+  await write(page, `#![dialect(Rust)]\n${body}`);
+  await run(page);
+  assert.equal(await state(page), 'crashed');
+  assert(!await page.locator('#unguarded').isVisible());
+});
+
 await check('Stop ends an endless loop', async () => {
   await write(page, '#![dialect(Rust)]\n\nfn main() {\n    println!("going");\n    loop {}\n}\n');
   await page.click('#run');

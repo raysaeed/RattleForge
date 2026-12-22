@@ -25,6 +25,8 @@ export interface Result {
   stdout: Uint8Array;
   stderr: Uint8Array;
   warnings: string[];
+  /** Whether overflows and bad indexes are noticed while the program runs. Older builds leave it out. */
+  guarded?: boolean;
   times: { compile?: number; run?: number; firstOutput?: number; total?: number };
 }
 
@@ -73,6 +75,18 @@ export async function loadEngine(onProgress: Progress): Promise<Engine> {
       return bytes;
     },
   });
+}
+
+/**
+ * Whether the source starts in the Rust dialect, after any comments and other attributes. Plain Rattle has
+ * no checks for overflows and bad indexes at run time, because its proofs rule them out. Nothing here checks
+ * those proofs, so such a program can go on with a wrong value.
+ */
+export function isGuarded(source: string): boolean {
+  const skip = /\s+|\/\/[^\n]*|\/\*[^]*?\*\/|#!\[(?!\s*dialect\b)[^\]]*\]/y;
+  let start = 0;
+  while (skip.test(source)) start = skip.lastIndex;
+  return /^#!\[\s*dialect\s*\(\s*Rust\s*\)\s*\]/.test(source.slice(start, start + 200));
 }
 
 /** What this browser lacks, in words for the reader, or null if it can run programs. */

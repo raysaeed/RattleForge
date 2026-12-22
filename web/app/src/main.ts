@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { createEditor, withCode } from './editor.ts';
-import { loadEngine, missingFeature, type Engine, type Mistake, type Result } from './engine.ts';
+import { isGuarded, loadEngine, missingFeature, type Engine, type Mistake, type Result } from './engine.ts';
 import * as store from './store.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -40,6 +40,7 @@ function ready() {
 }
 
 function clearResults() {
+  $('unguarded').hidden = true;
   $('mistakes').hidden = true;
   $('mistakes').replaceChildren();
   $('output').hidden = true;
@@ -156,11 +157,12 @@ async function run() {
   show('compile', 'Compiling');
   if (matchMedia('(max-width: 760px)').matches) $('results').scrollIntoView({ block: 'start' });
   const print = printer();
+  const source = editor.text();
   let result: Result | null = null;
   let broken: unknown;
   try {
     await settled;
-    const pending = engine.run(editor.text(), {
+    const pending = engine.run(source, {
       stdin: program.stdin,
       timeLimit: TIME_LIMIT,
       outputLimit: OUTPUT_LIMIT,
@@ -169,6 +171,7 @@ async function run() {
         if (stage !== 'run' || running !== current) return;
         const began = performance.now();
         show('run', 'Running');
+        $('unguarded').hidden = isGuarded(source);
         clock = window.setInterval(() => {
           $('detail').textContent = `${Math.floor((performance.now() - began) / 1000)} s`;
         }, 1000);
@@ -188,7 +191,11 @@ async function run() {
   clearInterval(clock);
   print.flush();
   const hadFocus = document.activeElement === $('stop');
-  if (result) finish(result);
+  if (result) {
+    // The compiler's own answer, where it gives one, over this page's reading of the first lines.
+    $('unguarded').hidden = result.stage !== 'run' || (result.guarded ?? isGuarded(source));
+    finish(result);
+  }
   else {
     console.error(broken);
     show('failed', 'Something went wrong in RattleForge', broken instanceof Error ? broken.message : String(broken));
