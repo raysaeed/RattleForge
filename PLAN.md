@@ -17,7 +17,7 @@ Both the **Browser App** and the **Desktop App** share the same compiler fronten
 |---|---|---|---|---|
 | **AnTT Proof Engine** (`antt` + `antt-facade`) | Type-checks & proves obligations (`contracts`, `theorem`) | `antt-facade.wasm` in Web Worker #2 (`ANTT_WASM_STACK=640K`) | Stage 1: `antt-facade.wasm` in Wasmtime; Stage 2 (later): native multithreaded Rust | `[BUILT]` `[TESTED]` (Stage 1 Wasm); `[PLANNED]` (Stage 2 Windows native) |
 | **Obligation Boundary** (`.rproj` + ~12 RPC calls) | Replaces 141 fine-grained FFI shims; avoids 64-bit Rattle / 32-bit Rust ABI mismatch | Byte-buffer RPC between Web Worker #1 and #2 | Byte-buffer RPC between frontend and Wasmtime/Rust backend | `.rproj` recorder & replay `[BUILT]` `[TESTED]`; 12-call compiler bridge `[PLANNED]` (gated on Phase 2 trial) |
-| **Rattle Frontend** (69 crates / 497k LOC, zero FFI; 83 crates / 686k LOC with prover) | Parses, resolves, type-checks, emits MIR / obligations (no x86-64 backend, no AVX2) | `rattle-frontend.wasm` via `mikamika06/rattle-wasm` in Web Worker #1 | Option (a) Wasmtime Rust host OR Option (b) Tauri WebView JS host (decided after Phase 2 trial) | `[PLANNED]` — Phase 2 trial script `[BUILT]`, Kaggle execution `[NOT RUN]` |
+| **Rattle Frontend** (69 crates / 497k LOC, zero FFI; 83 crates / 686k LOC with prover) | Parses, resolves, type-checks, emits MIR / obligations (no x86-64 backend, no AVX2) | `rattle-frontend.wasm` via `mikamika06/rattle-wasm` in Web Worker #1 | Option (a) Wasmtime Rust host OR Option (b) Tauri WebView JS host (decided after Phase 2 trial) | `rattle-frontend.wasm` `[BUILT]` `[TESTED]` in Node (trial passed 7/7, section 3); in Chrome `[NOT RUN]` |
 | **Pre-Checked Stdlib Cache** | `rattle/logic/*` + `library/{core,os,access,heap,global,alloc,std}` interfaces & checked logic | Downloaded in ≤20 MiB static chunks, cached in OPFS/IndexedDB | Read directly from local disk | `[PLANNED]` (exact size to be measured in Kaggle C1 run) |
 | **Editor UI & Installers** | Code editor, diagnostics, run user Rattle code via `rattle-wasm` | Static web app (free GitHub Pages / Cloudflare Pages) | Tauri desktop app: unsigned Windows `.exe`/`.zip` first, unsigned macOS `.dmg` later | `[PLANNED]` (gated on Phase 2 trial) |
 
@@ -47,10 +47,25 @@ Both the **Browser App** and the **Desktop App** share the same compiler fronten
 
 ## 3. Phase 2 Go/No-Go Trial: Frontend MIR → `mikamika06/rattle-wasm`
 
-**Trial execution status:** **`[NOT RUN]` on this VM** (no prebuilt `rattle/build/rattle` binary exists on this VM; building `rattle` from stage 0 takes hours, while Hermes has `raysaeed/rattle-binary-3237c149` on Kaggle).  
-**Trial script:** **`tools/kaggle-phase2-trial.sh`** `[BUILT]` — ready for Hermes to run on Kaggle without waiting for C1.
+**Trial status:** **GO, 7 of 7 outputs match native byte for byte** `[TESTED]` (2026-12-22, Node 22.24.0, 4 cores, 16 GB). The first run, on Kaggle, was PARTIAL (2 of 3): `rattle-wasm` had no code for `u128` min and for casts from 128 bits to floats. Both are added in our copy, `tools/rattle-wasm` (see its `RATTLEFORGE-CHANGES.md`), and no statement of the front end is a trap any more.  
+**Trial script:** `tools/frontend-wasm-trial.sh` `[TESTED]`. It replaces `tools/kaggle-phase2-trial.sh`, which had bugs, and needs no Bazel and no Kaggle.  
+**Module:** 19,956,938 bytes, 6,146,696 gzipped, from 76 crates. Making it took 27 s and 184 MB.
 
-### Static Audit of `mikamika06/rattle-wasm` @ `eddf482896cb6552ec5566c951a60f856d181f8c` (Apache-2.0) `[TESTED / AUDITED]`
+| Same command, native and wasm | Output bytes | sha256, equal in both | Native time | wasm time | Node peak memory |
+|---|---|---|---|---|---|
+| `interface` of `hello` | 264 | `c922bf685993a7e39304da34b2eeaa014d435d774d306158864d55798b31f7d8` | 0.06 s | 1.3 s | 166 MiB |
+| `mir` of `hello` | 1,838 | `71ba641bc334f12e5c4727ff0f2f9d31bd2a4338b20da38251b0613991bedb76` (a) | 0.05 s | 1.3 s | 169 MiB |
+| `interface` of `compiler/base` | 49,142 | `c65a2d7d176b7053762ad9441ef3a690a6071ea165fa1d936aafca3fd761d5fe` | 0.05 s | 1.5 s | 176 MiB |
+| `interface` of `library/core` | 1,107,264 | `92d491b809f5edd1659909b0862469c425d34cd38e239e80346180b1e60fb72f` | 0.85 s | 11.4 s | 337 MiB |
+| `interface` of `library/std` | 956,214 | `dfafd1846edf5a681edb5b5b4666ed3dd6dc5cb6e3bacf9b1bbd2df2f352d246` | 0.77 s | 11.0 s | 304 MiB |
+| `interface` of `compiler/types` | 467,414 | `0fb27e1eff475cb2a0f94e6713934eaae568c3d449e9df459ac5949aa143e3d0` | 0.11 s | 2.6 s | 206 MiB |
+| `mir` of `library/core` | 3,246,742 | `9aa8bf9edc0085b64f2694d035e21902879081628621d0736dbd087ccd80121f` (a) | 0.52 s | 12.7 s | 319 MiB |
+
+(a) A `mir` file holds the path of its source, so its hash depends on the folder. With Kaggle's path, `hello` gives Kaggle's hash, `1cc42c0c...`.
+
+`[NOT RUN]`: the module in Chrome, its stack use there, and what it prints for programs with errors.
+
+### Static Audit of `mikamika06/rattle-wasm` @ `eddf482896cb6552ec5566c951a60f856d181f8c` (Apache-2.0), before our changes `[TESTED / AUDITED]`
 - **Build model:** `mikamika06/rattle-wasm` is written in Rust/Rattle dual-compatible source (`src/*.rs`) and builds with `rattle` via `scripts/build-with-rattle.sh` against a 16-crate stage (`library/std`, `compiler/{base,limits,encoding,mir,backend/abi/layout,cli/header:file_header}`).
 - **Built-in diagnostics:** Supports `--census FILE`, which outputs every statement compiled to a trap and every imported `sys.*` / `rattle.*` function.
 - **Full static inventory of trap (`unreachable`) constructs in `rattle-wasm/src/`:**
@@ -59,14 +74,14 @@ Both the **Browser App** and the **Desktop App** share the same compiler fronten
   - **SIMD/vector gaps (`vector.rs`):** `Sha256Rounds`, `Sha256Schedule`, 128-bit lanes, >64 lanes, 128-bit fold.
   - **Constant/generic forwarding gaps (`rvalue.rs`, `call.rs`):** `"a generic argument comes from a table"`, `"a generic function that calls itself at more types than this backend copies it for"`, `"a forwarded constant has no witness"`.
   - **Allocator limit (`src/runtime.rs`):** `rt.unmap_pages` only reclaims the *most recently mapped* region (LIFO); non-LIFO frees leak `wasm32` linear memory until a free-list is added.
-- **What `tools/kaggle-phase2-trial.sh` measures on Kaggle:**
+- **What the trial measures:**
   1. Whether `rattle mir` → `rattle-wasm` finishes on the 76-crate zero-FFI `compiler/cli/bootstrap` closure (containing the 69-crate frontend).
   2. Full `--census` trap list and imported `sys.*` call list.
-  3. Missing syscalls when running `rattle-bootstrap.wasm` in Node (`host/node.mjs`) on `//tests/programs/hello/src/main.rt`.
+  3. Whether seven commands give the same output natively and in Node (`host/node.mjs`), byte for byte.
   4. Raw and gzipped `.wasm` size.
-  5. Peak RSS and wall time of `rattle mir` and `rattle-wasm` (`/usr/bin/time -v`).
+  5. Peak RSS and wall time of every step.
 
-**Gate:** Do **not** start the 12-call compiler bridge or any UI until this trial passes on Kaggle.
+**Gate:** passed on 2026-12-22. The 12-call compiler bridge and the UI may start.
 
 ---
 
@@ -148,7 +163,7 @@ No paid Apple Developer (\$99/yr) or Windows Authenticode (\$200+/yr) certificat
 | Part C2 (`rattle-c` @ `92e7ea6dc`): Feasibility study (`REPORT-c2.md`) | `[BUILT]` `[TESTED]` | Done |
 | Part C1 Local (`rattle-c`): `RATTLE_EMIT_ANTT`, `antt-facade.wasm`, 174/174 native tests, 3/3 Chrome 158 replay, soundness (a)/(b)/(c) closed & verified | `[BUILT]` `[TESTED]` | Done |
 | **Part C1 Kaggle (`tools/kaggle-emit-c1.sh`)**: Patched `rattle` on `hello` + 4 examples, real-program Native vs Wasmtime vs Chrome table + stdlib cache size | Script `[BUILT]`, Kaggle `[NOT RUN]` | ~2–3 days (Hermes Kaggle turnaround) |
-| **Phase 2 Go/No-Go Trial (`tools/kaggle-phase2-trial.sh`)**: 69-crate frontend / 76-crate `bootstrap` → `rattle mir` → `mikamika06/rattle-wasm` | Script `[BUILT]`, Kaggle `[NOT RUN]` | ~1–2 days (Hermes Kaggle turnaround) |
+| **Phase 2 Go/No-Go Trial (`tools/frontend-wasm-trial.sh`)**: 69-crate frontend / 76-crate `bootstrap` → `rattle mir` → `mikamika06/rattle-wasm` | `[BUILT]` `[TESTED]`, GO 7/7 | Done |
 | **Phase 2 Full (Milestone 1)**: Fix `rattle-wasm` `munmap` free-list + any trapped MIR ops; type-check `hello` in Chrome & Desktop | `[PLANNED]` (gated on trial) | ~1.5–2.5 weeks |
 | **Phase 3 (Milestone 2)**: 12-call RPC bridge in `compiler/antt`, Wasm-stamped pre-checked stdlib cache, full `contracts`+`theorem` of `hello` | `[PLANNED]` (gated on Milestone 1) | ~3–5 weeks |
 | **Phase 4a (Desktop App — Windows first, Tauri + Stage 1 Wasmtime)**: Option (b) WebView JS host (~2–3 days) OR Option (a) Rust Wasmtime host (~1–1.5 weeks) + shared editor UI + unsigned Windows `.zip`/`.exe` | `[PLANNED]` | ~2–3.5 weeks |
@@ -163,6 +178,7 @@ We will **stop and re-evaluate with Ray & Claude** (rather than forcing a bad pa
 
 1. **Phase 2 Trial Failure:** `rattle-wasm` fails to compile the 76-crate `bootstrap` / 69-crate frontend closure due to pervasive unsupported MIR constructs (e.g., deep table/forwarding patterns requiring a major rewrite of `rattle-wasm`) OR produces an unworkably huge binary (>80 MiB gzipped).
 2. **Unfixable WebView/Chrome Engine Stack Overflow in Frontend:** `rattle-frontend.wasm` hits Chrome/WebView2's ~1 MB worker stack limit on `hello` (or small examples) and cannot be made to pass without rewriting large parts of Rattle's parser/type-checker. *(If this happens: stop Browser-frontend and pivot to Desktop Wasmtime Option (a) where stack size is configurable!)*
-3. **Wasm32 Memory Ceiling Breached After Free-List Fix:** Even with a proper `munmap` free-list and 2 separate Workers, compiling/proving `hello` with warm stdlib exceeds ~3.5 GiB in a single `wasm32` Worker (and `Memory64` cannot run cleanly on Ray's Windows Chrome).
+3. **Wasm32 Memory Ceiling Breached After Free-List Fix:** Even with a proper `munmap` free-list and 2 separate Workers, compiling/proving `hello` with warm stdlib exceeds 2 GiB in a single `wasm32` Worker (and `Memory64` cannot run cleanly on Ray's Windows Chrome).
 4. **Pre-Checked Stdlib Cache Unhostable for Free:** Minimal stdlib interfaces + Wasm-stamped checked logic exceed ~250 MiB compressed even after excluding x86 `.object` / `verdict` artifacts, making free static hosting + browser first-load impractical.
 5. **Any Soundness Regression:** Any step requires bypassing, weakening, or spoofing AnTT's `build_stamp()`, `ANTT_WASM_BUILD_ID`, or interface checksums/records.
+6. **Any Difference From Native:** An output of `rattle-frontend.wasm` differs from what the native compiler writes for the same command, even by one byte. The phase stops until the difference is explained. A trap is not a difference, but it is never replaced by a guessed value.
