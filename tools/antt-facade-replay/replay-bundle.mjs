@@ -8,11 +8,16 @@
 //   --mode wasmtime  (Desktop Wasm via wasmtime CLI)
 //   --mode node      (V8 + browser_wasi_shim)
 //   --mode chrome    (real headless Chrome via Playwright + Web Worker + browser_wasi_shim)
+//
+// --mode node --save-state <dir> keeps what each accepted check left behind (checked-logic caches and
+// interfaces), and --load-state <dir> skips those checks in --mode node or chrome. Only files that this very
+// .wasm wrote are taken: the state names its SHA-256, and AnTT itself refuses another build's files.
 
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import http from "node:http";
+import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -31,6 +36,8 @@ function parseArgs(argv) {
     memory: process.env.ANTT_WASM_MEMORY || "1G",
     threads: 1,
     jsonOut: null,
+    saveState: null,
+    loadState: null,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -44,6 +51,8 @@ function parseArgs(argv) {
     else if (a === "--memory") opts.memory = argv[++i];
     else if (a === "--threads") opts.threads = Number(argv[++i]);
     else if (a === "--json-out") opts.jsonOut = path.resolve(argv[++i]);
+    else if (a === "--save-state") opts.saveState = path.resolve(argv[++i]);
+    else if (a === "--load-state") opts.loadState = path.resolve(argv[++i]);
     else {
       console.error(`Unknown arg: ${a}`);
       process.exit(2);
@@ -54,6 +63,18 @@ function parseArgs(argv) {
     process.exit(2);
   }
   return opts;
+}
+
+/**
+ * Wasm passes an i32 to JavaScript as a signed number, so a pointer past 2 GiB arrives negative and the shim
+ * reads the wrong bytes ("Invalid argument"). Every number in a WASI call is unsigned; the 64-bit ones are BigInts.
+ */
+function unsignedImports(imports) {
+  const wrapped = {};
+  for (const [name, call] of Object.entries(imports)) {
+    wrapped[name] = (...args) => call(...args.map((it) => (typeof it === "number" ? it >>> 0 : it)));
+  }
+  return wrapped;
 }
 
 /** Reads checks/*.manifest.json and returns them in topological dependency order. */
@@ -119,6 +140,54 @@ function checkMatchesNative(res, manifest) {
     res.error_count === nr.error_count &&
     res.computed_count === nr.computed_count
   );
+}
+
+function wasmHash(opts) {
+  return createHash("sha256").update(fs.readFileSync(opts.wasm)).digest("hex");
+}
+
+/** What earlier checks by the same .wasm left: { done, interfaces: [[sha, path]], belowCache, files }. */
+function loadState(opts) {
+  if (!opts.loadState) return { done: [], interfaces: [], belowCache: null, files: {} };
+  const state = JSON.parse(fs.readFileSync(path.join(opts.loadState, "state.json"), "utf8"));
+  if (state.wasm_sha256 !== wasmHash(opts)) {
+    throw new Error(`Soundness error: ${opts.loadState} was written by another .wasm (${state.wasm_sha256})`);
+  }
+  const files = {};
+  collectFilesRecursively(path.join(opts.loadState, "files"), "", files);
+  return { ...state, files };
+}
+
+function saveState(opts, done, ifaceMap, belowCache, newFiles) {
+  if (!opts.saveState) return;
+  for (const [rel, bytes] of Object.entries(newFiles)) {
+    const to = path.join(opts.saveState, "files", rel);
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.writeFileSync(to, bytes);
+  }
+  fs.mkdirSync(opts.saveState, { recursive: true });
+  const state = { wasm_sha256: wasmHash(opts), done, interfaces: [...ifaceMap], belowCache };
+  fs.writeFileSync(path.join(opts.saveState, "state.json"), JSON.stringify(state, null, 2) + "\n");
+}
+
+/** The files and interfaces that one check reads, so that the others take up no memory. */
+function filesFor(m, baseFiles, generatedFiles, ifaceMap, belowCache) {
+  const files = {};
+  const mapped = [];
+  for (const [rel, bytes] of Object.entries(baseFiles)) {
+    if (!rel.startsWith("bundle/checks/") || rel === `bundle/checks/${m.rproj}`) files[rel] = bytes;
+  }
+  for (const { sha256 } of m.input_interfaces || []) {
+    const guest = ifaceMap.get(sha256);
+    mapped.push([sha256, guest]);
+    files[guest.slice(1)] = generatedFiles[guest.slice(1)];
+  }
+  if (belowCache && m.uses_cache) {
+    for (const [rel, bytes] of Object.entries(generatedFiles)) {
+      if (rel.startsWith(`${belowCache.slice(1)}/`)) files[rel] = bytes;
+    }
+  }
+  return { files, mapped };
 }
 
 function runNativeOrWasmtime(opts, checks) {
@@ -253,9 +322,11 @@ async function runNodeWasi(opts, checks) {
     );
   }
 
-  const generatedFiles = {}; // "work/interfaces/out_0.iantt" -> Uint8Array
-  const ifaceMap = new Map();
-  let belowCache = null;
+  const state = loadState(opts);
+  const generatedFiles = state.files; // "work/interfaces/out_0.iantt" -> Uint8Array
+  const ifaceMap = new Map(state.interfaces);
+  let belowCache = state.belowCache;
+  const done = [...state.done];
   const results = [];
 
   function buildTree(fileMap) {
@@ -267,7 +338,9 @@ async function runNodeWasi(opts, checks) {
         if (!dir.has(part)) dir.set(part, new Directory(new Map()));
         dir = dir.get(part).contents;
       }
-      dir.set(parts[parts.length - 1], new File(new Uint8Array(bytes)));
+      const file = new File(new Uint8Array());
+      file.data = bytes; // not a copy: a check only reads its inputs
+      dir.set(parts[parts.length - 1], file);
     }
     for (const dirPath of ["work/interfaces", "work/caches"]) {
       const parts = dirPath.split("/");
@@ -292,6 +365,8 @@ async function runNodeWasi(opts, checks) {
 
   for (let i = 0; i < checks.length; i++) {
     const m = checks[i];
+    if (state.done.includes(m.rproj)) continue;
+    const id = m.rproj.replace(/\.rproj$/, "");
     for (const inp of m.input_interfaces || []) {
       if (!ifaceMap.has(inp.sha256)) {
         throw new Error(
@@ -299,10 +374,11 @@ async function runNodeWasi(opts, checks) {
         );
       }
     }
-    const allFiles = { ...baseFiles, ...generatedFiles };
-    const rootMap = buildTree(allFiles);
+    const { files, mapped } = filesFor(m, baseFiles, generatedFiles, ifaceMap, belowCache);
+    const newFiles = {};
+    const rootMap = buildTree(files);
     // Ensure cache dir exists in VFS
-    rootMap.get("work").contents.get("caches").contents.set(`c_${i}`, new Directory(new Map()));
+    rootMap.get("work").contents.get("caches").contents.set(`c_${id}`, new Directory(new Map()));
 
     const out = [];
     const err = [];
@@ -322,20 +398,20 @@ async function runNodeWasi(opts, checks) {
       "--rproj",
       `/bundle/checks/${m.rproj}`,
       "--cache",
-      `/work/caches/c_${i}`,
+      `/work/caches/c_${id}`,
       "--out-interface",
-      `/work/interfaces/out_${i}.iantt`,
+      `/work/interfaces/out_${id}.iantt`,
       "--threads",
       "1",
     ];
     if (belowCache && m.uses_cache) args.push("--below-cache", belowCache);
-    for (const [sha, p] of ifaceMap.entries()) {
+    for (const [sha, p] of mapped) {
       args.push("--map-interface", `${sha}=${p}`);
     }
     const env = [`ANTT_WASM_MEMORY=${opts.memory}`, `ANTT_WASM_STACK=${opts.stack}`];
     const wasi = new WASI(args, env, fds, { debug: false });
     const instance = await WebAssembly.instantiate(module, {
-      wasi_snapshot_preview1: wasi.wasiImport,
+      wasi_snapshot_preview1: unsignedImports(wasi.wasiImport),
     });
 
     const t0 = performance.now();
@@ -369,10 +445,11 @@ async function runNodeWasi(opts, checks) {
 
     const nr = m.native_result || {};
     if (parsed.accepted && parsed.interface_bytes > 0) {
-      const outBytes = readVfsFile(rootMap, `work/interfaces/out_${i}.iantt`);
+      const outBytes = readVfsFile(rootMap, `work/interfaces/out_${id}.iantt`);
       if (outBytes) {
-        generatedFiles[`work/interfaces/out_${i}.iantt`] = outBytes;
-        const guestPath = `/work/interfaces/out_${i}.iantt`;
+        generatedFiles[`work/interfaces/out_${id}.iantt`] = outBytes;
+        newFiles[`work/interfaces/out_${id}.iantt`] = outBytes;
+        const guestPath = `/work/interfaces/out_${id}.iantt`;
         if (nr.interface_sha256) ifaceMap.set(nr.interface_sha256, guestPath);
         if (nr.interface_body_sha256) ifaceMap.set(nr.interface_body_sha256, guestPath);
       }
@@ -382,15 +459,22 @@ async function runNodeWasi(opts, checks) {
       const saveDir = (dirNode, prefix) => {
         for (const [name, child] of dirNode.contents.entries()) {
           if (child.contents) saveDir(child, `${prefix}/${name}`);
-          else if (child.data) generatedFiles[`${prefix}/${name}`] = new Uint8Array(child.data);
+          else if (child.data) {
+            generatedFiles[`${prefix}/${name}`] = newFiles[`${prefix}/${name}`] = child.data;
+          }
         }
       };
-      const cacheNode = rootMap.get("work").contents.get("caches").contents.get(`c_${i}`);
+      const cacheNode = rootMap.get("work").contents.get("caches").contents.get(`c_${id}`);
       if (cacheNode) {
-        saveDir(cacheNode, `work/caches/c_${i}`);
-        belowCache = `/work/caches/c_${i}`;
+        saveDir(cacheNode, `work/caches/c_${id}`);
+        belowCache = `/work/caches/c_${id}`;
       }
     }
+    if (parsed.accepted) {
+      done.push(m.rproj);
+      saveState(opts, done, ifaceMap, belowCache, newFiles);
+    }
+    console.error(`  ${m.label}: accepted=${parsed.accepted} ${wallMs} ms, ${Math.round(memoryBytes / 2 ** 20)} MiB`);
   }
   return results;
 }
@@ -405,9 +489,14 @@ async function runChrome(opts, checks) {
       path.join(opts.bundle, "checks", m.rproj)
     );
   }
+  const state = loadState(opts);
+  Object.assign(baseFiles, state.files);
   const manifestPayload = JSON.stringify({
-    checks,
+    checks: checks.filter((m) => !state.done.includes(m.rproj)),
     files: Object.keys(baseFiles),
+    generated: Object.keys(state.files),
+    interfaces: state.interfaces,
+    belowCache: state.belowCache,
     stack: opts.stack,
     memory: opts.memory,
   });
@@ -415,6 +504,10 @@ async function runChrome(opts, checks) {
   const workerJs = `
 import { WASI, WASIProcExit, File, Directory, OpenFile, ConsoleStdout, PreopenDirectory }
   from "/vendor/browser_wasi_shim/index.js";
+
+${unsignedImports}
+
+${filesFor}
 
 function buildTree(fileMap) {
   const root = new Map();
@@ -425,7 +518,9 @@ function buildTree(fileMap) {
       if (!dir.has(part)) dir.set(part, new Directory(new Map()));
       dir = dir.get(part).contents;
     }
-    dir.set(parts[parts.length - 1], new File(new Uint8Array(bytes)));
+    const file = new File(new Uint8Array());
+    file.data = bytes; // not a copy: a check only reads its inputs
+    dir.set(parts[parts.length - 1], file);
   }
   for (const dirPath of ["work/interfaces", "work/caches"]) {
     const parts = dirPath.split("/");
@@ -467,8 +562,12 @@ self.onmessage = async () => {
     }
 
     const generatedFiles = {};
-    const ifaceMap = new Map();
-    let belowCache = null;
+    for (const rel of meta.generated) {
+      generatedFiles[rel] = baseFiles[rel];
+      delete baseFiles[rel];
+    }
+    const ifaceMap = new Map(meta.interfaces);
+    let belowCache = meta.belowCache;
     const results = [];
 
     for (let i = 0; i < meta.checks.length; i++) {
@@ -481,8 +580,10 @@ self.onmessage = async () => {
           );
         }
       }
-      const rootMap = buildTree({ ...baseFiles, ...generatedFiles });
-      rootMap.get("work").contents.get("caches").contents.set("c_" + i, new Directory(new Map()));
+      const id = m.rproj.replace(".rproj", "");
+      const { files, mapped } = filesFor(m, baseFiles, generatedFiles, ifaceMap, belowCache);
+      const rootMap = buildTree(files);
+      rootMap.get("work").contents.get("caches").contents.set("c_" + id, new Directory(new Map()));
 
       const out = [];
       const err = [];
@@ -498,16 +599,16 @@ self.onmessage = async () => {
         "antt-facade-replay",
         "--bundle", "/bundle",
         "--rproj", "/bundle/checks/" + m.rproj,
-        "--cache", "/work/caches/c_" + i,
-        "--out-interface", "/work/interfaces/out_" + i + ".iantt",
+        "--cache", "/work/caches/c_" + id,
+        "--out-interface", "/work/interfaces/out_" + id + ".iantt",
         "--threads", "1",
       ];
       if (belowCache && m.uses_cache) args.push("--below-cache", belowCache);
-      for (const [sha, p] of ifaceMap.entries()) args.push("--map-interface", sha + "=" + p);
+      for (const [sha, p] of mapped) args.push("--map-interface", sha + "=" + p);
       const env = ["ANTT_WASM_MEMORY=" + meta.memory, "ANTT_WASM_STACK=" + meta.stack];
       const wasi = new WASI(args, env, fds, { debug: false });
       const instance = await WebAssembly.instantiate(module, {
-        wasi_snapshot_preview1: wasi.wasiImport,
+        wasi_snapshot_preview1: unsignedImports(wasi.wasiImport),
       });
 
       const t0 = performance.now();
@@ -542,10 +643,10 @@ self.onmessage = async () => {
       });
 
       if (parsed.accepted && parsed.interface_bytes > 0) {
-        const outBytes = readVfsFile(rootMap, "work/interfaces/out_" + i + ".iantt");
+        const outBytes = readVfsFile(rootMap, "work/interfaces/out_" + id + ".iantt");
         if (outBytes) {
-          generatedFiles["work/interfaces/out_" + i + ".iantt"] = outBytes;
-          const guestPath = "/work/interfaces/out_" + i + ".iantt";
+          generatedFiles["work/interfaces/out_" + id + ".iantt"] = outBytes;
+          const guestPath = "/work/interfaces/out_" + id + ".iantt";
           if (nr.interface_sha256) ifaceMap.set(nr.interface_sha256, guestPath);
           if (nr.interface_body_sha256) ifaceMap.set(nr.interface_body_sha256, guestPath);
         }
@@ -557,10 +658,10 @@ self.onmessage = async () => {
             else if (child.data) generatedFiles[prefix + "/" + name] = new Uint8Array(child.data);
           }
         };
-        const cacheNode = rootMap.get("work").contents.get("caches").contents.get("c_" + i);
+        const cacheNode = rootMap.get("work").contents.get("caches").contents.get("c_" + id);
         if (cacheNode) {
-          saveDir(cacheNode, "work/caches/c_" + i);
-          belowCache = "/work/caches/c_" + i;
+          saveDir(cacheNode, "work/caches/c_" + id);
+          belowCache = "/work/caches/c_" + id;
         }
       }
     }
