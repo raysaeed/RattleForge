@@ -11,6 +11,8 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::fs;
 use std::io;
+use std::io::BufRead as _;
+use std::io::BufReader;
 use std::io::Read;
 use std::io::Seek;
 use std::io::SeekFrom;
@@ -548,6 +550,20 @@ pub struct ReplayOptions {
     pub threads: usize,
 }
 
+/// The records that an interface's file starts with, the checksum after them, and how long the file is without its
+/// records. The rest is not read here, since it can be a gigabyte: the project reads it from the file, and checks it.
+fn start_of_stored(path: &FsPath) -> std::io::Result<(Vec<u8>, [u8; 16], u64)> {
+    let file = fs::File::open(path)?;
+    let length = file.metadata()?.len();
+    let (mut file, mut records, mut checksum) = (BufReader::new(file), Vec::new(), [0; 16]);
+    while file.fill_buf()?.first() == Some(&b'{') {
+        file.read_until(b'\n', &mut records)?;
+    }
+    file.read_exact(&mut checksum)?;
+    let rest = length.saturating_sub(records.len() as u64);
+    Ok((records, checksum, rest))
+}
+
 /// Decodes an `.rproj` recording and checks it through `antt_facade::check`.
 pub fn replay_rproj(bytes: &[u8], opts: &ReplayOptions) -> Result<Report, String> {
     let mut reader = Reader::new(bytes);
@@ -614,30 +630,23 @@ pub fn replay_rproj(bytes: &[u8], opts: &ReplayOptions) -> Result<Report, String
                          interface for hash {hash}, but none was provided via --map-interface"
                     )
                 })?;
-                let full = fs::read(mapped).map_err(|e| {
+                let (all_records, new_checksum, body_len) = start_of_stored(mapped).map_err(|e| {
                     format!(
                         "op {idx} mapped stored_interface `{}`: {e}",
                         mapped.display()
                     )
                 })?;
-                let rec_len = records_length(&full);
-                let body = full
-                    .get(rec_len..)
-                    .ok_or_else(|| format!("op {idx} mapped interface truncated"))?;
-                let new_checksum = body
-                    .get(..16)
-                    .ok_or_else(|| format!("op {idx} mapped interface shorter than 16 bytes"))?;
                 let new_records = if records.is_empty() {
                     &[][..]
                 } else {
-                    &full[..rec_len]
+                    &all_records[..]
                 };
                 project.add_stored_interface(
                     new_records,
                     &mapped.to_string_lossy(),
-                    rec_len as u64,
-                    body.len() as u64,
-                    new_checksum,
+                    all_records.len() as u64,
+                    body_len,
+                    &new_checksum,
                     is_shared,
                     is_passed_on,
                 );
