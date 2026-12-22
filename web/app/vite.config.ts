@@ -1,0 +1,22 @@
+// Copyright 2026 RattleForge contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import { defineConfig } from 'vite';
+
+// Programs run on shared memory, which browsers allow only on pages served with these two. The copies
+// for real hosting are in public/_headers and windows/serve.ps1.
+const headers = {
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Cross-Origin-Embedder-Policy': 'require-corp',
+};
+
+export default defineConfig({
+  // Relative, so the page works at any address and inside a desktop app.
+  base: './',
+  server: { headers, fs: { allow: ['../..'] } },
+  preview: { headers },
+  build: {
+    assetsInlineLimit: 0,
+    license: { fileName: 'npm-licenses.json' },
+  },
+});

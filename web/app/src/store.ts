@@ -1,0 +1,118 @@
+// Copyright 2026 RattleForge contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// The reader's programs, kept in this browser's own storage and nowhere else. Each program has a key of
+// its own, so two open tabs overwrite each other only where they edit the same program.
+
+import { examples, starter } from './examples.ts';
+
+export interface Program {
+  id: string;
+  name: string;
+  text: string;
+  stdin: string;
+}
+
+const PREFIX = 'rattleforge.program.';
+const OPEN = 'rattleforge.open';
+const EXAMPLE = 'example-';
+
+/** Used where the browser refuses storage, so the page still works until it is closed. */
+const memory = new Map<string, string>();
+export let canSave = true;
+
+export function read(key: string): string | null {
+  try {
+    return localStorage.getItem(key) ?? memory.get(key) ?? null;
+  } catch {
+    canSave = false;
+    return memory.get(key) ?? null;
+  }
+}
+
+export function write(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+    memory.delete(key);
+    canSave = true;
+  } catch {
+    memory.set(key, value);
+    canSave = false;
+  }
+}
+
+function remove(key: string): void {
+  memory.delete(key);
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    canSave = false;
+  }
+}
+
+function parse(id: string, saved: string | null): Program | null {
+  if (saved === null) return null;
+  try {
+    const { name, text, stdin } = JSON.parse(saved);
+    if (typeof text !== 'string') return null;
+    return { id, name: String(name || 'Untitled'), text, stdin: typeof stdin === 'string' ? stdin : '' };
+  } catch {
+    return null;
+  }
+}
+
+export const isExample = (id: string) => id.startsWith(EXAMPLE);
+
+export function original(id: string): Program | null {
+  const example = examples.find((one) => EXAMPLE + one.id === id);
+  return example ? { id, name: example.name, text: example.source, stdin: example.stdin ?? '' } : null;
+}
+
+/** The reader's copy, or else the example as it came. */
+export function load(id: string): Program | null {
+  return parse(id, read(PREFIX + id)) ?? original(id);
+}
+
+export function save(program: Program): void {
+  const { id, name, text, stdin } = program;
+  const first = original(id);
+  if (first && first.text === text && first.stdin === stdin) remove(PREFIX + id);
+  else write(PREFIX + id, JSON.stringify({ name, text, stdin }));
+}
+
+export const isEdited = (id: string) => isExample(id) && read(PREFIX + id) !== null;
+
+export function forget(id: string): void {
+  remove(PREFIX + id);
+}
+
+/** The reader's own programs, by name. */
+export function own(): Program[] {
+  const ids = new Set<string>();
+  try {
+    for (let i = 0; i < localStorage.length; i++) ids.add(localStorage.key(i)!);
+  } catch {
+    canSave = false;
+  }
+  for (const key of memory.keys()) ids.add(key);
+  return [...ids]
+    .filter((key) => key.startsWith(PREFIX))
+    .map((key) => key.slice(PREFIX.length))
+    .filter((id) => !isExample(id))
+    .map(load)
+    .filter((program) => program !== null)
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+}
+
+export function create(): Program {
+  const names = new Set(own().map((program) => program.name));
+  let name = 'My program';
+  for (let n = 2; names.has(name); n++) name = `My program ${n}`;
+  const program = { id: crypto.randomUUID(), name, text: starter, stdin: '' };
+  save(program);
+  return program;
+}
+
+export const lastOpen = () => load(read(OPEN) ?? '') ?? original(EXAMPLE + examples[0].id)!;
+export const setLastOpen = (id: string) => write(OPEN, id);
+export const exampleIds = () => examples.map((example) => ({ ...example, id: EXAMPLE + example.id }));

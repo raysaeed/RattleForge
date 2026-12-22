@@ -1,0 +1,33 @@
+{
+  "name": "rattleforge-page",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "license": "Apache-2.0",
+  "description": "The editor page of RattleForge",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "node scripts/engine.mjs && vite",
+    "build": "node scripts/engine.mjs && tsc && vite build && node scripts/licenses.mjs",
+    "windows": "node scripts/windows.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:chrome": "node tests/chrome.mjs"
+  },
+  "dependencies": {
+    "@codemirror/autocomplete": "6.20.4",
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/search": "6.7.3",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.2",
+    "@fontsource-variable/recursive": "5.3.1",
+    "@lezer/highlight": "1.2.5"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.2",
+    "typescript": "7.0.2",
+    "vite": "8.4.2"
+  }
+}

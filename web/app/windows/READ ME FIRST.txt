@@ -1,0 +1,26 @@
+RATTLEFORGE ON YOUR WINDOWS PC
+
+This is a private test version. It finds mistakes in Rattle programs and runs them.
+It does not check proofs, so nothing in it is proved.
+
+TO OPEN IT
+
+1. Before you extract the zip, right-click it and choose Properties. If you see Unblock on the
+   General tab, tick it, then press Apply and OK. This tells Windows that you trust the download.
+2. Right-click the zip and choose Extract All, then press Extract.
+3. In the extracted folder, double-click "Open RattleForge". A small dark window opens, and then
+   the page opens in Chrome.
+4. Keep the small window open while you use the page. Close it when you are done.
+
+Next time, only steps 3 and 4 are needed.
+
+GOOD TO KNOW
+
+- Your code is saved in Chrome on this PC. It is not sent anywhere.
+- Only this PC can open the page, at http://localhost:8790/
+- If the page says that programs can't run here, it was opened by double-clicking a file in the
+  "page" folder. Use "Open RattleForge" instead.
+
+TO REMOVE IT
+
+Delete the folder. Nothing was installed.

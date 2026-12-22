@@ -1,0 +1,101 @@
+<!doctype html>
+<!-- Copyright 2026 RattleForge contributors. SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>RattleForge</title>
+<meta name="description" content="Write and run Rattle programs in your browser. Proofs aren't checked in this version.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<script src="./theme.js"></script>
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+<header>
+  <h1><svg class="mark" viewBox="0 0 20 30" aria-hidden="true"><use href="#rattle"/></svg><span>RattleForge</span></h1>
+  <button id="programs-button" class="picker" popovertarget="programs" aria-haspopup="dialog"><span id="program-name"></span><svg viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5 6 6.5l5-5"/></svg></button>
+  <button id="unproved" popovertarget="unproved-note">Not proved</button>
+  <button id="run" class="run" disabled><span>Run</span><kbd id="run-key"></kbd></button>
+  <button id="stop" class="stop" hidden>Stop</button>
+  <button id="more-button" class="plain" popovertarget="more" aria-label="Menu"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14"/></svg></button>
+</header>
+
+<main>
+  <section id="code" aria-label="Code"></section>
+  <div id="divider" role="separator" tabindex="0" aria-label="Width of the code" aria-orientation="vertical" aria-valuemin="25" aria-valuemax="75"><i></i></div>
+  <section id="results" aria-label="Results">
+    <div id="state">
+      <svg class="rattle" viewBox="0 0 20 30" aria-hidden="true"><use href="#rattle"/></svg>
+      <div>
+        <p id="status" role="status"></p>
+        <p id="detail"></p>
+        <button id="retry" hidden>Try again</button>
+      </div>
+    </div>
+    <ol id="mistakes" hidden></ol>
+    <pre id="output" tabindex="0" aria-label="Output" hidden></pre>
+    <details id="input">
+      <summary>Input for the program <span id="input-size"></span></summary>
+      <p>The program gets all of this when it starts, as if you had typed it.</p>
+      <textarea id="stdin" rows="5" spellcheck="false" aria-label="Input for the program"></textarea>
+    </details>
+  </section>
+</main>
+
+<footer>
+  <span id="cursor"></span>
+  <span id="saved"></span>
+  <span class="origin">RattleForge is an independent project, not made or endorsed by Anthropic. <a href="./licenses.html">Licenses</a></span>
+</footer>
+
+<div id="programs" popover role="dialog" aria-label="Programs">
+  <div class="section-head"><h2>Your programs</h2><button id="new-program">New program</button></div>
+  <ul id="own-programs"></ul>
+  <div id="this-program">
+    <form id="rename"><label for="new-name">Name</label><input id="new-name" maxlength="60" autocomplete="off"><button>Rename</button></form>
+    <button id="delete-program">Delete this program</button>
+    <button id="reset-example">Put this example back as it was</button>
+  </div>
+  <h2>Examples</h2>
+  <ul id="examples"></ul>
+</div>
+
+<div id="unproved-note" popover role="dialog" aria-label="Not proved">
+  <h2>Nothing here is proved</h2>
+  <p>This version finds mistakes in your program and runs it. It doesn’t check contracts or proofs, so a program that runs can still break its own contract.</p>
+  <p>Contracts are set in a slanted, tinted type in the editor, because this version sets them aside.</p>
+</div>
+
+<div id="more" popover role="dialog" aria-label="Menu">
+  <h2>Look</h2>
+  <div id="theme" role="radiogroup" aria-label="Look">
+    <label><input type="radio" name="theme" value="system">Same as this device</label>
+    <label><input type="radio" name="theme" value="light">Light</label>
+    <label><input type="radio" name="theme" value="dark">Dark</label>
+  </div>
+  <h2>Keys</h2>
+  <dl id="keys"></dl>
+  <h2>About</h2>
+  <p>RattleForge runs Rattle programs in your browser. Your code stays on this device.</p>
+  <p>RattleForge is an independent project, not made or endorsed by Anthropic.</p>
+  <p><a href="./licenses.html">Licenses</a></p>
+</div>
+
+<div id="toast" role="status" hidden><span></span><button>Undo</button></div>
+
+<svg hidden>
+  <!-- A rattle, from its tip down. While something loads, the segments fill one by one. -->
+  <symbol id="rattle" viewBox="0 0 20 30">
+    <path class="s5" d="M7.6 4.4C7.6 1.8 8.4.8 10 .8s2.4 1 2.4 3.600z"/>
+    <path class="s4" d="M6.200 5.700h7.600c1.200 0 1.600 3.900 0 3.900H6.200c-1.600 0-1.200-3.900 0-3.900z"/>
+    <path class="s3" d="M5 10.900h10c1.500 0 2 4.500 0 4.500H5c-2 0-1.500-4.500 0-4.500z"/>
+    <path class="s2" d="M3.900 16.700h12.200c1.800 0 2.300 5.100 0 5.100H3.900c-2.300 0-1.800-5.100 0-5.100z"/>
+    <path class="s1" d="M2.900 23.100h14.200c2 0 2.500 6 0 6H2.900c-2.500 0-2-6 0-6z"/>
+  </symbol>
+</svg>
+<noscript><p class="noscript">RattleForge needs JavaScript, because the compiler runs in this page.</p></noscript>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
