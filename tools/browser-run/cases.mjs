@@ -20,7 +20,7 @@ export function cases(own, tree) {
     program('cat', { stdin: cat, expected: cat }),
     program('inputs/echo', { args: ['program', 'one', '', 'two words'] }),
     program('text'), program('showing'), program('migrating'), program('endless'),
-    ...['loops', 'collections', 'strings', 'integers', 'floats', 'types', 'files', 'threads', 'clock', 'silent', 'exit_code', 'deep', 'speed', 'wide',
+    ...['loops', 'collections', 'strings', 'integers', 'floats', 'types', 'files', 'threads', 'clock', 'silent', 'exit_code', 'deep', 'speed', 'wide', 'rising', 'shared',
       'panic_index', 'panic_unwrap', 'panic_overflow', 'error_types', 'error_borrow', 'error_syntax'].map((name) => mine(name)),
     mine('input', { stdin: 'Ray\n10\n-3\nx\n 40 \nlast' }),
     { ...mine('input'), name: 'input (none)' },

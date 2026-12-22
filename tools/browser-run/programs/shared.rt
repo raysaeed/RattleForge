@@ -1,0 +1,32 @@
+#![dialect(Rust)]
+
+use std::thread;
+
+// Four threads take and give back large blocks at once, and pass some to another thread to free.
+fn main() {
+    let mut handles = Vec::new();
+    for part in 0..4u64 {
+        handles.push(thread::spawn(move || {
+            let mut kept: Vec<Vec<u64>> = Vec::new();
+            let mut sum = 0u64;
+            for round in 0..60u64 {
+                let size = 40_000 + ((round * 7919 + part * 131) % 97) as usize * 1_000;
+                let block = vec![part * 1000 + round; size];
+                sum += block.iter().sum::<u64>();
+                kept.push(block);
+                if kept.len() > 4 {
+                    let gone = kept.remove((round % 3) as usize);
+                    let first = gone[0];
+                    assert!(gone.iter().all(|x| *x == first));
+                }
+            }
+            (sum, kept)
+        }));
+    }
+    let mut total = 0u64;
+    for h in handles {
+        let (sum, kept) = h.join().unwrap();
+        total += sum + kept.iter().map(|b| b[b.len() - 1]).sum::<u64>();
+    }
+    println!("{total}");
+}

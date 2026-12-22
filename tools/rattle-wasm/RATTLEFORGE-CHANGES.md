@@ -10,7 +10,9 @@ It is not the original: RattleForge changed the files below. Every other file is
 | `src/wide.rs` | `RoundingCast` from `u128` and `i128` to `f32` and `f64`, which was a trap. `Cast` to a float uses the same code; it went through two `f64` conversions and a sum, which can round more than once |
 | `tests/wide.rs` | Tests for both |
 | `tests/rattle/wide_extremes`, `tests/rattle/wide_floats` | New programs for `scripts/differential.sh` |
-| `README.md` | Two rows of the support matrix |
+| `src/runtime.rs`, `src/compiler.rs`, `src/driver.rs` | Memory that a program gives back is kept in a list and used again. By [midagedev](https://github.com/midagedev), commit `4c210dd` of upstream's pull request 38, taken as it is but for a first line in each file |
+| `tests/memory.rs`, `tests/threads.rs`, `docs/DESIGN.md` | The same author's tests and description of it |
+| `README.md` | Three rows of the support matrix |
 | `NOTICE` | A paragraph that says this copy was changed |
 
 ## What the operations do
@@ -26,6 +28,11 @@ exact or overflows to infinity. So it rounds once, to nearest, ties to even, as 
 `compiler/backend/codegen/quick/src/scalars/long/floats/rounding.rt` does. A signed number is converted by
 its magnitude and then negated.
 
+**Memory given back.** Before, only the block that was mapped last could be used again, and any other was
+lost. So a program that kept taking larger blocks ran out of the 4 GiB, whatever it still used. The pull
+request was not merged upstream when we took it on 22 December 2026; if upstream merges another version,
+compare the two.
+
 What still traps: saturating 128-bit sums, products and casts, checked products of signed values, 128-bit
 widening products and funnel shifts, bit casts, and casts from floats to 128 bits.
 
@@ -33,10 +40,13 @@ widening products and funnel shifts, bit casts, and casts from floats to 128 bit
 
 With the native compiler built from upstream `3237c1496` (sha256 `f33002fb...`), Node 22.24.0:
 
-- `cargo test`: passes.
+- `cargo test`: 75 of 75, 9 of them for memory given back.
 - `wide_extremes` (1,392 lines) and `wide_floats` (2,110 lines): the module, upstream's interpreter and
   native x86-64 code print the same bytes.
 - `scripts/differential.sh`: upstream's `tests/first_programs` 26 of 26 the same, `tests/rattle` 15 of 15,
   `tests/programs` 103 the same and 9 as declared, with the same 10 others as `docs/TESTING.md` lists.
   Upstream's other test folders: not run.
-- `tools/frontend-wasm-trial.sh`: see `PLAN.md`, section 3.
+- `tools/frontend-wasm-trial.sh`: 7 of 7, see `PLAN.md`, section 3.
+- `tools/browser-run`: see `PLAN.md`, section 3.
+
+All of it was run again after the change to memory, with the results above.

@@ -1,0 +1,15 @@
+#![dialect(Rust)]
+
+// Each block is a little larger than the last, so an old one is of use only together with its neighbours.
+fn main() {
+    let mut kept: Vec<Vec<u8>> = Vec::new();
+    let mut total = 0u64;
+    for round in 0..400usize {
+        kept.push(vec![(round % 251) as u8; 2_000_000 + round * 100_000]);
+        if kept.len() > 2 {
+            let gone = kept.remove(0);
+            total += gone[gone.len() / 2] as u64 + gone.len() as u64;
+        }
+    }
+    println!("{total}");
+}

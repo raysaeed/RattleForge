@@ -1,3 +1,5 @@
+<!-- Modified for RattleForge: how memory is given back and used again. See RATTLEFORGE-CHANGES.md. -->
+
 # Design
 
 This page says what rattle-wasm is, why it has the shape it has, and how it turns MIR into a WebAssembly

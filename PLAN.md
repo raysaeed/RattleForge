@@ -49,7 +49,7 @@ Both the **Browser App** and the **Desktop App** share the same compiler fronten
 
 **Trial status:** **GO, 7 of 7 outputs match native byte for byte** `[TESTED]` (2026-12-22, Node 22.24.0, 4 cores, 16 GB). The first run, on Kaggle, was PARTIAL (2 of 3): `rattle-wasm` had no code for `u128` min and for casts from 128 bits to floats. Both are added in our copy, `tools/rattle-wasm` (see its `RATTLEFORGE-CHANGES.md`), and no statement of the front end is a trap any more.  
 **Trial script:** `tools/frontend-wasm-trial.sh` `[TESTED]`. It replaces `tools/kaggle-phase2-trial.sh`, which had bugs, and needs no Bazel and no Kaggle.  
-**Module:** 19,956,938 bytes, 6,146,696 gzipped, from 76 crates. Making it took 27 s and 184 MB.
+**Module:** 19,957,243 bytes, 6,147,011 gzipped, from 76 crates. Making it took 27 s and 184 MB. With the change to memory below, the seven outputs still match; the times and memory in the table are from before it.
 
 | Same command, native and wasm | Output bytes | sha256, equal in both | Native time | wasm time | Node peak memory |
 |---|---|---|---|---|---|
@@ -105,7 +105,7 @@ In a page that has run the front end once, the next runs are faster: `mir` of `h
 | 5,000 functions, each inside the one before | 2.2 GiB, 12 s, a 602 MB output | **Stopped by us** after 10 minutes at 2.6 GiB |
 | Upstream's test with 80,000 large functions, with a syntax error | 4.2 GiB, 144 s | **Stopped by us** after 10 minutes at 2.2 GiB |
 
-The page survives a heap overflow: the next program in it ran as usual. But the playground has to say itself that memory ran out, and it needs a Stop button. `rattle-wasm` gives back only the block that was mapped last (see the audit below), which probably explains why wasm needs more than native. The free list of Phase 2 Full is the likely fix. With upstream's open pull request 38, which adds one, the type of 5,000 references matches native at 1.9 GiB in 56 s, and the two shapes of modules need 2.0 GiB in place of 3.3. The seven commands, our own mistakes and the damaged files still match (131 of 131). That was a trial outside this repository: whether to take the patch is Ray's decision.
+The page survives a heap overflow: the next program in it ran as usual. But the playground has to say itself that memory ran out, and it needs a Stop button. When this was measured, `rattle-wasm` gave back only the block that was mapped last (see the audit below), which probably explains why wasm needs more than native. Our copy has a free list since, and the numbers above were not measured again. With upstream's open pull request 38, which adds one, the type of 5,000 references matches native at 1.9 GiB in 56 s, and the two shapes of modules need 2.0 GiB in place of 3.3. The seven commands, our own mistakes and the damaged files still match (131 of 131). That was a trial outside this repository: whether to take the patch is Ray's decision.
 
 `[NOT RUN]`: Chrome on Windows and WebView2. Outputs should be the same there, since wasm defines them. Times will differ, and so may how much of 4 GiB Chrome can get. The stack limit is the same constant, but was measured only on Linux.
 
@@ -113,13 +113,14 @@ The page survives a heap overflow: the next program in it ran as usual. But the 
 
 `[BUILT]` `[TESTED]` in Node 22.24.0, with workers of 1 MB of engine stack, and in headless Chromium 158.0.8127.0 on Linux (4 cores). `[NOT RUN]` on Windows, or in a Chrome with a window. **This path checks no proofs and no contracts.**
 
-- **rattle-wasm as WebAssembly:** it compiles itself with no traps, and that module compiles rattle-wasm again to the same bytes as the native tool does (`69dcdda7...`, 1,240,397 bytes).
-- **`test.mjs` in Node and `page-test.mjs` in Chromium, 65 of 65 as they should be in both.** 56 are compared with native code: 53 programs have the same module, output, messages and exit code, and 3 with mistakes have the same errors. The other 9 have an ending written down in `cases.mjs`: endless loops, too much output, Stop, memory and stack running out, no `main`, C code, the network, and one that native code finishes and we don't (50,000 nested calls).
+- **rattle-wasm as WebAssembly:** it compiles itself with no traps, and that module compiles rattle-wasm again to the same bytes as the native tool does (`ba33e826...`).
+- **`test.mjs` in Node and `page-test.mjs` in Chromium, 67 of 67 as they should be in both.** 58 are compared with native code: 55 programs have the same module, output, messages and exit code, and 3 with mistakes have the same errors. The other 9 have an ending written down in `cases.mjs`: endless loops, too much output, Stop, memory and stack running out, no `main`, C code, the network, and one that native code finishes and we don't (50,000 nested calls).
 - **`sweep.mjs`, 373 one-file programs of upstream's tests, compiled only:** 304 give the same module as the native tools and 69 the same errors. None differs.
-- **Download:** 7,503,874 bytes compressed: front end 3.4 MB, rattle-wasm 0.2 MB, library 3.9 MB. `wasm-opt -O2` halves the two modules.
+- **Download:** 7,504,660 bytes compressed: front end 3.4 MB, rattle-wasm 0.2 MB, library 3.9 MB. `wasm-opt -O2` halves the two modules.
 - **From source to output, in Chromium:** 0.55 to 0.62 s for `hello`, for a program of 296 lines and for most cases; 1.1 to 1.2 s for the first run after the page opens. Loading took 0.13 s from the same computer, so on the web it is the download that counts.
 - **Running speed, Chromium against native `-O3`:** 1.1 s against 0.09 for floats in arrays, 1.3 against 0.12 for sorting 3 million numbers, 0.65 against 0.13 for a hash map of strings, 0.39 against 0.13 for a sieve, 0.29 against 0.09 for building trees. So 3 to 12 times slower. `wasm-opt` on the program itself takes off about a third in Node, for 0.6 s of work: not done here.
 - **Memory:** about 360 MB for all of Chromium's processes in the timing runs. The front end ends with 128 MiB of WebAssembly memory and rattle-wasm with 69 MiB, one after the other, both given back after each compilation.
+- **Memory given back is used again** (rattle-wasm's pull request 38 by midagedev, not merged upstream yet). A program that kept taking larger blocks ran out of memory at 4 GB before, and now ends as it does natively, with under 0.9 GB for the whole browser. In Chromium the patch changed no program's speed beyond the noise.
 - **Known limits:** `tools/browser-run/README.md`.
 
 ### Static Audit of `mikamika06/rattle-wasm` @ `eddf482896cb6552ec5566c951a60f856d181f8c` (Apache-2.0), before our changes `[TESTED / AUDITED]`
@@ -130,7 +131,7 @@ The page survives a heap overflow: the next program in it ran as usual. But the 
   - **128-bit integer edge cases (`wide.rs`):** saturating 128-bit sum/product, checked signed 128-bit product, signed-128→float cast, saturating 128-bit cast, 128-bit widening product, 128-bit funnel shift (`intrinsic.rs:595`).
   - **SIMD/vector gaps (`vector.rs`):** `Sha256Rounds`, `Sha256Schedule`, 128-bit lanes, >64 lanes, 128-bit fold.
   - **Constant/generic forwarding gaps (`rvalue.rs`, `call.rs`):** `"a generic argument comes from a table"`, `"a generic function that calls itself at more types than this backend copies it for"`, `"a forwarded constant has no witness"`.
-  - **Allocator limit (`src/runtime.rs`):** `rt.unmap_pages` only reclaims the *most recently mapped* region (LIFO); non-LIFO frees leak `wasm32` linear memory until a free-list is added.
+  - **Allocator limit (`src/runtime.rs`), fixed in our copy on 2026-12-22:** `rt.unmap_pages` only reclaims the *most recently mapped* region (LIFO); non-LIFO frees leak `wasm32` linear memory until a free-list is added.
 - **What the trial measures:**
   1. Whether `rattle mir` → `rattle-wasm` finishes on the 76-crate zero-FFI `compiler/cli/bootstrap` closure (containing the 69-crate frontend).
   2. Full `--census` trap list and imported `sys.*` call list.
@@ -221,7 +222,7 @@ No paid Apple Developer (\$99/yr) or Windows Authenticode (\$200+/yr) certificat
 | Part C1 Local (`rattle-c`): `RATTLE_EMIT_ANTT`, `antt-facade.wasm`, 174/174 native tests, 3/3 Chrome 158 replay, soundness (a)/(b)/(c) closed & verified | `[BUILT]` `[TESTED]` | Done |
 | **Part C1, real programs** (`tools/c1-build-compiler.sh`, `tools/c1-record.sh`): patched `rattle` on `hello` + 4 examples, no Kaggle needed | Native replay `[TESTED]`, 39 of 39 match. Wasm: the logic passes in Node with a deep stack, fails in Chromium; the core library runs out of 4 GiB (REPORT-c1.md section 5) | Done natively; the browser prover (Phase 3) needs a new design |
 | **Phase 2 Go/No-Go Trial (`tools/frontend-wasm-trial.sh`)**: 69-crate frontend / 76-crate `bootstrap` → `rattle mir` → `mikamika06/rattle-wasm` | `[BUILT]` `[TESTED]`, GO 7/7 | Done |
-| **Phase 2 Full (Milestone 1)**: Fix `rattle-wasm` `munmap` free-list + any trapped MIR ops; type-check `hello` in Chrome (`[TESTED]` on Linux, section 3) & Desktop | `[PLANNED]` (gated on trial) | ~1.5–2.5 weeks |
+| **Phase 2 Full (Milestone 1)**: Fix `rattle-wasm` `munmap` free-list (done 2026-12-22, section 3) + any trapped MIR ops; type-check `hello` in Chrome (`[TESTED]` on Linux, section 3) & Desktop | `[PLANNED]` (gated on trial) | ~1.5–2.5 weeks |
 | **Phase 3 (Milestone 2)**: 12-call RPC bridge in `compiler/antt`, Wasm-stamped pre-checked stdlib cache, full `contracts`+`theorem` of `hello` | `[PLANNED]` (gated on Milestone 1) | ~3–5 weeks |
 | **Phase 4a (Desktop App — Windows first, Tauri + Stage 1 Wasmtime)**: Option (b) WebView JS host (~2–3 days) OR Option (a) Rust Wasmtime host (~1–1.5 weeks) + shared editor UI + unsigned Windows `.zip`/`.exe` | `[PLANNED]` | ~2–3.5 weeks |
 | **Phase 4b (Browser Playground)**: Free static hosting + chunked OPFS stdlib cache + shared editor UI | `[PLANNED]` | ~1.5–2.5 weeks |

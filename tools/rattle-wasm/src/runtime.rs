@@ -1,3 +1,5 @@
+// Modified for RattleForge: memory that a program gives back is used again. See RATTLEFORGE-CHANGES.md.
+
 use crate::compiler::{
     CELL_BREAK, CELL_FIRST_REGION, CELL_LOCK, CELL_REGIONS, Compiler, GLOBAL_HEAP, GLOBAL_LIMIT,
     GLOBAL_SP, GLOBAL_TLS, REGION_SLOTS,

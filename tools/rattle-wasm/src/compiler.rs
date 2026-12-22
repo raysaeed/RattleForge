@@ -1,3 +1,5 @@
+// Modified for RattleForge: memory that a program gives back is used again. See RATTLEFORGE-CHANGES.md.
+
 use crate::classes::{Class, Info, Scalar, scalar_class, scalar_of};
 use crate::image::Image;
 use crate::parts::{Leaf, Part};

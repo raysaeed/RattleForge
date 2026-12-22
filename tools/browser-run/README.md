@@ -11,7 +11,7 @@ source -> rattle-frontend.wasm (`rattle mir`) -> rattle-wasm.wasm (MIR to a modu
 | `rattle.mjs` | `loadRattle()` once, then `run(source, options)`. The comments there give each option and field |
 | `compile-worker.mjs` | One compilation, in a worker |
 | `build.sh`, `pack.mjs` | Make `dist/`, what a page downloads. rattle-wasm is compiled to WebAssembly by itself, and the result has to compile itself to the same bytes again |
-| `test.mjs` | 65 programs in Node, compared with native: module bytes, output, messages, exit code, errors |
+| `test.mjs` | 67 programs in Node, compared with native: module bytes, output, messages, exit code, errors |
 | `sweep.mjs` | Upstream's one-file test programs, compiled only: the module or the errors, compared with native |
 | `page-test.html`, `page-test.mjs` | `test.mjs`'s programs in a browser. Run with headless Chromium 158 from the npm package `@sparticuz/chromium` 158.0.1 |
 | `native.mjs`, `check.mjs`, `cases.mjs`, `programs/` | The native answers, the comparison and the programs |

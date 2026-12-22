@@ -38,3 +38,5 @@ Changed for RattleForge
 
   This copy, in RattleForge's tools/rattle-wasm, was modified. RATTLEFORGE-CHANGES.md lists the files
   that were changed and how.
+  The reuse of freed memory is by midagedev, from pull request 38 of mikamika06/rattle-wasm, which was
+  offered there under the same license and not yet merged when it was copied.
