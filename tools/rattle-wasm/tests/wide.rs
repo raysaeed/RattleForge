@@ -1,3 +1,5 @@
+// Modified for RattleForge: tests for 128-bit minimum, maximum and casts to floats. See RATTLEFORGE-CHANGES.md.
+
 mod support;
 
 use mir::{
@@ -351,4 +353,106 @@ fn treats_atomics_as_plain_memory() {
     main.body.push(&Statement::Return(l(4)));
     case.add("main", main);
     assert_eq!(case.status(), 5 + 15 + 40 + 40 + 1);
+}
+
+const EDGES: [u128; 12] = [
+    0,
+    1,
+    u64::MAX as u128,
+    1 << 64,
+    (1 << 64) + 1,
+    (7 << 64) + 5,
+    (7 << 64) + 6,
+    (8 << 64) + 5,
+    (1 << 127) - 1,
+    1 << 127,
+    u128::MAX - 1,
+    u128::MAX,
+];
+
+fn extremes(name: &str, ty: Ty, operator: BinaryOp, expected: fn(u128, u128) -> u128) {
+    let mut case = Case::new(name);
+    let mut main = Fun::new(&[], U8, &[ty, Ty::Bool, U8, U8]);
+    main.body.push(&Statement::Assign(3, Rvalue::Operand(c(U8, 0))));
+    for a in EDGES {
+        for b in EDGES {
+            let (left, right) = (Operand::constant(ty, a), Operand::constant(ty, b));
+            let wanted = Operand::constant(ty, expected(a, b));
+            main.body.push(&Statement::Assign(0, Rvalue::Binary(operator, ty, left, right)));
+            main.body.push(&Statement::Assign(1, Rvalue::Binary(BinaryOp::Ne, ty, l(0), wanted)));
+            main.body.push(&Statement::Assign(2, Rvalue::Cast(Ty::Bool, U8, l(1))));
+            main.body.push(&Statement::Assign(3, Rvalue::Binary(BinaryOp::BitOr, U8, l(3), l(2))));
+        }
+    }
+    main.body.push(&Statement::Return(l(3)));
+    case.add("main", main);
+    assert_eq!(case.status(), 0, "{}", name);
+}
+
+#[test]
+fn takes_the_least_and_greatest_of_128_bits() {
+    extremes("min_u128", U128, BinaryOp::Min(Mode::Strict), |a, b| a.min(b));
+    extremes("max_u128", U128, BinaryOp::Max(Mode::Strict), |a, b| a.max(b));
+    extremes("min_i128", I128, BinaryOp::Min(Mode::Strict), |a, b| (a as i128).min(b as i128) as u128);
+    extremes("max_i128", I128, BinaryOp::Max(Mode::Strict), |a, b| (a as i128).max(b as i128) as u128);
+}
+
+fn near_ties() -> Vec<u128> {
+    let mut values = EDGES.to_vec();
+    for digits in [24u32, 53] {
+        for top in [digits + 1, 64, 65, 66, 100, 127, 128] {
+            if top <= digits {
+                continue;
+            }
+            let half = 1u128 << (top - digits - 1);
+            for odd in [0u128, 1] {
+                let kept = (1u128 << (top - 1)) + odd * 2 * half;
+                for value in [kept + half, kept + half - 1, kept + half + 1] {
+                    values.push(value);
+                }
+            }
+            let all = u128::MAX >> (128 - top);
+            values.push(all);
+            values.push(all - half);
+            values.push(all - half + 1);
+        }
+    }
+    for index in 0..values.len() {
+        values.push(values[index].wrapping_neg());
+    }
+    values.push((1 << 100) + (1 << 76) + 1);
+    values.push((1 << 100) + (1 << 76) - 1);
+    values
+}
+
+fn roundings(name: &str, ty: Ty, format: mir::Format, bits: Ty, expected: fn(u128) -> u64) {
+    let float = Ty::Float(format);
+    for (index, group) in near_ties().chunks(40).enumerate() {
+        let mut case = Case::new(&format!("{}_{}", name, index));
+        let mut main = Fun::new(&[], U8, &[float, bits, Ty::Bool, U8, U8]);
+        main.body.push(&Statement::Assign(4, Rvalue::Operand(c(U8, 0))));
+        for value in group {
+            let source = Operand::constant(ty, *value);
+            main.body.push(&Statement::Assign(0, Rvalue::RoundingCast(Mode::Strict, ty, float, source)));
+            main.body.push(&Statement::Assign(1, Rvalue::BitCast(float, bits, l(0))));
+            main.body.push(&Statement::Assign(
+                2,
+                Rvalue::Binary(BinaryOp::Ne, bits, l(1), c(bits, expected(*value))),
+            ));
+            main.body.push(&Statement::Assign(3, Rvalue::Cast(Ty::Bool, U8, l(2))));
+            main.body.push(&Statement::Assign(4, Rvalue::Binary(BinaryOp::BitOr, U8, l(4), l(3))));
+        }
+        main.body.push(&Statement::Return(l(4)));
+        case.add("main", main);
+        assert_eq!(case.status(), 0, "{} {}", name, index);
+    }
+}
+
+#[test]
+fn rounds_128_bits_to_floats_once() {
+    use mir::Format::{Binary32, Binary64};
+    roundings("u128_to_f32", U128, Binary32, U32, |a| (a as f32).to_bits() as u64);
+    roundings("u128_to_f64", U128, Binary64, U64, |a| (a as f64).to_bits());
+    roundings("i128_to_f32", I128, Binary32, U32, |a| (a as i128 as f32).to_bits() as u64);
+    roundings("i128_to_f64", I128, Binary64, U64, |a| (a as i128 as f64).to_bits());
 }

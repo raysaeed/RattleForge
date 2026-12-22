@@ -1,3 +1,6 @@
+// Modified for RattleForge: 128-bit minimum and maximum, and casts from 128 bits to floats that round once.
+// See RATTLEFORGE-CHANGES.md.
+
 use crate::casts::CastKind;
 use crate::classes::{Class, Scalar, is_signed, is_wide, scalar_class};
 use crate::compiler::{Addr, Compiler, Lower, Slot, no};
@@ -204,6 +207,28 @@ impl<'p> Compiler<'p> {
                 self.store_halves(to, a.0, a.1);
                 Ok(())
             }
+            BinaryOp::Min(mir::Mode::Strict) | BinaryOp::Max(mir::Mode::Strict) => {
+                let to = self.wide_target(slot)?;
+                let takes_right = self.temp(ValType::I32);
+                if matches!(operator, BinaryOp::Min(_)) {
+                    self.push_less(b, a, signed);
+                } else {
+                    self.push_less(a, b, signed);
+                }
+                self.f.code.local_set(takes_right);
+                self.f.code.local_get(b.0);
+                self.f.code.local_get(a.0);
+                self.f.code.local_get(takes_right);
+                self.f.code.select();
+                self.f.code.local_set(a.0);
+                self.f.code.local_get(b.1);
+                self.f.code.local_get(a.1);
+                self.f.code.local_get(takes_right);
+                self.f.code.select();
+                self.f.code.local_set(a.1);
+                self.store_halves(to, a.0, a.1);
+                Ok(())
+            }
             BinaryOp::Div(_) | BinaryOp::Rem(_) => {
                 let to = self.wide_target(slot)?;
                 let a_negative = self.temp(ValType::I32);
@@ -394,6 +419,71 @@ impl<'p> Compiler<'p> {
         self.f.code.end();
     }
 
+    fn push_nearest(&mut self, a: (u32, u32), signed: bool, is_double: bool) {
+        let float = if is_double { ValType::F64 } else { ValType::F32 };
+        let convert = if is_double { op::F64_CONVERT_I64_U } else { op::F32_CONVERT_I64_U };
+        let negative = self.temp(ValType::I32);
+        if signed {
+            self.f.code.local_get(a.1);
+            self.f.code.i64_const(0);
+            self.f.code.op(op::I64_LT_S);
+            self.f.code.local_set(negative);
+            self.negate_when(negative, a.0, a.1);
+        }
+        let leading = self.temp(ValType::I64);
+        let size = self.temp(float);
+        self.f.code.local_get(a.1);
+        self.f.code.op(op::I64_EQZ);
+        self.f.code.if_with(float);
+        self.f.code.local_get(a.0);
+        self.f.code.op(convert);
+        self.f.code.else_();
+        self.f.code.local_get(a.1);
+        self.f.code.op(op::I64_CLZ);
+        self.f.code.local_set(leading);
+        self.f.code.local_get(a.1);
+        self.f.code.local_get(leading);
+        self.f.code.op(op::I64_SHL);
+        self.f.code.local_get(a.0);
+        self.f.code.i64_const(1);
+        self.f.code.op(op::I64_SHR_U);
+        self.f.code.i64_const(63);
+        self.f.code.local_get(leading);
+        self.f.code.op(op::I64_SUB);
+        self.f.code.op(op::I64_SHR_U);
+        self.f.code.op(op::I64_OR);
+        self.f.code.local_get(a.0);
+        self.f.code.local_get(leading);
+        self.f.code.op(op::I64_SHL);
+        self.f.code.i64_const(0);
+        self.f.code.op(op::I64_NE);
+        self.f.code.op(op::I64_EXTEND_I32_U);
+        self.f.code.op(op::I64_OR);
+        self.f.code.op(convert);
+        self.f.code.i64_const(if is_double { 1023 + 64 } else { 127 + 64 });
+        self.f.code.local_get(leading);
+        self.f.code.op(op::I64_SUB);
+        self.f.code.i64_const(if is_double { 52 } else { 23 });
+        self.f.code.op(op::I64_SHL);
+        if is_double {
+            self.f.code.op(op::F64_REINTERPRET_I64);
+            self.f.code.op(op::F64_MUL);
+        } else {
+            self.f.code.op(op::I32_WRAP_I64);
+            self.f.code.op(op::F32_REINTERPRET_I32);
+            self.f.code.op(op::F32_MUL);
+        }
+        self.f.code.end();
+        if signed {
+            self.f.code.local_set(size);
+            self.f.code.local_get(size);
+            self.f.code.op(if is_double { op::F64_NEG } else { op::F32_NEG });
+            self.f.code.local_get(size);
+            self.f.code.local_get(negative);
+            self.f.code.select();
+        }
+    }
+
     pub fn wide_cast(
         &mut self,
         kind: CastKind,
@@ -403,7 +493,10 @@ impl<'p> Compiler<'p> {
         slot: Slot,
         target: Local,
     ) -> Lower<()> {
-        if kind == CastKind::Bits || kind == CastKind::Rounding {
+        if kind == CastKind::Bits {
+            return no("a 128-bit cast of this kind");
+        }
+        if kind == CastKind::Rounding && (is_wide(goal) || !matches!(goal, Scalar::Float(_))) {
             return no("a 128-bit cast of this kind");
         }
         if is_wide(origin) && is_wide(goal) {
@@ -460,19 +553,10 @@ impl<'p> Compiler<'p> {
                 self.finish(target, scalar_class(goal))
             }
             Scalar::Float(format) => {
-                if is_signed(origin) {
-                    return no("a cast from a signed 128-bit integer to a float");
+                if kind == CastKind::Truncating {
+                    return no("a truncating 128-bit cast to a float");
                 }
-                self.f.code.local_get(a.1);
-                self.f.code.op(op::F64_CONVERT_I64_U);
-                self.f.code.f64_const_bits(0x43f0_0000_0000_0000);
-                self.f.code.op(op::F64_MUL);
-                self.f.code.local_get(a.0);
-                self.f.code.op(op::F64_CONVERT_I64_U);
-                self.f.code.op(op::F64_ADD);
-                if matches!(format, mir::Format::Binary32) {
-                    self.f.code.op(op::F32_DEMOTE_F64);
-                }
+                self.push_nearest(a, is_signed(origin), matches!(format, mir::Format::Binary64));
                 self.finish(target, scalar_class(goal))
             }
             _ => no("a cast from 128 bits to this type"),

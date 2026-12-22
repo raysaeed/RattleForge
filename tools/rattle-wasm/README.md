@@ -1,3 +1,5 @@
+<!-- Modified for RattleForge: two rows of the support matrix. See RATTLEFORGE-CHANGES.md. -->
+
 # rattle-wasm
 
 **Run Anthropic's [Rattle](https://github.com/anthropics/rattle) in a browser tab. A WebAssembly backend for Rattle's compiler, with a Minecraft-like game compiled by it that you can play right now.**
@@ -75,8 +77,8 @@ that Rattle compiled and whose output and exit status equal the interpreter's; t
 | MIR | Lowering | Host test | Real program |
 |---|---|---|---|
 | Integers of 8 to 64 bits: arithmetic in every mode, shifts, rotates, comparisons, bit counts, byte swap, bit reversal | written | yes | yes |
-| Integers of 128 bits: add, subtract, multiply, divide, shifts, bit operators, bit counts, byte swap, bit reversal, comparisons, casts to and from smaller integers | written | yes | yes |
-| Integers of 128 bits: saturating sum and product, checked product of signed values, casts from floats and from signed values to floats | trap | no | no |
+| Integers of 128 bits: add, subtract, multiply, divide, shifts, bit operators, bit counts, byte swap, bit reversal, comparisons, least and greatest, casts to and from smaller integers, casts to floats | written | yes | yes |
+| Integers of 128 bits: saturating sum and product, checked product of signed values, casts from floats | trap | no | no |
 | `BitDeposit`, `BitExtract`, `CarrylessMul` | trap | no | no |
 | Floats: arithmetic, comparisons, square root, rounding to a whole number, casts | written | yes | yes |
 | Floats: remainder through an import, `Min`, `Max`, `Minimum`, `Maximum`, `IsNan`, `Canonical` | written | yes | the remainder yes; the others no: upstream's library does them in its own code |

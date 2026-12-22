@@ -1,0 +1,42 @@
+# RattleForge's copy of rattle-wasm
+
+This folder is a copy of [mikamika06/rattle-wasm](https://github.com/mikamika06/rattle-wasm) at commit
+`eddf482896cb6552ec5566c951a60f856d181f8c`, under the Apache License 2.0 (see `LICENSE` and `NOTICE`).
+It is not the original: RattleForge changed the files below. Every other file is as it was.
+
+| File | Change |
+|---|---|
+| `src/wide.rs` | `BinaryOp::Min` and `BinaryOp::Max` for `u128` and `i128`, which were traps |
+| `src/wide.rs` | `RoundingCast` from `u128` and `i128` to `f32` and `f64`, which was a trap. `Cast` to a float uses the same code; it went through two `f64` conversions and a sum, which can round more than once |
+| `tests/wide.rs` | Tests for both |
+| `tests/rattle/wide_extremes`, `tests/rattle/wide_floats` | New programs for `scripts/differential.sh` |
+| `README.md` | Two rows of the support matrix |
+| `NOTICE` | A paragraph that says this copy was changed |
+
+## What the operations do
+
+**Min and Max.** Upstream's interpreter defines them for integers only in `Mode::Strict`, so only that mode
+has code here. `Minimum` and `Maximum` are defined only for floats there, so on 128-bit integers they
+still trap.
+
+**To a float.** If the high half is 0, wasm's own conversion of the low half rounds once. Otherwise the
+number is shifted left until its top bit is set, the lowest bit of the top 64 is set if any bit below them
+is, those 64 bits are converted, and the exponent is raised by a multiplication by a power of two, which is
+exact or overflows to infinity. So it rounds once, to nearest, ties to even, as upstream's
+`compiler/backend/codegen/quick/src/scalars/long/floats/rounding.rt` does. A signed number is converted by
+its magnitude and then negated.
+
+What still traps: saturating 128-bit sums, products and casts, checked products of signed values, 128-bit
+widening products and funnel shifts, bit casts, and casts from floats to 128 bits.
+
+## Checked on 22 December 2026
+
+With the native compiler built from upstream `3237c1496` (sha256 `f33002fb...`), Node 22.24.0:
+
+- `cargo test`: passes.
+- `wide_extremes` (1,392 lines) and `wide_floats` (2,110 lines): the module, upstream's interpreter and
+  native x86-64 code print the same bytes.
+- `scripts/differential.sh`: upstream's `tests/first_programs` 26 of 26 the same, `tests/rattle` 15 of 15,
+  `tests/programs` 103 the same and 9 as declared, with the same 10 others as `docs/TESTING.md` lists.
+  Upstream's other test folders: not run.
+- `tools/frontend-wasm-trial.sh`: see `PLAN.md`, section 3.

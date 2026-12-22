@@ -33,3 +33,8 @@ In a release archive
   notices/rattle
     Rattle's license and notices for that compiler and library, copied unchanged from the release
     of the compiler that BUILD-INFO names.
+
+Changed for RattleForge
+
+  This copy, in RattleForge's tools/rattle-wasm, was modified. RATTLEFORGE-CHANGES.md lists the files
+  that were changed and how.

@@ -1,0 +1,56 @@
+fn step(state: u64) -> u64 {
+    let mut next = state;
+    next ^= next << 13;
+    next ^= next >> 7;
+    next ^= next << 17;
+    next
+}
+
+fn edge(index: u32) -> u128 {
+    match index {
+        0 => 0,
+        1 => 1,
+        2 => u64::MAX as u128,
+        3 => 1 << 64,
+        4 => (1 << 64) + 1,
+        5 => (7 << 64) + 5,
+        6 => (7 << 64) + 6,
+        7 => (8 << 64) + 5,
+        8 => (1 << 127) - 1,
+        9 => 1 << 127,
+        10 => (1 << 127) + 1,
+        11 => u128::MAX - 5,
+        12 => u128::MAX - 1,
+        _ => u128::MAX,
+    }
+}
+
+fn show(a: u128, b: u128) {
+    println!("{:x} {:x}", a.min(b), a.max(b));
+    let (c, d) = (a.cast_signed(), b.cast_signed());
+    println!("{} {}", c.min(d), c.max(d));
+}
+
+fn main() {
+    let mut i = 0;
+    while i < 14 {
+        let mut j = 0;
+        while j < 14 {
+            show(edge(i), edge(j));
+            j += 1;
+        }
+        i += 1;
+    }
+
+    let mut state = 0x9e37_79b9_7f4a_7c15;
+    let mut round = 0u32;
+    while round < 500 {
+        state = step(state);
+        let high = state;
+        state = step(state);
+        let a = ((high as u128) << 64 | state as u128) >> (round % 128);
+        state = step(state);
+        show(a, ((state as u128) << 64 | high as u128) >> (round % 67));
+        round += 1;
+    }
+}
