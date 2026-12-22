@@ -105,7 +105,7 @@ In a page that has run the front end once, the next runs are faster: `mir` of `h
 | 5,000 functions, each inside the one before | 2.2 GiB, 12 s, a 602 MB output | **Stopped by us** after 10 minutes at 2.6 GiB |
 | Upstream's test with 80,000 large functions, with a syntax error | 4.2 GiB, 144 s | **Stopped by us** after 10 minutes at 2.2 GiB |
 
-The page survives a heap overflow: the next program in it ran as usual. But the playground has to say itself that memory ran out, and it needs a Stop button. `rattle-wasm` gives back only the block that was mapped last (see the audit below), which probably explains why wasm needs more than native. The free list of Phase 2 Full is the likely fix. It was not made here, because it is no small change.
+The page survives a heap overflow: the next program in it ran as usual. But the playground has to say itself that memory ran out, and it needs a Stop button. `rattle-wasm` gives back only the block that was mapped last (see the audit below), which probably explains why wasm needs more than native. The free list of Phase 2 Full is the likely fix. With upstream's open pull request 38, which adds one, the type of 5,000 references matches native at 1.9 GiB in 56 s, and the two shapes of modules need 2.0 GiB in place of 3.3. The seven commands, our own mistakes and the damaged files still match (131 of 131). That was a trial outside this repository: whether to take the patch is Ray's decision.
 
 `[NOT RUN]`: Chrome on Windows and WebView2. Outputs should be the same there, since wasm defines them. Times will differ, and so may how much of 4 GiB Chrome can get. The stack limit is the same constant, but was measured only on Linux.
 
