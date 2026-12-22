@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<!-- Copyright 2026 RattleForge contributors. SPDX-License-Identifier: Apache-2.0 -->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RattleForge proof test</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="main.js"></script>
+</head>
+<body>
+<main>
+  <h1>RattleForge proof test</h1>
+  <p class="lead">Can this browser check a real Rattle proof? Press the button to find out. It takes about a minute or two.</p>
+
+  <p id="old" class="card bad" hidden></p>
+
+  <div class="actions">
+    <button id="go" class="go" disabled>Check the proofs</button>
+    <span id="now" role="status" aria-live="polite"></span>
+  </div>
+  <progress id="bar" max="1" value="0" hidden></progress>
+
+  <section id="verdict" class="card" hidden aria-live="polite"></section>
+
+  <section class="card" id="right">
+    <h2>1. The right program</h2>
+    <p>Two threads count together, 50 steps each, in two ways. Its proof says that the total is always 200. The checker should <b>accept</b> it.</p>
+    <p class="result">Not checked yet</p>
+    <dl></dl>
+  </section>
+
+  <section class="card" id="wrong">
+    <h2>2. The same program with a mistake</h2>
+    <p>One number is changed, so each thread stops at 49. The proof still claims 200, which is now false. The checker should <b>refuse</b> it.</p>
+    <p class="result">Not checked yet</p>
+    <dl></dl>
+    <details hidden><summary>What the checker said</summary><pre></pre></details>
+  </section>
+
+  <section class="card" id="report" hidden>
+    <h2>Send me the result</h2>
+    <p>Copy these lines and paste them into our chat.</p>
+    <pre id="lines"></pre>
+    <button id="copy">Copy</button>
+  </section>
+
+  <footer>
+    <p>The library under these programs was checked ahead of time on another computer. This page checks only the two programs on top of it, not code that you type. It leaves out the last step for a whole program. The compiler that recorded these proofs is itself unproved.</p>
+    <p>Nothing leaves this PC. The library takes about 1.2 GB of disk space in this browser. <button id="remove" class="plain">Remove it</button></p>
+    <p>Not made or endorsed by Anthropic. Rattle and AnTT are Anthropic's, under the <a href="LICENSE.txt">Apache License 2.0</a>. <a href="NOTICE.txt">Notices</a></p>
+  </footer>
+</main>
+</body>
+</html>

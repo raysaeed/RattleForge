@@ -1,0 +1,26 @@
+RATTLEFORGE PROOF TEST
+
+This checks one real Rattle proof in your browser, and the same program with a mistake in it.
+It shows whether proof checking works on this PC, how long it takes, and how much memory it uses.
+
+TO RUN IT
+
+1. Before you extract the zip, right-click it and choose Properties. If you see Unblock on the
+   General tab, tick it, then press Apply and OK. This tells Windows that you trust the download.
+2. Right-click the zip and choose Extract All, then press Extract.
+3. In the extracted folder, double-click "Open proof test". A small dark window opens, and then
+   the page opens in Chrome.
+4. Press "Check the proofs". It takes about a minute or two.
+5. Press Copy at the bottom, and paste the lines into our chat.
+
+To try Edge too, keep the small window open and go to http://localhost:8791/ in Edge.
+
+GOOD TO KNOW
+
+- It needs Chrome or Edge 137 or later, and about 1.5 GB of free disk space.
+- Nothing is sent anywhere. Only this PC can open the page.
+- Close the small dark window when you are done.
+
+TO REMOVE IT
+
+Press "Remove it" at the bottom of the page, then delete the folder. Nothing was installed.

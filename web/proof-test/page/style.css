@@ -1,0 +1,30 @@
+/* Copyright 2026 RattleForge contributors
+   SPDX-License-Identifier: Apache-2.0 */
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#f7f4ff, #120d24); --ink: light-dark(#1d1535, #f6f3ff); --soft: light-dark(#5d5479, #b9b1cf);
+  --card: light-dark(#ffffff, #1e1832); --line: light-dark(rgb(70 40 140 / .16), rgb(255 255 255 / .12));
+  --good: light-dark(#4d6b00, #c4f23c); --bad: light-dark(#c01848, #ff7d9c); --violet: light-dark(#6d3fe0, #b69cff);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.55 'Segoe UI', system-ui, sans-serif; }
+main { max-width: 46rem; margin: 0 auto; padding: 2.5rem 1rem 3rem; }
+h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 .5rem; } h2 { font-size: 1.1rem; margin: 0 0 .4rem; } p { margin: 0 0 .6rem; }
+.lead { color: var(--soft); font-size: 1.05rem; margin-bottom: 1.2rem; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 1.1rem 1.2rem; margin: 1rem 0; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: .9rem; }
+button { font: inherit; font-weight: 600; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: .55rem 1.1rem; cursor: pointer; }
+button.go { border: 0; color: #fff; background: linear-gradient(95deg, #d42d7f, #7340e0); padding: .7rem 1.5rem; }
+button:disabled { opacity: .5; cursor: default; }
+button:focus-visible, summary:focus-visible, a:focus-visible { outline: 3px solid var(--violet); outline-offset: 2px; }
+button.plain { border: 0; padding: 0; font-weight: 400; color: var(--violet); text-decoration: underline; }
+progress { width: 100%; height: .6rem; margin-top: 1rem; accent-color: #8350f2; }
+.result { font-weight: 700; margin: 0; }
+.good .result, #verdict.good { color: var(--good); } .bad .result, .card.bad { color: var(--bad); }
+#verdict { font-size: 1.25rem; font-weight: 700; } #verdict small { display: block; color: var(--ink); font-size: 1rem; font-weight: 400; margin-top: .3rem; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: .1rem 1rem; margin: .5rem 0 0; } dl:empty { display: none; }
+dt { color: var(--soft); } dd { margin: 0; font-variant-numeric: tabular-nums; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 Consolas, ui-monospace, monospace; margin: .6rem 0; }
+details { margin-top: .6rem; } summary { cursor: pointer; color: var(--violet); }
+footer { color: var(--soft); font-size: .9rem; margin-top: 2rem; } a { color: var(--violet); }
