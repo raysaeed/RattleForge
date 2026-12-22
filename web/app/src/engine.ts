@@ -25,8 +25,6 @@ export interface Result {
   stdout: Uint8Array;
   stderr: Uint8Array;
   warnings: string[];
-  /** Whether overflows and bad indexes are noticed while the program runs. Older builds leave it out. */
-  guarded?: boolean;
   times: { compile?: number; run?: number; firstOutput?: number; total?: number };
 }
 
@@ -41,25 +39,36 @@ export interface RunOptions {
 }
 
 export interface Engine {
+  /**
+   * Whether overflows and bad indexes are noticed while the program runs. They aren't in plain Rattle, whose
+   * proofs rule them out. Nothing here checks those proofs, so such a program can go on with a wrong value.
+   */
+  guarded(source: string): boolean;
   run(source: string, options?: RunOptions): Promise<Result>;
 }
 
 export type Progress = (done: number, total: number) => void;
 
 interface Module {
-  loadRattle(options: { load: (name: string) => Promise<Uint8Array> }): Promise<Engine>;
+  guarded: Engine['guarded'];
+  loadRattle(options: { load: (name: string) => Promise<Uint8Array> }): Promise<Pick<Engine, 'run'>>;
 }
 
 /** Loads the compiler from the page's own files, and counts the bytes as they come. */
 export async function loadEngine(onProgress: Progress): Promise<Engine> {
   const home = new URL('./engine/browser-run/', document.baseURI);
-  const { loadRattle }: Module = await import(/* @vite-ignore */ new URL('rattle.mjs', home).href);
+  const { guarded, loadRattle }: Module = await import(/* @vite-ignore */ new URL('rattle.mjs', home).href);
   let done = 0;
   let total = 0;
-  return loadRattle({
+  let files: Record<string, { sha256: string }> = {};
+  const { run } = await loadRattle({
     async load(name) {
       const isManifest = name === 'manifest.json';
-      const response = await fetch(new URL(`dist/${name}`, home));
+      const address = new URL(`dist/${name}`, home);
+      // The names stay the same from one version to the next. With its hash in the address, a file that the
+      // browser kept from an older version is never taken for the new one.
+      if (!isManifest) address.search = files[name].sha256.slice(0, 16);
+      const response = await fetch(address, { cache: isManifest ? 'no-cache' : 'default' });
       if (!response.ok || !response.body) throw new Error(`can't load ${name}: ${response.status}`);
       const chunks: Uint8Array<ArrayBuffer>[] = [];
       for (const reader = response.body.getReader(); ; ) {
@@ -71,22 +80,11 @@ export async function loadEngine(onProgress: Progress): Promise<Engine> {
         onProgress(Math.min(done, total), total);
       }
       const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer());
-      if (isManifest) total = JSON.parse(new TextDecoder().decode(bytes)).download;
+      if (isManifest) ({ download: total, files } = JSON.parse(new TextDecoder().decode(bytes)));
       return bytes;
     },
   });
-}
-
-/**
- * Whether the source starts in the Rust dialect, after any comments and other attributes. Plain Rattle has
- * no checks for overflows and bad indexes at run time, because its proofs rule them out. Nothing here checks
- * those proofs, so such a program can go on with a wrong value.
- */
-export function isGuarded(source: string): boolean {
-  const skip = /\s+|\/\/[^\n]*|\/\*[^]*?\*\/|#!\[(?!\s*dialect\b)[^\]]*\]/y;
-  let start = 0;
-  while (skip.test(source)) start = skip.lastIndex;
-  return /^#!\[\s*dialect\s*\(\s*Rust\s*\)\s*\]/.test(source.slice(start, start + 200));
+  return { guarded, run };
 }
 
 /** What this browser lacks, in words for the reader, or null if it can run programs. */

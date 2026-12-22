@@ -4,6 +4,8 @@
 // Uses the built page in a real Chrome or Chromium, as a reader would, and times it.
 //
 //   CHROME=path/to/chrome node tests/chrome.mjs [SCREENSHOT_DIR]
+//
+// PAGE names another folder than dist/, such as the page of an extracted zip.
 
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -12,7 +14,7 @@ import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 
-const dist = fileURLToPath(new URL('../dist/', import.meta.url));
+const dist = process.env.PAGE ?? fileURLToPath(new URL('../dist/', import.meta.url));
 const shots = process.argv[2];
 if (shots) mkdirSync(shots, { recursive: true });
 const TYPES = {
@@ -187,6 +189,17 @@ await check('a program that may print wrong answers says so', async () => {
   await run(page);
   assert.equal(await state(page), 'crashed');
   assert(!await page.locator('#unguarded').isVisible());
+});
+
+await check('mistakes inside contracts are not found, and the page says so', async () => {
+  await write(page, '#![dialect(Rust)]\n\nfn one() -> u8\n    ensures { nonsense ≡≡ (( }\n{\n    1\n}\n\nfn main() {\n    println!("{}", one());\n}\n');
+  await run(page);
+  const said = await state(page);
+  await page.click('#unproved');
+  assert.match(await page.locator('#unproved-note').innerText(), /requires and ensures either, so a mistake there goes unnoticed/);
+  await shot(page, 'desktop-not-proved');
+  await page.keyboard.press('Escape');
+  return `a contract full of mistakes: ${said}`;
 });
 
 await check('Stop ends an endless loop', async () => {

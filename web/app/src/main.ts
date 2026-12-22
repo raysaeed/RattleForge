@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { createEditor, withCode } from './editor.ts';
-import { isGuarded, loadEngine, missingFeature, type Engine, type Mistake, type Result } from './engine.ts';
+import { loadEngine, missingFeature, type Engine, type Mistake, type Result } from './engine.ts';
 import * as store from './store.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -158,6 +158,7 @@ async function run() {
   if (matchMedia('(max-width: 760px)').matches) $('results').scrollIntoView({ block: 'start' });
   const print = printer();
   const source = editor.text();
+  const { guarded } = engine;
   let result: Result | null = null;
   let broken: unknown;
   try {
@@ -171,7 +172,7 @@ async function run() {
         if (stage !== 'run' || running !== current) return;
         const began = performance.now();
         show('run', 'Running');
-        $('unguarded').hidden = isGuarded(source);
+        $('unguarded').hidden = guarded(source);
         clock = window.setInterval(() => {
           $('detail').textContent = `${Math.floor((performance.now() - began) / 1000)} s`;
         }, 1000);
@@ -192,8 +193,6 @@ async function run() {
   print.flush();
   const hadFocus = document.activeElement === $('stop');
   if (result) {
-    // The compiler's own answer, where it gives one, over this page's reading of the first lines.
-    $('unguarded').hidden = result.stage !== 'run' || (result.guarded ?? isGuarded(source));
     finish(result);
   }
   else {

@@ -8,7 +8,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { StringStream } from '@codemirror/language';
 import { highlightTree, tagHighlighter } from '@lezer/highlight';
-import { isGuarded } from '../src/engine.ts';
+import { guarded as isGuarded } from '../../../tools/browser-run/rattle.mjs';
 import { rattle, rattleParser, rattleTags } from '../src/rattle-language.ts';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
