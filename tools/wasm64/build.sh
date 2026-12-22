@@ -31,7 +31,10 @@ fi
 rustup toolchain link rattle-wasm64 "$TC"
 
 export RUSTUP_TOOLCHAIN=rattle-wasm64
-export RUSTFLAGS="-Cpanic=unwind -Ctarget-feature=+exception-handling -Cllvm-args=-wasm-use-legacy-eh=false -Clink-arg=-zstack-size=67108864 -Clink-arg=--max-memory=17179869184"
+# The checker recurses as deep as its terms nest, and gets a stack of 1 GiB on Linux. It gets the same here, since the
+# library's own proofs need more than 64 MiB. A run uses at most ANTT_WASM_STACK of it, and only what it uses takes real
+# memory. The stack lies at the very start of the memory, so running past its end traps, as a guard page would.
+export RUSTFLAGS="-Cpanic=unwind -Ctarget-feature=+exception-handling -Cllvm-args=-wasm-use-legacy-eh=false -Clink-arg=-zstack-size=1073741824 -Clink-arg=--max-memory=17179869184"
 cd "$ROOT/tools/antt-facade-replay"
 # (cargo does not see a change to the standard library's source, so each patch gets a target folder of its own)
 cargo build --release --locked --target wasm64-unknown-unknown -Zbuild-std=std,panic_unwind --target-dir "$WORK/target-$KEY"
