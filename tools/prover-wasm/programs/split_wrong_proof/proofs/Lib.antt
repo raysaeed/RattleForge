@@ -1,0 +1,9 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.split_wrong_proof.crate.needs use split_bill-returns-goal
+
+-- The goal is true, and this is no proof of it.
+pub split_bill-returns {𝓁} : split_bill-returns-goal {𝓁}
+split_bill-returns known = tt

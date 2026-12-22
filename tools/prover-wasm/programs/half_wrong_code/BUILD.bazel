@@ -1,0 +1,5 @@
+# For layout.py: without a build file, a program gets the whole standard library.
+rattle_binary(
+    name = "half_wrong_code",
+    deps = [],
+)

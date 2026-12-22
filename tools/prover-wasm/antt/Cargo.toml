@@ -1,0 +1,22 @@
+# Copyright 2026 RattleForge contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# AnTT and the facade over it, with one C function for each that the compiler calls. ../build.sh writes src/antt.shims.
+
+[package]
+name = "prover-antt"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+antt-facade-replay = { path = "../../antt-facade-replay" }
+
+[workspace]
+
+[profile.release]
+lto = false
+overflow-checks = true
+package.antt-appendvec.debug-assertions = true

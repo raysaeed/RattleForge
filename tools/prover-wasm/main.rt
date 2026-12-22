@@ -1,0 +1,52 @@
+// Copyright 2026 Anthropic PBC
+// Copyright 2026 RattleForge contributors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Modified for RattleForge: upstream's compiler/cli/rattle/src/main.rt, with only the steps that a page needs to
+// prove a program, all on the thread that calls it. build.sh puts it beside unchanged copies of the other modules.
+
+//! The steps of `rattle` that prove, and those that write what these read.
+
+#![targets("x86_64-linux")]
+#![total(derives)]
+
+ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
+
+mod axioms;
+mod ids;
+mod inputs;
+mod proofs;
+mod sources;
+mod testing;
+
+use cli::arguments::{Arguments, Step};
+use cli::disk;
+use pool::Pool;
+use std::process::ExitCode;
+
+#[unconfined]
+fn main() -> ExitCode {
+    cli::finish(run())
+}
+
+#[unconfined]
+fn run() -> Result<(), String>
+    panics_only_if { AnttMayPanic }
+{
+    let Ok(words) = std::env::try_args() else {
+        return Err(String::from("error: can't read the arguments as UTF-8"));
+    };
+    let words: Vec<String> = words.skip(1).collect();
+    let arguments = Arguments::parse(&words)?;
+    disk::remove_old_output(arguments.output)?;
+
+    let pool = Pool::new(1);
+    match arguments.step {
+        Step::Logic => proofs::logic(&arguments),
+        Step::Contracts => proofs::contracts(&arguments, &pool),
+        Step::Theorem => proofs::theorem(&arguments, &pool),
+        Step::Typing => proofs::typing(&arguments),
+        Step::Interface | Step::CodegenInterface | Step::Mir => cli::compile(&arguments, &pool),
+        _ => Err(String::from("error: this build of the compiler has no such step")),
+    }
+}

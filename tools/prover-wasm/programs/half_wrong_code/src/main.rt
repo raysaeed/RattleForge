@@ -1,0 +1,13 @@
+#![total]
+
+fn half(n: u32) -> u32
+    ensures { result * 2 ≤ n }
+{
+    n / 2 + 1
+}
+
+fn main() -> u8
+    ensures { result ≤ 100 }
+{
+    half(100) as u8
+}
