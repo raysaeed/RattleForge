@@ -348,7 +348,7 @@ impl Recorder {
     /// `check()` runs, returning a handle to write the manifest after `check()` completes.
     pub(crate) fn finish_before_check(mut self) -> Emitted {
         let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-        let pid = std::process::id();
+        let pid = process_id();
         let label = self.derive_label();
         let safe_label = sanitize_filename(&label);
         let stem = format!("{pid:08}_{seq:04}_{safe_label}");
@@ -1458,12 +1458,21 @@ fn copy_antt_dir(src: &FsPath, dst: &FsPath) -> io::Result<()> {
 
 fn unique_tmp(path: &FsPath) -> PathBuf {
     let n = SEQ.fetch_add(1, Ordering::Relaxed);
-    let pid = std::process::id();
+    let pid = process_id();
     let name = path
         .file_name()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| "tmp".to_string());
     path.with_file_name(format!(".{name}.{pid}.{n}.tmp"))
+}
+
+/// A WebAssembly module has none.
+fn process_id() -> u32 {
+    if cfg!(target_family = "wasm") {
+        0
+    } else {
+        std::process::id()
+    }
 }
 
 fn write_atomic(path: &FsPath, bytes: &[u8]) -> io::Result<()> {
