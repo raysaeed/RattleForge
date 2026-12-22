@@ -38,6 +38,7 @@ export function withCode(text: string): (string | HTMLElement)[] {
   });
 }
 
+/** Sits at the end of the line, so that no line moves while mistakes come and go during typing. */
 class MistakeNote extends WidgetType {
   readonly text: string;
   constructor(text: string) {
@@ -48,15 +49,10 @@ class MistakeNote extends WidgetType {
     return other.text === this.text;
   }
   toDOM() {
-    // The space around a note is this box's padding: the editor doesn't count margins in its heights, and
-    // the line numbers would then drift from their lines.
-    const box = document.createElement('div');
-    box.className = 'mistake-box';
-    const note = document.createElement('div');
+    const note = document.createElement('span');
     note.className = 'mistake-note';
-    note.append(...withCode(this.text));
-    box.append(note);
-    return box;
+    note.append(...withCode(this.text.split('\n')[0]));
+    return note;
   }
 }
 
@@ -83,7 +79,7 @@ const mistakeMarks = StateField.define<DecorationSet>({
         return [
           Decoration.line({ class: 'mistake-line' }).range(line.from),
           ...(to > from ? [Decoration.mark({ class: 'mistake-text' }).range(from, to)] : []),
-          Decoration.widget({ widget: new MistakeNote(mistake.message), block: true, side: 1 }).range(line.to),
+          Decoration.widget({ widget: new MistakeNote(mistake.message), side: 1 }).range(line.to),
         ];
       });
       marks = Decoration.set(ranges, true);

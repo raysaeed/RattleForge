@@ -14,6 +14,7 @@ const TIME_LIMIT = 60_000;
 const OUTPUT_LIMIT = 1 << 20;
 
 type State = 'loading' | 'ready' | 'compile' | 'run' | 'errors' | 'finished' | 'crashed' | 'stopped' | 'failed' | 'unavailable';
+type Tab = 'output' | 'mistakes' | 'input';
 
 let program = store.lastOpen();
 let engine: Engine | null = null;
@@ -35,16 +36,32 @@ function show(state: State, status: string, detail = '') {
 }
 
 function ready() {
-  const keys = `Press Run, or ${mac ? '⌘' : 'Ctrl'}+Enter while you type.`;
-  show('ready', 'Ready to run', matchMedia('(hover: none)').matches ? 'Press Run.' : keys);
+  const keys = `Or press ${mac ? '⌘' : 'Ctrl'}+Enter while you type.`;
+  show('ready', 'Press Run to see it go', matchMedia('(hover: none)').matches ? '' : keys);
+}
+
+const tabs: Tab[] = ['output', 'mistakes', 'input'];
+
+function openTab(tab: Tab) {
+  for (const one of tabs) {
+    $(`tab-${one}`).setAttribute('aria-selected', String(one === tab));
+    $(`tab-${one}`).tabIndex = one === tab ? 0 : -1;
+    $(`pane-${one}`).hidden = one !== tab;
+  }
+}
+
+/** On a narrow screen, one card shows at a time. */
+function view(which: 'code' | 'results') {
+  document.body.dataset.view = which;
+  $('show-code').setAttribute('aria-pressed', String(which === 'code'));
+  $('show-results').setAttribute('aria-pressed', String(which === 'results'));
 }
 
 function clearResults() {
   $('unguarded').hidden = true;
-  $('mistakes').hidden = true;
-  $('mistakes').replaceChildren();
   $('output').hidden = true;
   $('output').replaceChildren();
+  $('copy').hidden = true;
 }
 
 /** Adds output as it comes, at most once a frame however fast the program prints. */
@@ -89,10 +106,20 @@ function seconds(ms: number | undefined): string {
   return ms < 995 ? `${Math.max(1, Math.round(ms))}\u00a0ms` : `${(ms / 1000).toFixed(1)}\u00a0s`;
 }
 
-function listMistakes(mistakes: Mistake[], errors: string) {
-  const list = $('mistakes');
-  list.replaceChildren(
-    ...mistakes.map((mistake) => {
+/** Shows what the compiler said, in the text and in the list. Null means that it hasn't looked yet. */
+function setMistakes(mistakes: Mistake[] | null) {
+  editor.showMistakes(mistakes ?? []);
+  const count = mistakes?.length ?? 0;
+  const words = count === 1 ? '1 mistake' : `${count} mistakes`;
+  const check = $('check');
+  check.dataset.check = mistakes === null ? 'none' : count ? 'bad' : 'good';
+  check.textContent = mistakes === null ? '' : count ? words : 'No mistakes found';
+  $('mistake-count').hidden = !count;
+  $('mistake-count').textContent = String(count);
+  $('no-mistakes').hidden = count > 0;
+  $('no-mistakes').textContent = mistakes === null ? 'Nothing checked yet.' : 'No mistakes found. Contracts and proofs aren’t checked.';
+  $('mistakes').replaceChildren(
+    ...(mistakes ?? []).map((mistake) => {
       const item = document.createElement('li');
       const button = document.createElement('button');
       const where = document.createElement('span');
@@ -106,17 +133,14 @@ function listMistakes(mistakes: Mistake[], errors: string) {
         line.append(...withCode(note.message.replace(/ at src\/main\.rt:(\d+):\d+$/, ' on line $1')));
         button.append(line);
       }
-      button.onclick = () => editor.goTo(mistake);
+      button.onclick = () => {
+        view('code');
+        editor.goTo(mistake);
+      };
       item.append(button);
       return item;
     }),
   );
-  list.hidden = !mistakes.length;
-  if (!mistakes.length && errors) {
-    // The compiler said something that has no line of its own.
-    $('output').textContent = errors;
-    $('output').hidden = false;
-  }
 }
 
 function finish(result: Result) {
@@ -125,12 +149,19 @@ function finish(result: Result) {
     .filter(Boolean).join(', ');
   const timing = times && times[0].toUpperCase() + times.slice(1) + '.';
   const silent = !result.stdout.length && !result.stderr.length;
+  $('copy').hidden = silent;
+  if (result.outcome === 'errors') setMistakes(result.mistakes);
+  else if (result.stage === 'run') setMistakes([]);
   switch (result.outcome) {
     case 'errors': {
       const count = result.mistakes.length;
-      listMistakes(result.mistakes, result.errors);
-      editor.showMistakes(result.mistakes);
       show('errors', count === 1 ? 'Found 1 mistake' : count ? `Found ${count} mistakes` : 'Found a mistake', 'The program didn’t run.');
+      if (count) openTab('mistakes');
+      else {
+        // The compiler said something that has no line of its own.
+        $('output').textContent = result.errors;
+        $('output').hidden = false;
+      }
       return;
     }
     case 'finished':
@@ -149,13 +180,52 @@ function finish(result: Result) {
   }
 }
 
+// Mistakes while typing
+
+let checking: AbortController | null = null;
+let checkSoon = 0;
+let live = store.read('rattleforge.live') !== 'off';
+
+function stopCheck() {
+  clearTimeout(checkSoon);
+  checking?.abort();
+  checking = null;
+  delete $('check').dataset.busy;
+}
+
+function checkLater(wait: number) {
+  stopCheck();
+  if (live && engine && !running) checkSoon = window.setTimeout(check, wait);
+}
+
+/** Compiles the program and stops before it would run. */
+async function check() {
+  if (!engine || running) return;
+  const current = (checking = new AbortController());
+  $('check').dataset.busy = '';
+  await settled;
+  if (checking !== current) return;
+  const pending = engine.run(editor.text(), {
+    signal: current.signal,
+    onStage: (stage) => { if (stage === 'run') current.abort(); },
+  });
+  settled = pending.catch(() => {});
+  const result = await pending.catch(() => null);
+  if (checking !== current) return;
+  checking = null;
+  delete $('check').dataset.busy;
+  if (result?.outcome === 'errors') setMistakes(result.mistakes);
+  else setMistakes(result?.stage === 'run' ? [] : null);
+}
+
 async function run() {
   if (!engine || running) return;
+  stopCheck();
   const current = (running = new AbortController());
   clearResults();
-  editor.showMistakes([]);
   show('compile', 'Compiling');
-  if (matchMedia('(max-width: 760px)').matches) $('results').scrollIntoView({ block: 'start' });
+  openTab('output');
+  view('results');
   const print = printer();
   const source = editor.text();
   const { guarded } = engine;
@@ -224,6 +294,7 @@ async function start() {
       $('detail').textContent = done < total ? `${megabytes(done)} of ${megabytes(total)} MB` : 'Almost there.';
     });
     ready();
+    checkLater(0);
   } catch (error) {
     console.error(error);
     if (error instanceof WebAssembly.CompileError) {
@@ -264,26 +335,46 @@ function open(next: store.Program) {
   store.setLastOpen(program.id);
   editor.open(program.text);
   $<HTMLTextAreaElement>('stdin').value = program.stdin;
-  $<HTMLDetailsElement>('input').open = program.stdin !== '';
   sayInputSize();
-  $('program-name').textContent = program.name;
-  document.title = `${program.name} · RattleForge`;
+  sayName();
   clearResults();
+  setMistakes(null);
+  openTab('output');
+  view('code');
   sayWhereSaved();
   if (engine) ready();
+  checkLater(0);
+}
+
+/** The last word gets the color, as in the headings of raysaeed.com. */
+function sayName() {
+  const { name } = program;
+  const cut = name.lastIndexOf(' ') + 1;
+  const last = document.createElement('em');
+  last.textContent = name.slice(cut);
+  $('title').replaceChildren(name.slice(0, cut), last);
+  $('about').textContent = store.exampleIds().find((one) => one.id === program.id)?.about ?? 'Your own program';
+  document.title = `${name} · RattleForge`;
 }
 
 function sayInputSize() {
   const lines = program.stdin ? program.stdin.replace(/\n$/, '').split('\n').length : 0;
-  $('input-size').textContent = lines === 0 ? 'Empty' : lines === 1 ? '1 line' : `${lines} lines`;
+  $('input-size').hidden = lines === 0;
+  $('input-size').textContent = String(lines);
+  $('tab-input').setAttribute('aria-label', lines === 0 ? 'Input' : lines === 1 ? 'Input, 1 line' : `Input, ${lines} lines`);
 }
 
-function programButton(id: string, name: string, about: string) {
+function programButton(id: string, name: string, about: string, contracts = false) {
   const item = document.createElement('li');
   const button = document.createElement('button');
   const title = document.createElement('strong');
   title.textContent = name;
   button.append(title);
+  if (contracts) {
+    const badge = document.createElement('b');
+    badge.textContent = 'Contracts';
+    button.append(badge);
+  }
   if (about) {
     const small = document.createElement('small');
     small.textContent = about;
@@ -302,17 +393,21 @@ function programButton(id: string, name: string, about: string) {
 
 function listPrograms() {
   saveNow();
-  const mine = store.own();
+  const wanted = $<HTMLInputElement>('search').value.trim().toLowerCase();
+  const matches = (text: string) => text.toLowerCase().includes(wanted);
+  const mine = store.own().filter((one) => matches(one.name));
+  const examples = store.exampleIds().filter((one) => matches(`${one.name} ${one.about} ${one.contracts ? 'contracts' : ''}`));
   $('own-programs').replaceChildren(...mine.map((one) => programButton(one.id, one.name, '')));
-  $('own-programs').hidden = !mine.length;
+  $('own-section').hidden = !mine.length;
   $('examples').replaceChildren(
-    ...store.exampleIds().map(({ id, name, about }) => programButton(id, name, store.isEdited(id) ? `${about}. You changed it.` : about)),
+    ...examples.map(({ id, name, about, contracts }) => programButton(id, name, store.isEdited(id) ? 'You changed this one' : about, contracts)),
   );
+  $('nothing-found').hidden = mine.length + examples.length > 0;
   const isExample = store.isExample(program.id);
   $('rename').hidden = isExample;
   $('delete-program').hidden = isExample;
   $('reset-example').hidden = !store.isEdited(program.id);
-  $('this-program').hidden = isExample && !store.isEdited(program.id);
+  $('this-program').hidden = wanted !== '' || (isExample && !store.isEdited(program.id));
   $<HTMLInputElement>('new-name').value = program.name;
 }
 
@@ -334,6 +429,7 @@ const editor = createEditor({
   onChange(text) {
     program.text = text;
     saveSoon();
+    checkLater(600);
   },
   onCursor(line, column) {
     $('cursor').textContent = `Line ${line}, column ${column}`;
@@ -347,8 +443,15 @@ $('stop').onclick = stop;
 $('retry').onclick = start;
 $('run-key').textContent = mac ? '⌘ ↵' : 'Ctrl ↵';
 document.addEventListener('keydown', (event) => {
-  // The editor has its own bindings. These are for the rest of the page.
-  if (event.defaultPrevented || event.key !== 'Enter' || !(mac ? event.metaKey : event.ctrlKey)) return;
+  // The editor has its own bindings for Enter. These are for the rest of the page.
+  if (event.defaultPrevented || !(mac ? event.metaKey : event.ctrlKey)) return;
+  if (event.key.toLowerCase() === 'k') {
+    event.preventDefault();
+    // The toggle event comes later, and by then the next letter may have been typed.
+    if ($('programs').togglePopover()) $('search').focus();
+    return;
+  }
+  if (event.key !== 'Enter') return;
   event.preventDefault();
   if (event.shiftKey) stop();
   else run();
@@ -361,8 +464,20 @@ $<HTMLTextAreaElement>('stdin').oninput = (event) => {
 };
 
 $('programs').addEventListener('beforetoggle', (event) => {
-  if ((event as ToggleEvent).newState === 'open') listPrograms();
+  if ((event as ToggleEvent).newState !== 'open') return;
+  $<HTMLInputElement>('search').value = '';
+  listPrograms();
 });
+$('programs').addEventListener('toggle', (event) => {
+  // On a touch screen this would bring up the keyboard over the list.
+  if ((event as ToggleEvent).newState === 'open' && matchMedia('(hover: hover)').matches) $('search').focus();
+});
+$('search').oninput = listPrograms;
+$('search').onkeydown = (event) => {
+  if (event.key !== 'Enter') return;
+  event.preventDefault();
+  document.querySelector<HTMLButtonElement>('#own-programs button, #examples button')?.click();
+};
 $('new-program').onclick = () => {
   $('programs').hidePopover();
   open(store.create());
@@ -372,8 +487,7 @@ $('rename').onsubmit = (event) => {
   event.preventDefault();
   program.name = $<HTMLInputElement>('new-name').value.trim() || program.name;
   store.save(program);
-  $('program-name').textContent = program.name;
-  document.title = `${program.name} · RattleForge`;
+  sayName();
   $('programs').hidePopover();
 };
 $('delete-program').onclick = () => {
@@ -401,12 +515,41 @@ $('toast').lastElementChild!.addEventListener('click', () => {
   undo();
 });
 
+for (const tab of tabs) {
+  $(`tab-${tab}`).onclick = () => openTab(tab);
+  $(`tab-${tab}`).onkeydown = (event) => {
+    const step = { ArrowLeft: 2, ArrowRight: 1 }[event.key];
+    if (!step) return;
+    const next = tabs[(tabs.indexOf(tab) + step) % tabs.length];
+    openTab(next);
+    $(`tab-${next}`).focus();
+  };
+}
+$('check').onclick = () => {
+  openTab('mistakes');
+  view('results');
+};
+$('show-code').onclick = () => view('code');
+$('show-results').onclick = () => view('results');
+$('copy').onclick = async () => {
+  await navigator.clipboard.writeText($('output').textContent ?? '');
+  $('copy').textContent = 'Copied';
+  setTimeout(() => ($('copy').textContent = 'Copy'), 1500);
+};
+$<HTMLInputElement>('live').checked = live;
+$('live').onchange = () => {
+  live = $<HTMLInputElement>('live').checked;
+  store.write('rattleforge.live', live ? 'on' : 'off');
+  if (live) checkLater(0);
+  else stopCheck();
+};
+
 for (const radio of document.querySelectorAll<HTMLInputElement>('[name=theme]')) {
   radio.checked = radio.value === (document.documentElement.dataset.theme ?? 'system');
   radio.onchange = () => {
     if (radio.value === 'system') delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = radio.value;
-    store.write('rattleforge.theme', radio.value);
+    store.write('rattleforge.look', radio.value);
   };
 }
 
@@ -415,6 +558,7 @@ $('keys').replaceChildren(
   ...Object.entries({
     'Run': `${mod}+Enter`,
     'Stop': `${mod}+Shift+Enter`,
+    'Open a program': `${mod}+K`,
     'Find': `${mod}+F`,
     'Comment a line out': `${mod}+/`,
     'Leave the editor': 'Esc, then Tab',
@@ -431,12 +575,12 @@ $('keys').replaceChildren(
 
 const divider = $('divider');
 function setSplit(percent: number) {
-  const value = Math.min(75, Math.max(25, Math.round(percent * 10) / 10));
+  const value = Math.min(72, Math.max(30, Math.round(percent * 10) / 10));
   document.body.style.setProperty('--split', `${value}%`);
   divider.setAttribute('aria-valuenow', String(Math.round(value)));
   return value;
 }
-let split = setSplit(Number(store.read('rattleforge.split')) || 58);
+let split = setSplit(Number(store.read('rattleforge.split')) || 56);
 divider.onpointerdown = (event) => {
   divider.setPointerCapture(event.pointerId);
   divider.onpointermove = (move) => {

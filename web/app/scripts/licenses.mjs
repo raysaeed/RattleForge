@@ -78,24 +78,24 @@ writeFileSync(join(dist, 'licenses.html'), `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'">
 <title>Licenses · RattleForge</title>
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="dark light">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <script src="./theme.js"></script>
 <style>
 :root { color-scheme: light dark; }
 :root[data-theme=light] { color-scheme: light; }
 :root[data-theme=dark] { color-scheme: dark; }
-body { margin: 0; padding: 32px max(16px, 6vw) 80px; background: light-dark(#fbf7f6, #1d1517); color: light-dark(#231a1c, #f1e6e4); font: 16px/1.55 system-ui, 'Segoe UI', sans-serif; }
+body { margin: 0; padding: 32px max(16px, 6vw) 80px; background: light-dark(#f7f4ff, #120d24); color: light-dark(#1d1535, #f6f3ff); font: 16px/1.55 system-ui, 'Segoe UI', sans-serif; }
 main { max-width: 900px; }
 h1 { font-size: 34px; line-height: 1.1; margin: 20px 0 12px; }
 h2 { font-size: 21px; margin: 40px 0 4px; }
 p { margin: 0 0 12px; max-width: 68ch; }
-a { color: light-dark(#a83a17, #f08a63); }
-details { border-top: 1px solid light-dark(#d9cbc9, #3a2d30); }
+a { color: light-dark(#d61f78, #ff6fb3); }
+details { border-top: 1px solid light-dark(#ddd3f3, #372c57); }
 summary { padding: 10px 0; cursor: pointer; font-weight: 550; overflow-wrap: anywhere; }
 summary span:not(:last-child)::after { content: ', '; }
-pre { margin: 0 0 16px; padding: 14px; overflow-x: auto; white-space: pre-wrap; background: light-dark(#fff, #171112); font: 13px/1.5 ui-monospace, Consolas, monospace; }
-:focus-visible { outline: 3px solid light-dark(#a83a17, #f08a63); outline-offset: 2px; }
+pre { margin: 0 0 16px; padding: 14px; overflow-x: auto; border-radius: 16px; white-space: pre-wrap; background: light-dark(#fff, #1b1433); font: 13px/1.5 ui-monospace, Consolas, monospace; }
+:focus-visible { outline: 3px solid light-dark(#d61f78, #ff6fb3); outline-offset: 2px; }
 </style>
 </head>
 <body><main>

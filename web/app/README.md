@@ -5,11 +5,11 @@ An editor that compiles and runs Rattle programs in the browser, with no server.
 | Path | What it is |
 |---|---|
 | `src/main.ts` | The page: running, results, programs, menus |
-| `src/editor.ts` | CodeMirror 6, with each mistake shown under its line |
+| `src/editor.ts` | CodeMirror 6, with each mistake shown on its line |
 | `src/rattle-language.ts` | Colors for Rattle. AnTT inside contracts gets a look of its own, because this version sets it aside |
 | `src/engine.ts` | The one place that knows the compiler, `../../tools/browser-run` |
 | `src/store.ts` | The reader's programs, in the browser's own storage |
-| `src/examples.ts` | The examples, which are test programs from `../../rattle`, unchanged |
+| `src/examples.ts` | The examples: `src/examples/contracts.rt`, and test programs from `../../rattle`, unchanged |
 | `scripts/engine.mjs` | Copies the compiler into `public/engine`, and checks its hashes and that no file is over 25 MiB |
 | `scripts/licenses.mjs` | Makes `licenses.html` from the license files themselves |
 | `scripts/windows.mjs`, `windows/` | Pack the page for a Windows PC |

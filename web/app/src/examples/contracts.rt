@@ -1,0 +1,30 @@
+#![dialect(Rust)]
+
+// What makes Rattle different from Rust: a function can say what it needs
+// and what it promises. RattleForge runs this program, but it doesn't check
+// those promises yet.
+
+/// Every person pays the same, and nobody pays too much.
+fn split_bill(cents: u32, people: u32) -> u32
+    requires { 0 < people }
+    ensures { result * people ≤ cents }
+{
+    cents / people
+}
+
+/// The larger of two numbers is at least as large as both.
+fn larger(a: u32, b: u32) -> u32
+    ensures { (a ≤ result) × (b ≤ result) }
+{
+    if a > b { a } else { b }
+}
+
+fn main() {
+    let bill = 8_450;
+    for people in 2..=6 {
+        let share = split_bill(bill, people);
+        let left = bill - share * people;
+        println!("{people} people pay {}.{:02} each, {left} cents left", share / 100, share % 100);
+    }
+    println!("The larger of 12 and 30 is {}", larger(12, 30));
+}

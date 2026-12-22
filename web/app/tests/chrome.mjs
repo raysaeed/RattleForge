@@ -5,6 +5,7 @@
 //
 //   CHROME=path/to/chrome node tests/chrome.mjs [SCREENSHOT_DIR]
 //
+// PART=use or PART=sizes runs only the first or the second half, so that both can run at once.
 // PAGE names another folder than dist/, such as the page of an extracted zip.
 
 import assert from 'node:assert/strict';
@@ -48,12 +49,15 @@ let failed = 0;
 async function context(settings) {
   const made = await browser.newContext({ viewport: { width: 1440, height: 860 }, ...settings });
   const page = await made.newPage();
+  page.setDefaultTimeout(8000);
   page.on('request', (request) => { if (!/^(data|blob):/.test(request.url()) && !request.url().startsWith(home)) outside.push(request.url()); });
   page.on('console', (message) => { if (['error', 'warning'].includes(message.type())) problems.push(message.text()); });
   page.on('pageerror', (error) => problems.push(String(error)));
   return { made, page };
 }
+let part = 'use';
 async function check(name, job) {
+  if (process.env.PART && process.env.PART !== part) return;
   try {
     const more = await job();
     passed++;
@@ -63,7 +67,7 @@ async function check(name, job) {
     console.log(`WRONG ${name}: ${error.message}`);
   }
 }
-const shot = (page, name) => shots && page.screenshot({ path: join(shots, `${name}.png`) });
+const shot = (page, name) => shots && page.screenshot({ path: join(shots, `${name}.png`), animations: 'disabled' });
 const state = (page) => page.evaluate(() => document.body.dataset.state);
 const ended = (page) => page.waitForFunction(() => !['compile', 'run', 'loading'].includes(document.body.dataset.state), null, { timeout: 30000 });
 const output = (page) => page.locator('#output').textContent();
@@ -83,7 +87,7 @@ async function run(page) {
   await ended(page);
 }
 
-const { made, page } = await context({ colorScheme: 'light', permissions: ['clipboard-read', 'clipboard-write'] });
+const { made, page } = await context({ permissions: ['clipboard-read', 'clipboard-write'] });
 
 await check('first load', async () => {
   const began = Date.now();
@@ -92,7 +96,7 @@ await check('first load', async () => {
   await page.waitForFunction(() => document.body.dataset.state === 'ready');
   const took = Date.now() - began;
   assert(await page.locator('#unproved').isVisible());
-  await shot(page, 'desktop-light');
+  await shot(page, 'desktop-dark');
   return `${took} ms from this computer, so with no download time`;
 });
 
@@ -110,7 +114,7 @@ await check('every example', async () => {
     said.push(`${name} = ${await status(page)}`);
     assert.equal(await state(page), name === 'Matrix product' ? 'crashed' : 'finished', said.at(-1));
   }
-  assert.equal(names.length, 11);
+  assert.equal(names.length, 12);
   return said.join('; ');
 });
 
@@ -156,11 +160,10 @@ await check('mistakes on the right lines', async () => {
   await run(page);
   assert.equal(await status(page), 'Found 3 mistakes');
   const found = await page.evaluate(() => [...document.querySelectorAll('.mistake-note')].map((note) => {
-    let line = note.closest('.mistake-box').previousElementSibling;
-    while (line && !line.classList.contains('cm-line')) line = line.previousElementSibling;
-    return [line.textContent.trim(), note.textContent];
+    return [note.closest('.cm-line').textContent.trim(), note.textContent];
   }));
-  assert.equal(found[0][0], 'a + c');
+  assert.match(found[0][0], /^a \+ c/);
+  assert.deepEqual(await page.locator('#mistakes button').count(), 3);
   assert.match(found[1][0], /^let name/);
   assert.match(found[2][0], /^println/);
   assert.deepEqual(await page.locator('.mistake-text').allTextContents().then((all) => [all[0], all[1], all.at(-1)]), ['c', 'add(2, 3)', 'totl']);
@@ -175,6 +178,42 @@ await check('mistakes on the right lines', async () => {
   assert.match(await page.locator('#cursor').textContent(), /^Line 9, column 28$/);
   await page.keyboard.type('x');
   assert.equal(await page.locator('.mistake-note').count(), 2, 'editing a line clears its mark');
+});
+
+await check('mistakes show while typing, without running anything', async () => {
+  await write(page, '#![dialect(Rust)]\n\nfn main() {\n    println!("{}", nme);\n}\n');
+  const began = Date.now();
+  await page.waitForFunction(() => document.getElementById('check').textContent === '1 mistake');
+  const took = Date.now() - began;
+  assert.equal(await page.locator('.mistake-note').count(), 1);
+  assert.equal(await output(page), '');
+  await shot(page, 'desktop-typing');
+  await write(page, '#![dialect(Rust)]\n\nfn main() {\n    println!("ran");\n}\n');
+  await page.waitForFunction(() => document.getElementById('check').textContent === 'No mistakes found');
+  assert.equal(await page.locator('.mistake-note').count(), 0);
+  await page.waitForTimeout(400);
+  assert.equal(await output(page), '', 'a check ran the program');
+  assert.equal(await page.evaluate(() => /proved|verified|correct/i.test(document.getElementById('check').textContent)), false);
+  // Run right after a key press: the check that is due or under way must not hold it up.
+  await page.click('.cm-content');
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('// x');
+  await page.waitForTimeout(650);
+  const pressed = Date.now();
+  await page.keyboard.press('Control+Enter');
+  await page.waitForFunction(() => document.getElementById('output').textContent === 'ran\n');
+  return `found ${took} ms after the last key, and Run during a check took ${Date.now() - pressed} ms`;
+});
+
+await check('finding a program by its name', async () => {
+  await page.keyboard.press('Control+k');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'search');
+  await page.keyboard.type('lander');
+  assert.deepEqual(await page.locator('#examples strong:visible').allTextContents(), ['Lunar lander']);
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator('#title').textContent(), 'Lunar lander');
+  assert.equal(await page.locator('#programs').isVisible(), false);
+  await open(page, 'Maze');
 });
 
 await check('a program that may print wrong answers says so', async () => {
@@ -249,8 +288,9 @@ await check('the keyboard alone', async () => {
   const at = () => page.evaluate(() => document.activeElement.id || document.activeElement.className || document.activeElement.tagName);
   const path = [];
   for (let n = 0; n < 5; n++) { await page.keyboard.press('Tab'); path.push(await at()); }
-  assert.deepEqual(path.slice(0, 4), ['programs-button', 'unproved', 'run', 'more-button']);
-  assert.match(path[4], /cm-/);
+  assert.deepEqual(path.slice(0, 4), ['programs-button', 'unproved', 'more-button', 'run']);
+  if (path[4] === 'check') { await page.keyboard.press('Tab'); path.push(await at()); }
+  assert.match(path.at(-1), /cm-/);
   await page.keyboard.press('Control+Enter');
   await ended(page);
   assert.equal(await state(page), 'finished');
@@ -262,6 +302,7 @@ await check('the keyboard alone', async () => {
   assert.notEqual(await page.locator('#divider').getAttribute('aria-valuenow'), before);
   await page.focus('#programs-button');
   await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.activeElement.id === 'search');
   await page.keyboard.press('Tab');
   assert.equal(await at(), 'new-program');
   await shot(page, 'desktop-programs');
@@ -284,20 +325,23 @@ await check('typing indents and closes brackets', async () => {
 await check('the look can be chosen, and lasts', async () => {
   await page.click('#more-button');
   await shot(page, 'desktop-menu');
-  await page.check('[name=theme][value=dark]');
+  await page.check('[name=theme][value=light]');
   await page.reload();
-  assert.equal(await page.evaluate(() => getComputedStyle(document.body).colorScheme), 'dark');
+  await page.waitForFunction(() => document.body.dataset.state === 'ready');
+  await shot(page, 'desktop-light');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.body).colorScheme), 'light');
 });
 
 await check('licenses', async () => {
   await page.goto(`${home}licenses.html`);
   const text = await page.locator('main').textContent();
-  for (const part of ['not made or endorsed by Anthropic', 'rattle/NOTICE', 'tools/rattle-wasm/NOTICE', 'antt/NOTICE.md', '@codemirror/view', '@fontsource-variable/recursive', 'Apache License', 'SIL OPEN FONT LICENSE']) {
+  for (const part of ['not made or endorsed by Anthropic', 'rattle/NOTICE', 'tools/rattle-wasm/NOTICE', 'antt/NOTICE.md', '@codemirror/view', '@fontsource-variable/bricolage-grotesque', '@fontsource-variable/inter', '@fontsource-variable/jetbrains-mono', 'Apache License', 'SIL OPEN FONT LICENSE']) {
     assert(text.includes(part), part);
   }
   await shot(page, 'licenses');
 });
 await made.close();
+part = 'sizes';
 
 await check('first load at 50 Mbit/s, and the first run', async () => {
   const slow = await context({ colorScheme: 'light' });
@@ -317,28 +361,55 @@ await check('first load at 50 Mbit/s, and the first run', async () => {
   return `ready in ${took} ms, and the first run took ${first} ms`;
 });
 
-await check('dark', async () => {
-  const dark = await context({ colorScheme: 'dark' });
-  await dark.page.goto(home);
-  await dark.page.waitForFunction(() => document.body.dataset.state === 'ready');
-  await open(dark.page, 'Contracts and macros');
-  await run(dark.page);
-  assert.equal(await status(dark.page), 'Finished with exit code 20');
-  await dark.page.evaluate(() => { document.querySelector('.cm-scroller').scrollTop = 620; });
-  await dark.page.waitForTimeout(200);
-  await shot(dark.page, 'desktop-dark');
-  await dark.made.close();
+await check('contracts and macros, on a light page', async () => {
+  const light = await context();
+  await light.page.addInitScript(() => localStorage.setItem('rattleforge.look', 'light'));
+  await light.page.goto(home);
+  await light.page.waitForFunction(() => document.body.dataset.state === 'ready');
+  await open(light.page, 'Contracts and macros');
+  await run(light.page);
+  assert.equal(await status(light.page), 'Finished with exit code 20');
+  await light.page.evaluate(() => { document.querySelector('.cm-scroller').scrollTop = 620; });
+  await light.page.waitForTimeout(200);
+  await shot(light.page, 'desktop-light-contracts');
+  await light.made.close();
+});
+
+await check('"Not proved" is in sight at every size', async () => {
+  const sizes = [[320, 568], [360, 740], [390, 844], [600, 900], [820, 1100], [821, 600], [1024, 640], [1440, 900], [2560, 1400]];
+  const any = await context();
+  await any.page.goto(home);
+  await any.page.waitForFunction(() => document.body.dataset.state === 'ready');
+  for (const [width, height] of sizes) {
+    await any.page.setViewportSize({ width, height });
+    const wrong = await any.page.evaluate(() => {
+      const found = [];
+      if (document.documentElement.scrollWidth > innerWidth) found.push('scrolls sideways');
+      for (const id of ['unproved', 'run', 'programs-button', 'more-button', 'code']) {
+        const box = document.getElementById(id).getBoundingClientRect();
+        const x = box.left + box.width / 2;
+        const y = box.top + box.height / 2;
+        if (box.left < 0 || box.right > innerWidth || box.bottom > innerHeight || !document.getElementById(id).contains(document.elementFromPoint(x, y))) found.push(id);
+      }
+      for (const text of document.querySelectorAll('header button, .go')) if (text.checkVisibility() && text.scrollWidth > text.clientWidth + 1) found.push(`${text.id} is cut`);
+      if (document.getElementById('code').clientHeight < 180) found.push(`code is ${document.getElementById('code').clientHeight} high`);
+      return found;
+    });
+    assert.deepEqual(wrong, [], `${width} by ${height}`);
+  }
+  await any.made.close();
+  return `${sizes.length} sizes`;
 });
 
 for (const width of [390, 360, 800]) {
   await check(`${width} pixels wide`, async () => {
-    const narrow = await context({ viewport: { width, height: 844 }, hasTouch: width < 700, isMobile: width < 700, colorScheme: 'light', deviceScaleFactor: 2 });
+    const narrow = await context({ viewport: { width, height: 844 }, hasTouch: width < 700, isMobile: width < 700, deviceScaleFactor: 2 });
     await narrow.page.goto(home);
     await narrow.page.waitForFunction(() => document.body.dataset.state === 'ready');
     await shot(narrow.page, `narrow-${width}`);
     const wide = await narrow.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert(wide <= 0, `the page is ${wide} pixels too wide`);
-    const small = await narrow.page.evaluate(() => [...document.querySelectorAll('header button')].filter((one) => one.checkVisibility() && one.getBoundingClientRect().height < 40).map((one) => one.id));
+    const small = await narrow.page.evaluate(() => [...document.querySelectorAll('header button, #dock button, #run')].filter((one) => one.checkVisibility() && one.getBoundingClientRect().height < 40).map((one) => one.id));
     assert.deepEqual(small, []);
     await run(narrow.page);
     await narrow.page.waitForTimeout(300);
@@ -348,6 +419,7 @@ for (const width of [390, 360, 800]) {
   });
 }
 
+part = process.env.PART;
 await check('nothing asked of another site, and no errors in the console', () => {
   assert.deepEqual(outside, []);
   assert.deepEqual([...new Set(problems)], []);

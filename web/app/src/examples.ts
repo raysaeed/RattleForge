@@ -1,8 +1,9 @@
 // Copyright 2026 RattleForge contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// The examples are Rattle's own test programs, taken unchanged from rattle/ when the page is built.
+// All but the first are Rattle's own test programs, taken unchanged from rattle/ when the page is built.
 
+import contracts from './examples/contracts.rt?raw';
 import hello from '../../../rattle/tests/programs/hello/src/main.rt?raw';
 import maze from '../../../rattle/tests/first_programs/maze/src/main.rt?raw';
 import life from '../../../rattle/tests/first_programs/life/src/main.rt?raw';
@@ -20,27 +21,31 @@ export interface Example {
   name: string;
   about: string;
   source: string;
+  /** Has `requires` and `ensures`, which Rust doesn't. */
+  contracts?: true;
   stdin?: string;
 }
 
 export const examples: Example[] = [
+  { id: 'contracts', name: 'Split the bill', about: 'What functions need and promise', source: contracts, contracts: true },
   { id: 'maze', name: 'Maze', about: 'Finds the shortest way out', source: maze },
   { id: 'hello', name: 'Hello', about: 'Prints one line', source: hello },
-  { id: 'life', name: 'Game of Life', about: 'A glider that comes back to where it began', source: life },
+  { id: 'life', name: 'Game of Life', about: 'A glider that comes back around', source: life },
   { id: 'words', name: 'Word count', about: 'The most common words in a text', source: words },
   { id: 'lander', name: 'Lunar lander', about: 'Five pilots try to land softly', source: lander },
-  { id: 'bank', name: 'Bank', about: 'Moves money, and refuses bad transfers', source: bank },
+  { id: 'bank', name: 'Bank', about: 'Moves money, refuses bad transfers', source: bank },
   { id: 'games', name: 'Tic-tac-toe', about: 'Plays out recorded games', source: games },
   { id: 'primes', name: 'Primes', about: 'Primes, twins and factors', source: primes },
+  { id: 'matrix', name: 'Matrix product', about: 'Ends in a panic, on purpose', source: matrix },
   {
     id: 'head',
     name: 'First line',
-    about: 'Reads the input and prints its first line',
+    about: 'Reads input, prints its first line',
     source: head,
+    contracts: true,
     stdin: 'This line gets printed.\nThis one doesn’t.\n',
   },
-  { id: 'matrix', name: 'Matrix product', about: 'Ends in a panic: an index is out of bounds', source: matrix },
-  { id: 'macros', name: 'Contracts and macros', about: 'Prints nothing, ends with exit code 20', source: macros },
+  { id: 'macros', name: 'Contracts and macros', about: 'Prints nothing, exits with 20', source: macros, contracts: true },
 ];
 
 export const starter = `#![dialect(Rust)]

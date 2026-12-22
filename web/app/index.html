@@ -3,83 +3,126 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <title>RattleForge</title>
 <meta name="description" content="Write and run Rattle programs in your browser. Proofs aren't checked in this version.">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="dark light">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <script src="./theme.js"></script>
 <link rel="stylesheet" href="/src/style.css">
 </head>
-<body>
+<body data-view="code">
+<div id="glow" aria-hidden="true"></div>
+
 <header>
-  <h1><svg class="mark" viewBox="0 0 20 30" aria-hidden="true"><use href="#rattle"/></svg><span>RattleForge</span></h1>
-  <button id="programs-button" class="picker" popovertarget="programs" aria-haspopup="dialog"><span id="program-name"></span><svg viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5 6 6.5l5-5"/></svg></button>
-  <button id="unproved" popovertarget="unproved-note">Not proved</button>
-  <button id="run" class="run" disabled><span>Run</span><kbd id="run-key"></kbd></button>
-  <button id="stop" class="stop" hidden>Stop</button>
-  <button id="more-button" class="plain" popovertarget="more" aria-label="Menu"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14"/></svg></button>
+  <h1><span class="tile"><svg viewBox="0 0 20 30" aria-hidden="true"><use href="#rattle"/></svg></span><span class="word">RattleForge</span></h1>
+  <button id="programs-button" class="pill" popovertarget="programs" aria-haspopup="dialog"><svg class="i yellow" aria-hidden="true"><use href="#i-grid"/></svg>Programs<svg class="i small" aria-hidden="true"><use href="#i-down"/></svg></button>
+  <span class="gap"></span>
+  <button id="unproved" class="pill" popovertarget="unproved-note"><svg class="i" aria-hidden="true"><use href="#i-seal"/></svg>Not proved</button>
+  <button id="more-button" class="pill round" popovertarget="more" aria-label="Menu"><svg class="i" aria-hidden="true"><use href="#i-menu"/></svg></button>
 </header>
 
+<div id="top">
+  <div class="title">
+    <h2 id="title"></h2>
+    <p id="about"></p>
+  </div>
+  <button id="run" class="go" disabled><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Run</span><kbd id="run-key"></kbd></button>
+  <button id="stop" class="go" hidden><svg class="i" aria-hidden="true"><use href="#i-stop"/></svg><span>Stop</span></button>
+</div>
+
 <main>
-  <section id="code" aria-label="Code"></section>
-  <div id="divider" role="separator" tabindex="0" aria-label="Width of the code" aria-orientation="vertical" aria-valuemin="25" aria-valuemax="75"><i></i></div>
-  <section id="results" aria-label="Results">
-    <div id="state">
-      <svg class="rattle" viewBox="0 0 20 30" aria-hidden="true"><use href="#rattle"/></svg>
-      <div>
-        <p id="status" role="status"></p>
-        <p id="detail"></p>
-        <button id="retry" hidden>Try again</button>
-      </div>
+  <section id="code-card" class="card" aria-label="Code">
+    <div class="card-head">
+      <svg class="i cyan" aria-hidden="true"><use href="#i-code"/></svg><h3>Your code</h3>
+      <button id="check" data-check="none"></button>
     </div>
-    <p id="unguarded" hidden><strong>The output may be wrong.</strong> This program doesn’t start with <code>#![dialect(Rust)]</code>, so overflows and out-of-range indexes aren’t caught while it runs. Rattle’s proofs would rule them out, and this version doesn’t check proofs.</p>
-    <ol id="mistakes" hidden></ol>
-    <pre id="output" tabindex="0" aria-label="Output" hidden></pre>
-    <details id="input">
-      <summary>Input for the program <span id="input-size"></span></summary>
-      <p>The program gets all of this when it starts, as if you had typed it.</p>
-      <textarea id="stdin" rows="5" spellcheck="false" aria-label="Input for the program"></textarea>
-    </details>
+    <div id="code"></div>
+    <div class="card-foot"><span id="cursor"></span><span id="saved"></span></div>
+  </section>
+
+  <div id="divider" role="separator" tabindex="0" aria-label="Width of the code" aria-orientation="vertical" aria-valuemin="30" aria-valuemax="72"><i></i></div>
+
+  <section id="results" class="card" aria-label="Results">
+    <div class="card-head">
+      <div class="tabs" role="tablist" aria-label="Results">
+        <button role="tab" id="tab-output" aria-controls="pane-output">Output</button>
+        <button role="tab" id="tab-mistakes" aria-controls="pane-mistakes">Mistakes<b id="mistake-count" hidden></b></button>
+        <button role="tab" id="tab-input" aria-controls="pane-input">Input<b id="input-size" hidden></b></button>
+      </div>
+      <button id="copy" class="ghost" hidden>Copy</button>
+    </div>
+
+    <div role="tabpanel" id="pane-output" aria-labelledby="tab-output">
+      <div id="state">
+        <span class="tile big" aria-hidden="true"><svg viewBox="0 0 20 30"><use href="#rattle"/></svg></span>
+        <div>
+          <p id="status" role="status"></p>
+          <p id="detail"></p>
+          <button id="retry" class="go" hidden>Try again</button>
+        </div>
+      </div>
+      <p id="unguarded" hidden><strong>The output may be wrong.</strong> This program doesn’t start with <code>#![dialect(Rust)]</code>, so overflows and out-of-range indexes aren’t caught while it runs. Rattle’s proofs would rule them out, and this version doesn’t check proofs.</p>
+      <pre id="output" tabindex="0" aria-label="Output" hidden></pre>
+    </div>
+
+    <div role="tabpanel" id="pane-mistakes" aria-labelledby="tab-mistakes" hidden>
+      <p id="no-mistakes"></p>
+      <ol id="mistakes"></ol>
+    </div>
+
+    <div role="tabpanel" id="pane-input" aria-labelledby="tab-input" hidden>
+      <label for="stdin">The program gets all of this when it starts, as if you had typed it.</label>
+      <textarea id="stdin" spellcheck="false" placeholder="Nothing yet"></textarea>
+    </div>
   </section>
 </main>
 
+<nav id="dock" aria-label="What to show">
+  <button id="show-code" aria-pressed="true">Code</button>
+  <button id="show-results" aria-pressed="false">Results</button>
+</nav>
+
 <footer>
-  <span id="cursor"></span>
-  <span id="saved"></span>
-  <span class="origin">RattleForge is an independent project, not made or endorsed by Anthropic. <a href="./licenses.html">Licenses</a></span>
+  <span>RattleForge is an independent project, not made or endorsed by Anthropic.</span>
+  <a href="./licenses.html">Licenses</a>
 </footer>
 
 <div id="programs" popover role="dialog" aria-label="Programs">
-  <div class="section-head"><h2>Your programs</h2><button id="new-program">New program</button></div>
-  <ul id="own-programs"></ul>
-  <div id="this-program">
-    <form id="rename"><label for="new-name">Name</label><input id="new-name" maxlength="60" autocomplete="off"><button>Rename</button></form>
-    <button id="delete-program">Delete this program</button>
-    <button id="reset-example">Put this example back as it was</button>
+  <div class="search"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input id="search" type="search" placeholder="What do you want to open?" aria-label="Search programs" autocomplete="off"><button id="new-program" class="go"><svg class="i small" aria-hidden="true"><use href="#i-plus"/></svg>New program</button></div>
+  <div id="own-section">
+    <h3>Your programs</h3>
+    <ul id="own-programs"></ul>
   </div>
-  <h2>Examples</h2>
+  <div id="this-program">
+    <form id="rename"><label for="new-name">Name</label><input id="new-name" maxlength="60" autocomplete="off"><button class="ghost">Rename</button></form>
+    <button id="delete-program" class="ghost">Delete this program</button>
+    <button id="reset-example" class="ghost">Put this example back as it was</button>
+  </div>
+  <h3>Examples</h3>
   <ul id="examples"></ul>
+  <p id="nothing-found" hidden>No program has that name.</p>
 </div>
 
 <div id="unproved-note" popover role="dialog" aria-label="Not proved">
-  <h2>Nothing here is proved</h2>
+  <h3>Nothing here is proved</h3>
   <p>This version finds mistakes in your program and runs it. It doesn’t check contracts or proofs, so a program that runs can still break its own contract.</p>
   <p>It doesn’t read the text inside <code>requires</code> and <code>ensures</code> either, so a mistake there goes unnoticed.</p>
-  <p>Contracts are set in a slanted, tinted type in the editor, because this version sets them aside.</p>
+  <p>The editor shows contracts in slanted yellow, because this version sets them aside.</p>
 </div>
 
 <div id="more" popover role="dialog" aria-label="Menu">
-  <h2>Look</h2>
+  <h3>Look</h3>
   <div id="theme" role="radiogroup" aria-label="Look">
-    <label><input type="radio" name="theme" value="system">Same as this device</label>
-    <label><input type="radio" name="theme" value="light">Light</label>
-    <label><input type="radio" name="theme" value="dark">Dark</label>
+    <label><input type="radio" name="theme" value="dark"><span>Dark</span></label>
+    <label><input type="radio" name="theme" value="light"><span>Light</span></label>
+    <label><input type="radio" name="theme" value="system"><span>Like this device</span></label>
   </div>
-  <h2>Keys</h2>
+  <label class="switch"><input type="checkbox" id="live"><span>Find mistakes while I type</span></label>
+  <h3>Keys</h3>
   <dl id="keys"></dl>
-  <h2>About</h2>
+  <h3>About</h3>
   <p>RattleForge runs Rattle programs in your browser. Your code stays on this device.</p>
   <p>RattleForge is an independent project, not made or endorsed by Anthropic.</p>
   <p><a href="./licenses.html">Licenses</a></p>
@@ -90,12 +133,21 @@
 <svg hidden>
   <!-- A rattle, from its tip down. While something loads, the segments fill one by one. -->
   <symbol id="rattle" viewBox="0 0 20 30">
-    <path class="s5" d="M7.6 4.4C7.6 1.8 8.4.8 10 .8s2.4 1 2.4 3.600z"/>
+    <path class="s5" d="M7.600 4.400C7.600 1.800 8.400.8 10 .8s2.400 1 2.400 3.600z"/>
     <path class="s4" d="M6.200 5.700h7.600c1.200 0 1.600 3.900 0 3.900H6.200c-1.600 0-1.200-3.900 0-3.900z"/>
     <path class="s3" d="M5 10.900h10c1.500 0 2 4.500 0 4.500H5c-2 0-1.500-4.500 0-4.500z"/>
     <path class="s2" d="M3.900 16.700h12.200c1.800 0 2.300 5.100 0 5.100H3.900c-2.300 0-1.800-5.100 0-5.100z"/>
     <path class="s1" d="M2.900 23.100h14.200c2 0 2.500 6 0 6H2.900c-2.500 0-2-6 0-6z"/>
   </symbol>
+  <symbol id="i-grid" viewBox="0 0 20 20"><rect x="3" y="3" width="5.500" height="5.500" rx="1.200"/><rect x="11.500" y="3" width="5.500" height="5.500" rx="1.200"/><rect x="3" y="11.500" width="5.500" height="5.500" rx="1.200"/><rect x="11.500" y="11.500" width="5.500" height="5.500" rx="1.200"/></symbol>
+  <symbol id="i-down" viewBox="0 0 20 20"><path d="m5 7.500 5 5 5-5"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 20 20"><path d="M4 6.500h12M4 13.500h12"/></symbol>
+  <symbol id="i-play" viewBox="0 0 20 20"><path d="M6.500 4.200v11.600l9-5.800z" fill="currentColor"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10" rx="2" fill="currentColor"/></symbol>
+  <symbol id="i-code" viewBox="0 0 20 20"><path d="m7 5.500-4.500 4.500L7 14.500M13 5.500l4.500 4.500-4.500 4.500"/></symbol>
+  <symbol id="i-seal" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" stroke-dasharray="3.200 2.300"/></symbol>
+  <symbol id="i-search" viewBox="0 0 20 20"><circle cx="9" cy="9" r="5.500"/><path d="m13.200 13.200 3.800 3.800"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></symbol>
 </svg>
 <noscript><p class="noscript">RattleForge needs JavaScript, because the compiler runs in this page.</p></noscript>
 <script type="module" src="/src/main.ts"></script>
