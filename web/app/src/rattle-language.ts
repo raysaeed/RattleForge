@@ -53,6 +53,7 @@ interface State {
   lineIndent: number;
 }
 
+const PREFIX = 'rattle-';
 const CLOSES: Record<string, string> = { ')': '(', ']': '[', '}': '{' };
 
 export const rattleParser: StreamParser<State> = {
@@ -157,7 +158,15 @@ export const rattleParser: StreamParser<State> = {
     indentOnInput: /^\s*[)\]}]$/,
   },
 
-  tokenTable: rattleTags,
+  tokenTable: Object.fromEntries(Object.entries(rattleTags).map(([name, tag]) => [PREFIX + name, tag])),
+};
+
+// CodeMirror gives some plain names, `type` and `attribute` among them, a meaning that no table can change.
+// So every name gets a prefix on its way out.
+const plainToken = rattleParser.token;
+rattleParser.token = (stream, state) => {
+  const name = plainToken(stream, state);
+  return name && name in rattleTags ? PREFIX + name : null;
 };
 
 type Stream = Parameters<StreamParser<State>['token']>[0];

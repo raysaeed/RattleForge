@@ -28,6 +28,16 @@ export function place(doc: Text, mistake: Pick<Mistake, 'line' | 'column' | 'len
   return { line, from, to };
 }
 
+/** The compiler puts code between backticks. Here it gets the code's own lettering instead. */
+export function withCode(text: string): (string | HTMLElement)[] {
+  return text.split(/`([^`\n]+)`/).map((part, index) => {
+    if (index % 2 === 0) return part;
+    const code = document.createElement('code');
+    code.textContent = part;
+    return code;
+  });
+}
+
 class MistakeNote extends WidgetType {
   readonly text: string;
   constructor(text: string) {
@@ -38,10 +48,15 @@ class MistakeNote extends WidgetType {
     return other.text === this.text;
   }
   toDOM() {
+    // The space around a note is this box's padding: the editor doesn't count margins in its heights, and
+    // the line numbers would then drift from their lines.
+    const box = document.createElement('div');
+    box.className = 'mistake-box';
     const note = document.createElement('div');
     note.className = 'mistake-note';
-    note.textContent = this.text;
-    return note;
+    note.append(...withCode(this.text));
+    box.append(note);
+    return box;
   }
 }
 

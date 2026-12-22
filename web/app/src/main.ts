@@ -1,7 +1,7 @@
 // Copyright 2026 RattleForge contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { createEditor } from './editor.ts';
+import { createEditor, withCode } from './editor.ts';
 import { loadEngine, missingFeature, type Engine, type Mistake, type Result } from './engine.ts';
 import * as store from './store.ts';
 
@@ -35,7 +35,8 @@ function show(state: State, status: string, detail = '') {
 }
 
 function ready() {
-  show('ready', 'Ready to run', `Press Run, or ${mac ? '⌘' : 'Ctrl'}+Enter while you type.`);
+  const keys = `Press Run, or ${mac ? '⌘' : 'Ctrl'}+Enter while you type.`;
+  show('ready', 'Ready to run', matchMedia('(hover: none)').matches ? 'Press Run.' : keys);
 }
 
 function clearResults() {
@@ -84,7 +85,7 @@ function printer() {
 
 function seconds(ms: number | undefined): string {
   if (ms === undefined) return '';
-  return ms < 995 ? `${Math.max(1, Math.round(ms))} ms` : `${(ms / 1000).toFixed(1)} s`;
+  return ms < 995 ? `${Math.max(1, Math.round(ms))}\u00a0ms` : `${(ms / 1000).toFixed(1)}\u00a0s`;
 }
 
 function listMistakes(mistakes: Mistake[], errors: string) {
@@ -96,12 +97,12 @@ function listMistakes(mistakes: Mistake[], errors: string) {
       const where = document.createElement('span');
       where.textContent = `Line ${mistake.line}`;
       const message = document.createElement('strong');
-      message.textContent = mistake.message;
+      message.append(...withCode(mistake.message));
       button.append(where, message);
       for (const note of mistake.notes) {
         const line = document.createElement('small');
         // A note about another place already names it in words, as `file:line:column`.
-        line.textContent = note.message.replace(/ at src\/main\.rt:(\d+):\d+$/, ' on line $1');
+        line.append(...withCode(note.message.replace(/ at src\/main\.rt:(\d+):\d+$/, ' on line $1')));
         button.append(line);
       }
       button.onclick = () => editor.goTo(mistake);

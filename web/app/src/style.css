@@ -235,13 +235,17 @@ footer a { color: var(--ink); font-weight: 600; }
 
 .mistake-line { background: var(--bad-tint); }
 .mistake-text { text-decoration: underline wavy var(--russet) 1.5px; text-underline-offset: 4px; }
+.mistake-box { padding: 0 18px 8px 8px; }
 .mistake-note {
-  position: sticky; left: 0; width: fit-content; max-width: min(72ch, 100%);
-  margin: 0 18px 6px 8px; padding: 5px 12px; border-radius: 0 9px 9px 9px;
+  position: sticky; left: 8px; width: fit-content; max-width: min(72ch, 100%); padding: 5px 12px; border-radius: 0 9px 9px 9px;
   background: var(--russet); color: var(--on-russet);
   font: 550 14px/1.4 'Recursive Variable', system-ui, sans-serif; font-variation-settings: 'MONO' 0, 'CASL' 0;
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
+
+#mistakes code, .mistake-note code { font: 600 .96em var(--code-font); font-variation-settings: 'MONO' 1, 'CASL' .35; }
+#mistakes code { padding: 1px 5px; border-radius: 5px; background: var(--page); }
+.mistake-note code { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 3px; }
 
 /* A phone, or a narrow window: the code above, the results below, and the page scrolls. */
 

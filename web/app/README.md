@@ -23,6 +23,7 @@ cd web/app
 npm ci --ignore-scripts
 ENGINE=path/to/browser-run/dist npm run build   # to dist/
 npm test                                        # colors, and every example against Rattle's own answers
+CHROME=path/to/chrome npm run test:chrome         # the built page in a real browser, with times
 npm run windows                                 # to release/RattleForge-windows.zip
 ENGINE=path/to/browser-run/dist npm run dev     # while working on it
 ```

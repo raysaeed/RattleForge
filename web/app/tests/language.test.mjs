@@ -7,7 +7,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { StringStream } from '@codemirror/language';
-import { rattleParser } from '../src/rattle-language.ts';
+import { highlightTree, tagHighlighter } from '@lezer/highlight';
+import { rattle, rattleParser, rattleTags } from '../src/rattle-language.ts';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
 
@@ -18,7 +19,7 @@ function read(source) {
     const stream = new StringStream(line, 4, 4);
     while (!stream.eol()) {
       stream.start = stream.pos;
-      const kind = rattleParser.token(stream, state);
+      const kind = rattleParser.token(stream, state)?.replace('rattle-', '') ?? null;
       assert(stream.pos > stream.start, `stuck on line ${index + 1}: ${line}`);
       tokens.push([line.slice(stream.start, stream.pos), kind]);
     }
@@ -51,7 +52,7 @@ test('a contract is set aside, and the code after it is not', () => {
 });
 
 test('clause words are ordinary names elsewhere', () => {
-  assert.deepEqual(kinds('let spec = always(total_if);').map(([, kind]) => kind), ['keyword', null, 'operator', 'function', 'bracket', null, 'bracket', null]);
+  assert.deepEqual(kinds('let spec = always(total_if);').map(([, kind]) => kind), ['keyword', null, 'operator', 'function', null, null, null, null]);
   assert.equal(kinds('always io { x }')[0][1], 'clause');
 });
 
@@ -60,6 +61,14 @@ test('characters, lifetimes, raw strings and nested comments', () => {
   assert.deepEqual(kinds('r#"a "quoted" {"# x').map(([, kind]) => kind), ['string', null]);
   assert.deepEqual(kinds('/* a /* b */ c */ x').map(([, kind]) => kind), ['comment', null]);
   assert.deepEqual(kinds('0..10 1.5e3 0xffu8 2.max(3)').map(([text]) => text), ['0', '.', '.', '10', '1.5e3', '0xffu8', '2', '.', 'max', '(', '3', ')']);
+});
+
+test('every kind of token reaches the editor with its color', () => {
+  const colors = tagHighlighter(Object.entries(rattleTags).map(([name, tag]) => ({ tag, class: name })));
+  const source = '#[a]\n/// d\n// c\nfn f<\'l>(x: Vec) -> u8 ensures { x } { p!("\\n", 1 + "s") }';
+  const seen = new Set();
+  highlightTree(rattle.parser.parse(source), colors, (_from, _to, name) => seen.add(name));
+  assert.deepEqual([...seen].sort(), Object.keys(rattleTags).sort());
 });
 
 test('indentation follows brackets', () => {
