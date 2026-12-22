@@ -5,7 +5,7 @@
 **Date:** 2026-12-21  
 **Mode chosen:** Option **C1-B** (lossless `.rproj` recording + standalone `.antt` author-file dumps via `RATTLE_EMIT_ANTT=<dir>`, replayed through both native `antt-facade-replay` and `antt-facade-replay.wasm` — building the exact shared proof engine for **both Desktop Wasm and Browser**).
 
-Every claim below is marked **[CONFIRMED]** or **[PENDING KAGGLE RUN]**.
+Every claim in sections 1 to 4 is marked **[CONFIRMED]**. Section 5 has the results on real programs.
 
 ---
 
@@ -57,7 +57,7 @@ Stateless syntax/interface helper calls (used during `contracts`/`theorem` term 
 ### C. Standalone Multi-Runtime Replay Harness (`tools/antt-facade-replay/`)
 - **`tools/antt-facade-replay/{Cargo.toml,src/main.rs}`**: builds both native Linux `antt-facade-replay` and stamped `wasm32-wasip1` `antt-facade-replay.wasm` (using standardized Wasm EH `panic=unwind`, `-Zbuild-std=std,panic_unwind`, and `antt/tools/wasm-build-id/stamp.py`).
 - **`tools/antt-facade-replay/replay-bundle.mjs`**: topologically orders `checks/*.manifest.json`, remaps upstream interfaces & checked-logic caches automatically, and verifies bundles across `--mode native`, `--mode wasmtime` (Desktop Wasm), `--mode node`, and `--mode chrome` (real headless Chrome Web Worker via Playwright + `browser_wasi_shim`).
-- **`tools/kaggle-emit-c1.sh`**: reproducible Kaggle runner script for Hermes using `raysaeed/rattle-binary-3237c149` and `raysaeed/rattle-bazel-cache-3237c149`.
+- **`tools/kaggle-emit-c1.sh`**: superseded by `tools/c1-build-compiler.sh` and `tools/c1-record.sh` (section 5).
 
 ---
 
@@ -94,16 +94,46 @@ Stateless syntax/interface helper calls (used during `contracts`/`theorem` term 
 
 ---
 
-## 5. Remaining Step: Kaggle Run on `hello` + 4 Real Rattle Programs (C1 #3–#4) [PENDING KAGGLE RUN]
+## 5. Real programs: recorded and replayed (2026-12-22, 4 cores, 15 GB, no Kaggle)
 
-Because the prebuilt Linux `rattle` binary (`raysaeed/rattle-binary-3237c149`) and warm Bazel disk cache (`raysaeed/rattle-bazel-cache-3237c149`) live on Kaggle under Hermes's control, the final step of Part C1 is for **Hermes** to run `tools/kaggle-emit-c1.sh` on Kaggle from branch `rattle-c`:
+Measured on a cloud container (4 cores, 15 GB, no swap) at a2469639e plus the scripts of this commit.
+The compiler used here is **unproved**: no theorem covers it. That is also true of the compiler it was built with.
 
-1. Runs `bazel test //compiler/antt-facade:emit_test`.
-2. Builds patched `//compiler/cli/rattle:rattle` (only recompiles `antt-facade` Rust + relinks `rattle`).
-3. Runs the patched compiler with `RATTLE_EMIT_ANTT` on 5 real Rattle programs:
-   - `//tests/programs/hello:hello`
-   - `//tests/programs/cat:cat`
-   - `//tests/programs/counter:counter`
-   - `//tests/programs/shapes/app:app`
-   - `//tests/programs/vec/app:app`
-4. Packages `c1-emit-bundles.tar.gz` so we can run `node tools/antt-facade-replay/replay-bundle.mjs` across **Native Linux, Desktop Wasm (Wasmtime), and Headless Chrome**, populate the real-program sizes/timings/peak-RAM table here, and confirm 100% agreement on real compiler obligations!
+| Step | Result |
+|---|---|
+| Build the patched compiler (`tools/c1-build-compiler.sh` route) | **passed**, 39 min 33 s, largest process 5.9 GB (rustc), sha256 `c9345229…8954303` |
+| Control: the same route around upstream's AnTT | **identical** to Ray's bootstrapped compiler, sha256 `f33002fb…5747e0`, so the short route loses nothing |
+| Record hello and the standard library | **passed**, 12 min 23 s, largest process 8.4 GB, 25 checks |
+| Record cat, counter, shapes/app, vec/app | **passed**, 32 s more, 39 checks in all, 4.5 GB on disk |
+| hello.theorem and hello.verdict with recording off and on | **identical** files |
+| Native replay of all 39 checks (4 threads) | **39 of 39 match**, all accepted; every interface was made again by the replay itself |
+| `test-soundness.mjs` (missing, other build's, tampered) | **3 of 3 passed** |
+| Wasm in Node, engine stack raised, `ANTT_WASM_STACK=12M`: the logic | **both checks match**, 152 s and 122 s, 3.1 GiB |
+| Wasm in Node with that stack: `Rattle.core.contracts` | **failed**: out of memory at the 4 GiB limit with budgets of 3900M and 2300M |
+| Wasm in Chromium 158, default stack (640K): the logic | **failed**: refused `RattleCallTable.Abi.Sysno` at a run limit, after 107 s and 2.9 GiB |
+| Wasm: hello's own checks and the verdicts | **not run**: they need the interface of `Rattle.core.contracts` from the same wasm |
+| Wasmtime | **not run** |
+
+Both wasm failures are good proofs that were refused, or ended in an out-of-memory crash. Nothing false was accepted.
+
+### Why the first Kaggle run failed, and what was wrong with the script
+
+1. `//compiler/cli/rattle:rattle` is the proved compiler. It proves the compiler's own crates, which C1 doesn't need.
+2. `--action_env=RATTLE_EMIT_ANTT` reached 0 of the 171 Rattle actions of hello (`bazel aquery`). The rules set `env` and
+   leave `use_default_shell_env` off. The run would have recorded nothing. `tools/c1-record.sh` uses a wrapper instead.
+3. Each program had its own bundle folder. A program's checks need the standard library's, so they share one now.
+
+### A fault in the replay tool, fixed
+
+Past 2 GiB of memory, wasm pointers reach JavaScript as negative numbers, and the WASI shim then read the wrong bytes
+("Invalid argument"). `replay-bundle.mjs` now makes them unsigned. `web/antt-test/run-antt.mjs` has the same fault and is
+not fixed: its default budget is 1 GiB.
+
+### What this means for the browser
+
+- **Fits today:** AnTT on small, self-contained proofs (section 4, and the step 2 page).
+- **Doesn't fit today:** the logic with Chromium's default stack; the core library's contracts in 32-bit wasm at all.
+- The library's results are large: contracts 509 MB (core) and 417 MB (std), theorems 870 MB and 853 MB.
+- Checked logic is 157 MB, or 67 MB gzipped.
+- So a page can't check the library itself. It has to take results that were checked ahead of time, and AnTT takes them
+  only from the same build. The reader then trusts whoever ran that check, not only AnTT.
