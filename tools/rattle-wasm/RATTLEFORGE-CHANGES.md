@@ -12,7 +12,10 @@ It is not the original: RattleForge changed the files below. Every other file is
 | `tests/rattle/wide_extremes`, `tests/rattle/wide_floats` | New programs for `scripts/differential.sh` |
 | `src/runtime.rs`, `src/compiler.rs`, `src/driver.rs` | Memory that a program gives back is kept in a list and used again. By [midagedev](https://github.com/midagedev), commit `4c210dd` of upstream's pull request 38, taken as it is but for a first line in each file |
 | `tests/memory.rs`, `tests/threads.rs`, `docs/DESIGN.md` | The same author's tests and description of it |
-| `README.md` | Three rows of the support matrix |
+| `src/call.rs`, `src/compiler.rs`, `src/driver.rs`, `src/main.rs`, `src/program.rs`, `src/report.rs` | A call of a function that an `extern "Rust"` block declares becomes a call of an import, module `foreign`, instead of a trap. The report counts these imports |
+| `host/host.mjs` | The option `fileSystem` gives a program files of the caller's making; `stopped` is exported |
+| `tests/foreign.rs` | Tests for the imports |
+| `README.md` | Four rows of the support matrix |
 | `NOTICE` | A paragraph that says this copy was changed |
 
 ## What the operations do
@@ -33,6 +36,11 @@ lost. So a program that kept taking larger blocks ran out of the 4 GiB, whatever
 request was not merged upstream when we took it on 22 December 2026; if upstream merges another version,
 compare the two.
 
+**Foreign functions.** Upstream's compiler calls AnTT, a Rust library, through C functions that `rattle shims`
+writes. Whoever starts the module has to supply those imports with the same arguments, pointers being
+addresses in the module's own memory. `tools/prover-wasm` does so with a second module. Function pointers to
+C, and `extern "C"` blocks, still trap.
+
 What still traps: saturating 128-bit sums, products and casts, checked products of signed values, 128-bit
 widening products and funnel shifts, bit casts, and casts from floats to 128 bits.
 
@@ -50,3 +58,11 @@ With the native compiler built from upstream `3237c1496` (sha256 `f33002fb...`),
 - `tools/browser-run`: see `PLAN.md`, section 3.
 
 All of it was run again after the change to memory, with the results above.
+
+## Checked again after the change to foreign functions, 22 December 2026
+
+- `cargo test`: 77 of 77.
+- `scripts/differential.sh`: the same counts as above for `tests/first_programs`, `tests/rattle` and
+  `tests/programs`.
+- `tools/frontend-wasm-trial.sh`: 7 of 7.
+- `tools/browser-run`: not run again.

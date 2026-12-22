@@ -54,7 +54,7 @@ toolchain](https://github.com/mikamika06/rattleup/releases/tag/rattle-3237c1496)
 `.github/workflows/pages.yml` runs it on each push. Open tasks: [help
 wanted](https://github.com/mikamika06/rattle-wasm/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22).
 
-What does not work: sockets, foreign functions, and the constructs marked "trap" below.
+What does not work: sockets, foreign functions of C, and the constructs marked "trap" below.
 Threads need a host with shared memory: Node, or a page that is cross-origin isolated. Files and pipes
 exist only in the host's memory, one set for all the threads of a program: the game's save uses them,
 upstream's file programs pass the checks of `scripts/files.sh` against them, and upstream's `tests/files`
@@ -109,6 +109,7 @@ that Rattle compiled and whose output and exit status equal the interpreter's; t
 | SIMD: `Gather`, `Scatter`, `Reinterpret` | written | no | no |
 | SIMD: the SHA-256 operations | trap | yes | no |
 | Coroutines (`Entry::Resume` and `Label`), steered to the label through the blocks around it | written | yes | yes |
+| Foreign functions: calls of an `extern "Rust"` block's functions, as imports | written | yes | no: the interpreter has none. `tools/prover-wasm` uses 134 of them |
 | Foreign functions (`IndirectC`, `CFunctionPointer`) | trap | no | no |
 
 The JS host provides `write`, `read`, `readv`, `writev`, `preadv`, `pwritev`, `report`, `clock_gettime`,

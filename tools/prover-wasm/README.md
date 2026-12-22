@@ -33,3 +33,35 @@ node --stack-size=1900000 tools/prover-wasm/prove.mjs --work work --layout lay -
 node tools/prover-wasm/prove.mjs --work work --layout lay --made made --mode chrome --chrome /path/to/chrome \
   --step split.theorem --step split.typing --memory 1500M
 ```
+
+## Results, 22 December 2026
+
+In Chromium 158 on Linux, 4 cores and 16 GB, with a stack of about 1 MB as in any page. "Memory" is all of Chromium's processes, summed, so shared pages count more than once. Other builds ran at the same time for some rows, so the times are upper bounds.
+
+| Program | `theorem`: contracts and proofs | `typing` |
+|---|---|---|
+| `programs/half`, without the standard library | accepted, 8.2 s | accepted, 5.5 s |
+| `tests/programs/hello` | accepted, 14.6 s | accepted, 2.8 s |
+| `programs/split` | accepted, 13.1 s | accepted, 2.6 s |
+| `tests/programs/cat` | accepted, 11.9 s | accepted, 2.7 s |
+| `tests/programs/counter` | accepted, 14.7 s | accepted, 2.9 s |
+| `shape`, a library, after its `contracts` (10.3 s) | accepted, 12.1 s | accepted, 2.6 s |
+| `shapes-app`, on top of it | accepted, 11.8 s | accepted, 3.2 s |
+| `vec`, a library, after its `contracts` (9.1 s) | accepted, 11.6 s | accepted, 3.1 s |
+| `vec-app`, on top of it | accepted, 12.3 s | accepted, 4.1 s |
+| `half_wrong_code`, `split_wrong_code`, `split_wrong_promise`, `split_wrong_proof` | **refused**, 11 to 21 s | not run |
+
+- **Memory:** 1.9 GB for `half`, 2.2 to 3.5 GB for the others.
+- **The same proof tasks as natively.** Every check of the table was recorded natively and in WebAssembly, and `compare.mjs` finds the same operations and bytes in all of them. The refusals have the same words too. (In WebAssembly the recordings are from Node with a stack of 1 MB, and for `half` from Chromium.)
+- **The library** (the logic, and the contracts of the seven crates) was checked by this `antt.wasm` in Node with a deep stack: some 22 minutes, up to 8.7 GB. A page can't do that, so it has to be made ahead of time.
+- **Library results of another build are refused**, tried with `std`'s results from the native AnTT ("another build of antt wrote it"). So are results with one bit flipped, tried in `std` and in `core` ("an interface is damaged").
+
+## What an accepted program means, and what is missing
+
+- `theorem` accepts a program if AnTT accepts every contract and proof in it. Functions marked `#[unconfined]` prove nothing, as natively. `typing` is an extra check that Bazel does for libraries only and leaves to the verdict for programs.
+- **There is no final verdict.** Upstream's `verdict` step links the program with the theorems of all that it uses and the proof of its x86-64 code. None of that is here, so a page must not say "verified" of a whole program.
+- **The library's own proofs aren't checked here.** Its contracts were checked as statements. That its code keeps them is for its seven `theorem` steps and `typing` steps, which didn't run in WebAssembly for this.
+- A page trusts the ready-made library results that it downloads. AnTT checks their build and checksum, not their proofs again.
+- A program needs a `proofs/` folder with a default tactic, as natively; the examples have one.
+- **Not run:** Windows, Chrome and Edge themselves, and `build.sh` from start to finish. Its parts were run one by one.
+- **To download:** the three modules are 6.3, 18.4 and 0.01 MB with gzip. The library results that a program needs are 1.14 GB, and 132 MB with zstd (level 9).

@@ -14,6 +14,7 @@
 
 import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
@@ -120,7 +121,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     browser.close()
     sys.exit(end != "done")
 `;
-  const jobFile = path.join(o.made, "job.json");
+  const jobFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "prove-")), "job.json");
   fs.writeFileSync(jobFile, JSON.stringify({ steps: chosen.map((it) => ({ ...it, inputs: inputs(it) })), settings }));
   const child = spawn("python3", ["-c", script, String(server.address().port), o.chrome, jobFile], { stdio: ["ignore", "inherit", "inherit"] });
   if (await new Promise((done) => child.on("close", done))) process.exitCode = 1;
