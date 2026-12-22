@@ -14,6 +14,11 @@ TO OPEN IT
 
 Next time, only steps 3 and 4 are needed.
 
+IF YOU HAD AN OLDER VERSION
+
+Close its small window first, or you would see the old version again. Your programs are kept, and you
+can delete the old folder.
+
 GOOD TO KNOW
 
 - Your code is saved in Chrome on this PC. It is not sent anywhere.

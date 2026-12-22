@@ -27,6 +27,7 @@ $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add($address)
 try { $listener.Start() } catch {
   Write-Host "RattleForge seems to be open already, so here it is again: $address"
+  Write-Host "If you wanted a newer version, close the older one's small window first, then try again."
   Write-Host "If the page doesn't load, another program uses this address. Restart Windows, then try again."
   Open-Page
   Read-Host "Press Enter to close"
