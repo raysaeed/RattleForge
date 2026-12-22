@@ -14,6 +14,8 @@
 //! - *frame*: one elimination of a stuck value, or a stretch of the machine's stack.
 //! - *pen*: what a thread builds terms with. *Draft*: the terms of one task.
 //! - *trial*: work within an allowance, given up when that is spent. *Attempt*: see [`conv`].
+// (`memory.grow` at 64 bits, which the standard library has not stabilized)
+#![cfg_attr(target_arch = "wasm64", feature(simd_wasm64))]
 #![deny(unsafe_code)]
 #![allow(clippy::type_complexity)]
 

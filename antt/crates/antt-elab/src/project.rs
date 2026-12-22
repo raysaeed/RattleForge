@@ -320,12 +320,12 @@ fn is_closed(e: &std::io::Error) -> bool {
 
 /// `Err` if the system cannot say where `place` is, as with a real path that is too long, unless nothing lies there or the way [`is_closed`]. It would be compared as it is written, and could pass for another.
 fn has_a_real_path(place: &Path) -> Result<(), String> {
-    #[cfg(target_os = "wasi")]
+    #[cfg(target_family = "wasm")]
     {
         let _ = place;
         return Ok(());
     }
-    #[cfg(not(target_os = "wasi"))]
+    #[cfg(not(target_family = "wasm"))]
     match std::fs::canonicalize(place) {
         Err(e) if !(nothing_is_there(&e) || is_closed(&e)) => {
             Err(format!("{} has no real path: {e}", place.display()))

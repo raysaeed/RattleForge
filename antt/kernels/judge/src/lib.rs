@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! A kernel for finished terms, which answers yes or no.
+// (`memory.grow` at 64 bits, which the standard library has not stabilized)
+#![cfg_attr(target_arch = "wasm64", feature(simd_wasm64))]
 #![deny(unsafe_code)]
 
 #[cfg(panic = "abort")]

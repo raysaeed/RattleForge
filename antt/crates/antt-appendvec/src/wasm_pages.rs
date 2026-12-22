@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Written for RattleForge's WebAssembly build of antt. Included by path (`#[path]`) into
-// antt-appendvec's reserve.rs, antt-values' raw.rs and antt-judge's raw.rs, on wasm32 only, so
+// antt-appendvec's reserve.rs, antt-values' raw.rs and antt-judge's raw.rs, on WebAssembly only, so
 // that the three keep one copy of it without depending on each other.
 
 //! Large zeroed regions of WebAssembly linear memory that are committed only when touched.
@@ -19,6 +19,10 @@
 //! ones recur). Other code also grows memory (the allocator does); regions taken here are never
 //! touched by it, as `memory.grow` gives each caller pages that no one else has.
 
+#[cfg(target_arch = "wasm32")]
+use core::arch::wasm32 as arch;
+#[cfg(target_arch = "wasm64")]
+use core::arch::wasm64 as arch;
 use std::sync::Mutex;
 
 /// The size of a WebAssembly page.
@@ -50,8 +54,8 @@ pub fn budget() -> usize {
             _ => (text, 0),
         };
         let parsed = digits.parse::<u64>().ok().and_then(|n| n.checked_shl(shift));
-        // (at least 64 MiB, at most what 32 bits can address)
-        let most = (usize::MAX as u64).min(4 << 30);
+        // (at least 64 MiB, at most what a WebAssembly engine lets a memory have: 4 GiB, or 16 GiB at 64 bits)
+        let most = (usize::MAX as u64).min(16 << 30);
         parsed.map_or(DEFAULT_BUDGET, |n| n.clamp(64 << 20, most) as usize)
     })
 }
@@ -70,7 +74,7 @@ pub fn take(bytes: usize) -> Option<*mut u8> {
         unsafe { p.write_bytes(0, bytes) };
         return Some(p);
     }
-    let first = core::arch::wasm32::memory_grow(0, bytes / PAGE);
+    let first = arch::memory_grow(0, bytes / PAGE);
     (first != usize::MAX).then(|| std::ptr::with_exposed_provenance_mut(first * PAGE))
 }
 

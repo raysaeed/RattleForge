@@ -132,11 +132,11 @@ pub fn address_space_limit() -> Option<usize> {
 /// `ArenaCapacity::LARGE` (~27 GiB).
 #[cfg(target_family = "wasm")]
 pub fn address_space_limit() -> Option<usize> {
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(target_family = "wasm")]
     {
         Some(wasm_pages::budget())
     }
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(target_family = "wasm"))]
     {
         None
     }
@@ -278,7 +278,7 @@ fn errno() -> i32 {
     std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(target_family = "wasm")]
 #[path = "wasm_pages.rs"]
 mod wasm_pages;
 
@@ -303,14 +303,14 @@ impl Region {
         let layout =
             std::alloc::Layout::from_size_align(len, align).map_err(|_| ReserveError::TooLarge)?;
         // (large regions straight from `memory.grow`, whose pages are backed only when touched)
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(target_family = "wasm")]
         let p = if len >= wasm_pages::BIG && align <= 1 << 16 {
             wasm_pages::take(len).unwrap_or(std::ptr::null_mut())
         } else {
             // SAFETY: `layout` has non-zero size (`len >= 1`) and valid power-of-two alignment.
             unsafe { std::alloc::alloc_zeroed(layout) }
         };
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(not(target_family = "wasm"))]
         // SAFETY: `layout` has non-zero size (`len >= 1`) and valid power-of-two alignment.
         let p = unsafe { std::alloc::alloc_zeroed(layout) };
         let Some(start) = NonNull::new(p) else {
@@ -339,7 +339,7 @@ impl Region {
 #[cfg(target_family = "wasm")]
 impl Drop for Region {
     fn drop(&mut self) {
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(target_family = "wasm")]
         if self.len >= wasm_pages::BIG && self.align <= 1 << 16 {
             // SAFETY: `reserve` took it from there, for these bytes, and this is its last owner.
             unsafe { wasm_pages::give(self.start.as_ptr(), self.len) };

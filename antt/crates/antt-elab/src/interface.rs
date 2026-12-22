@@ -24,6 +24,21 @@ use std::os::wasi::fs::FileExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+/// What `FileExt` gives elsewhere. It moves the file's place, which no caller reads.
+#[cfg(not(any(unix, target_os = "wasi")))]
+trait ReadAt {
+    fn read_exact_at(&self, to: &mut [u8], at: u64) -> std::io::Result<()>;
+}
+#[cfg(not(any(unix, target_os = "wasi")))]
+impl ReadAt for std::fs::File {
+    fn read_exact_at(&self, to: &mut [u8], at: u64) -> std::io::Result<()> {
+        use std::io::Seek as _;
+        let mut file = self;
+        file.seek(std::io::SeekFrom::Start(at))?;
+        file.read_exact(to)
+    }
+}
+
 /// An interface as an [`Archive`]. Its sum is believed: each part has checksums of its own, to which it is held as it is read.
 #[derive(Debug)]
 pub struct Interface {

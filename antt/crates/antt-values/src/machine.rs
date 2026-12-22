@@ -213,9 +213,19 @@ impl Memory {
     /// `less`: its heap and stack may come to so many halvings less; at 32 bits, half as many.
     pub(crate) fn new(less: u32) -> Option<Memory> {
         // (at 32 bits these cannot grow in place, so each is mapped whole, and is smaller)
-        let wide = usize::BITS == 64;
-        let most = |at_64: u32, at_32: u32| 1 << if wide { at_64 - less } else { at_32 - less / 2 };
-        let rows = || Cells::new(1 << ALWAYS, MAX_ROWS >> if wide { 0 } else { 6 });
+        // (nor on 64-bit wasm, where they are sized from the memory that the host plans for: an eighth of it for the heap)
+        let planned = cfg!(target_arch = "wasm64")
+            .then(|| (crate::raw::address_space() / 64).clamp(1 << 24, 1 << 30).ilog2());
+        let wide = usize::BITS == 64 && planned.is_none();
+        let most = |at_64: u32, at_32: u32| {
+            1 << match planned {
+                Some(heap) => at_32 + (heap - 24) - less / 2,
+                None if wide => at_64 - less,
+                None => at_32 - less / 2,
+            }
+        };
+        let fewer = planned.map_or(if wide { 0 } else { 6 }, |heap| 6 - (heap - 24).min(6));
+        let rows = || Cells::new(1 << ALWAYS, MAX_ROWS >> fewer);
         Some(Memory {
             heap: Cells::new(1 << 19, most(32, 24))?,
             stack: Cells::new(2 * CONTEXT, most(30, 21))?,

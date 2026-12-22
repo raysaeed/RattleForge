@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 #[cfg(test)]
 mod tests;
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(target_family = "wasm")]
 #[path = "../../../crates/antt-appendvec/src/wasm_pages.rs"]
 mod wasm_pages;
 
@@ -67,11 +67,11 @@ pub fn address_space() -> usize {
 /// (`ANTT_WASM_MEMORY`, 512 MiB by default: `wasm_pages::budget`), from which the session's tables are sized.
 #[cfg(target_family = "wasm")]
 pub fn address_space() -> usize {
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(target_family = "wasm")]
     {
         wasm_pages::budget()
     }
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(target_family = "wasm"))]
     {
         usize::MAX
     }
@@ -152,7 +152,7 @@ fn map(at: usize, bytes: usize) -> Option<*mut u8> {
         return None;
     }
     // (large regions straight from `memory.grow`, whose pages are backed only when touched)
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(target_family = "wasm")]
     if bytes >= wasm_pages::BIG {
         return wasm_pages::take(bytes);
     }
@@ -167,7 +167,7 @@ unsafe fn unmap(ptr: *mut u8, bytes: usize) {
     if bytes == 0 {
         return;
     }
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(target_family = "wasm")]
     if bytes >= wasm_pages::BIG {
         // SAFETY: `map` took it from there, for these bytes, and it is no longer borrowed.
         unsafe { wasm_pages::give(ptr, bytes) };

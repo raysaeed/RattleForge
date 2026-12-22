@@ -371,7 +371,12 @@ impl Lower {
         use std::os::unix::fs::MetadataExt as _;
         #[cfg(target_os = "wasi")]
         use std::os::wasi::fs::MetadataExt as _;
+        #[cfg(target_arch = "wasm64")]
+        use std::os::wasm64_host::MetadataExt as _;
+        #[cfg(not(target_arch = "wasm64"))]
         let number = |it: std::fs::Metadata| (it.dev(), it.ino());
+        #[cfg(target_arch = "wasm64")]
+        let number = |it: std::fs::Metadata| it.ino();
         (self.all.iter().zip(&*self.folders)).all(|(b, folder)| {
             let now = || std::fs::metadata(b.dir.join(CARRIED)).ok().map(number);
             let stayed =

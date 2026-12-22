@@ -18,6 +18,8 @@
 //! this again where it is relied on). What the types here do NOT know: whether an index that a
 //! reader holds was issued by THIS vector. No SAFETY comment leans on that: an index from another
 //! vector reads the slot it names here, or panics (docs/parallelism.md, "The duty on indices").
+// (`memory.grow` at 64 bits, which the standard library has not stabilized)
+#![cfg_attr(target_arch = "wasm64", feature(simd_wasm64))]
 #![allow(unsafe_code)]
 #![deny(unsafe_op_in_unsafe_fn, clippy::undocumented_unsafe_blocks)]
 
