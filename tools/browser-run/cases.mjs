@@ -33,7 +33,7 @@ export function cases(own, tree) {
     mine('hungry', { wanted: { outcome: 'crashed', starts: 'taking memory\n1024 MiB\n', message: /memory|panicked/ }, timeLimit: 30000 }),
     mine('network', { wanted: { outcome: 'finished', stdout: 'false\n' } }),
     mine('foreign', { wanted: { outcome: 'failed', stdout: 'calling C\n', message: /can't run in the browser yet/ } }),
-    // Natively this ends well: 8 MB of stack hold more than 50,000 calls, and a browser's 1 MB about 4,000.
+    // Natively this ends well: 8 MB of stack hold more than 50,000 calls, and Chromium's 1 MB about 2,800.
     mine('deeper', { wanted: { outcome: 'crashed', stdout: '', message: /ran out of stack/ } }),
   ];
 }

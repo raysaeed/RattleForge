@@ -19,8 +19,11 @@ const HEADERS = { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Emb
 let browser = null;
 let sampler = null;
 let peak = 0;
+let finished = false;
 
 function finish(code) {
+  if (finished) return;
+  finished = true;
   clearInterval(sampler);
   if (peak) console.log(`peak memory of all of the browser's processes: ${Math.round(peak / 1024)} MB`);
   browser?.process.kill();
@@ -71,7 +74,8 @@ server.listen(Number(process.env.PORT ?? 8378), '127.0.0.1', () => {
   const options = ['--headless=new', '--no-first-run', '--disable-gpu', `--user-data-dir=${profile}`];
   if (process.getuid?.() === 0) options.push('--no-sandbox'); // Chrome refuses to start as root with it
   browser = { profile, process: spawn(executable, [...options, address], { stdio: 'ignore' }) };
-  browser.process.on('exit', (code) => { console.error(`the browser ended with ${code}`); });
+  browser.process.on('error', (error) => { console.error(`can't start ${executable}: ${error.message}`); finish(1); });
+  browser.process.on('exit', (code) => { if (!finished) { console.error(`the browser ended with ${code}, with no report`); finish(1); } });
   if (process.platform === 'linux') sampler = setInterval(() => { peak = Math.max(peak, memory(executable)); }, 250);
   setTimeout(() => { console.error('no report after 10 minutes'); finish(1); }, 600000);
 });

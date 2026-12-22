@@ -13,7 +13,7 @@ source -> rattle-frontend.wasm (`rattle mir`) -> rattle-wasm.wasm (MIR to a modu
 | `build.sh`, `pack.mjs` | Make `dist/`, what a page downloads. rattle-wasm is compiled to WebAssembly by itself, and the result has to compile itself to the same bytes again |
 | `test.mjs` | 65 programs in Node, compared with native: module bytes, output, messages, exit code, errors |
 | `sweep.mjs` | Upstream's one-file test programs, compiled only: the module or the errors, compared with native |
-| `page-test.html`, `page-test.mjs` | `test.mjs`'s programs in a browser |
+| `page-test.html`, `page-test.mjs` | `test.mjs`'s programs in a browser. Run with headless Chromium 158 from the npm package `@sparticuz/chromium` 158.0.1 |
 | `native.mjs`, `check.mjs`, `cases.mjs`, `programs/` | The native answers, the comparison and the programs |
 | `node-worker.mjs` | Lets the same workers run in Node |
 
@@ -27,9 +27,13 @@ CHROME=path/to/chrome node tools/browser-run/page-test.mjs work
 
 A page has to be cross-origin isolated (`Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`), since threads and input need shared memory.
 
+## Programs without `#![dialect(Rust)]`
+
+In the Rust dialect, an index out of range or an overflow panics. Without that line at the top, Rattle leaves such mistakes to the proofs and checks nothing while the program runs, natively too. Proofs are not checked here, so the program just carries on with wrong values. `result.guarded` is false for such a program, and a page should say so.
+
 ## What does not run as it does natively
 
-- **Deep recursion.** The engine's stack is about 1 MB where Linux gives 8. A small function can call itself about 4,000 times in Node with 1 MB, and more than 50,000 natively. The user is told that the stack ran out.
+- **Deep recursion.** The engine's stack is about 1 MB where Linux gives 8. A small function can call itself about 2,800 times in Chromium 158, and more than 50,000 natively. The user is told that the stack ran out.
 - **Functions written in C.** The program compiles, with a warning, and stops with a clear message if it calls one.
 - **The network.** Calls fail with an error that the program sees.
 - **More than 4 GB of memory.** The program stops as it does natively when memory runs out.

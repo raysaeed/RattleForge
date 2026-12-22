@@ -59,6 +59,9 @@ export async function loadRattle({ base = new URL('./dist/', HERE), load = fetch
  *   mistakes  the same as a list of { message, line, column, length, notes }, for marks in an editor. Lines and
  *             columns count from 1, and columns count characters, so an emoji is one. `notes` is such a list too.
  *   stdout, stderr   what the program printed, as bytes
+ *   guarded   whether the source is in the Rust dialect, where a bad index or an overflow panics. Without that
+ *             line Rattle relies on proofs instead, and none is checked here: such a mistake goes unnoticed, and
+ *             the program carries on with wrong values
  *   warnings  parts of the program that will stop it if it reaches them
  *   times     milliseconds: frontend, builder, compile (with the worker's start), run, total, firstOutput
  *   memory    bytes of WebAssembly memory at the end: frontend, builder
@@ -67,7 +70,7 @@ export async function loadRattle({ base = new URL('./dist/', HERE), load = fetch
 async function run(parts, makeWorker, source, options) {
   const started = performance.now();
   const result = {
-    stage: 'compile', outcome: 'failed', status: null, message: '', errors: '', mistakes: [], warnings: [],
+    stage: 'compile', outcome: 'failed', status: null, message: '', errors: '', mistakes: [], guarded: guarded(source), warnings: [],
     stdout: new Uint8Array(0), stderr: new Uint8Array(0), times: {}, memory: {}, wasm: null,
   };
   const finish = (changes) => {
@@ -95,6 +98,19 @@ async function run(parts, makeWorker, source, options) {
   result.times.run = ran.time;
   if (ran.firstOutput !== null) result.times.firstOutput = ran.firstOutput - started;
   return finish({ outcome: ran.outcome, status: ran.status, message: ran.message, stdout: ran.stdout, stderr: ran.stderr });
+}
+
+/** Looks for `#![dialect(Rust)]` among the attributes that a file starts with, and not in its comments. */
+export function guarded(source) {
+  let rest = source.replace(/^\ufeff/, '');
+  for (;;) {
+    const skipped = /^(?:\s+|\/\/.*|\/\*[^]*?\*\/)/.exec(rest);
+    if (skipped) { rest = rest.slice(skipped[0].length); continue; }
+    if (/^#!\[\s*dialect\s*\(\s*Rust\s*\)\s*\]/.test(rest)) return true;
+    const other = /^#!\[[^\]]*\]/.exec(rest);
+    if (!other) return false;
+    rest = rest.slice(other[0].length);
+  }
 }
 
 /** Reads the compiler's text. A message with no place, such as a missing `main`, is put on the first line. */

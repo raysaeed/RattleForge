@@ -14,7 +14,7 @@ import { cases } from './cases.mjs';
 import { differences, row, runCase } from './check.mjs';
 import { native } from './native.mjs';
 import { nodeWorker } from './node-worker.mjs';
-import { loadRattle } from './rattle.mjs';
+import { guarded, loadRattle } from './rattle.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const [given, ...names] = process.argv.slice(2);
@@ -38,6 +38,11 @@ async function pool(items, count, job) {
 }
 const answers = await pool(tests, availableParallelism(), (test, at) => (test.name === 'error_no_main'
   ? null : native(rattleBinary, work, join(work, 'native', String(at)), { ...test, runs: !test.wanted })));
+
+for (const [source, wanted] of [
+  ['#![dialect(Rust)]\nfn main() {}', true], ['// a\n/* b */\n#![no_std]\n #![dialect( Rust )]\n', true],
+  ['fn main() {}', false], ['// #![dialect(Rust)]\nfn main() {}', false], ['/* #![dialect(Rust)] */ fn main() {}', false], ['', false],
+]) if (guarded(source) !== wanted) throw new Error(`guarded() is wrong about ${JSON.stringify(source)}`);
 
 const began = performance.now();
 const rattle = await loadRattle({

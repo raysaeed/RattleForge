@@ -67,13 +67,15 @@ Both the **Browser App** and the **Desktop App** share the same compiler fronten
 
 ### From source to output with WebAssembly only (`tools/browser-run/`, 2026-12-22)
 
-`[BUILT]` `[TESTED]` in Node 22.24.0, with workers of 1 MB of engine stack. `[NOT RUN]` in Chrome: `page-test.html` runs the same cases there, but no browser has opened it. **This path checks no proofs and no contracts.**
+`[BUILT]` `[TESTED]` in Node 22.24.0, with workers of 1 MB of engine stack, and in headless Chromium 158.0.8127.0 on Linux (4 cores). `[NOT RUN]` on Windows, or in a Chrome with a window. **This path checks no proofs and no contracts.**
 
 - **rattle-wasm as WebAssembly:** it compiles itself with no traps, and that module compiles rattle-wasm again to the same bytes as the native tool does (`69dcdda7...`, 1,240,397 bytes).
-- **`test.mjs`, 65 of 65 as they should be.** 56 are compared with native code: 53 programs have the same module, output, messages and exit code, and 3 with mistakes have the same errors. The other 9 have an ending written down in `cases.mjs`: endless loops, too much output, Stop, memory and stack running out, no `main`, C code, the network, and one that native code finishes and we don't (50,000 nested calls).
+- **`test.mjs` in Node and `page-test.mjs` in Chromium, 65 of 65 as they should be in both.** 56 are compared with native code: 53 programs have the same module, output, messages and exit code, and 3 with mistakes have the same errors. The other 9 have an ending written down in `cases.mjs`: endless loops, too much output, Stop, memory and stack running out, no `main`, C code, the network, and one that native code finishes and we don't (50,000 nested calls).
 - **`sweep.mjs`, 373 one-file programs of upstream's tests, compiled only:** 304 give the same module as the native tools and 69 the same errors. None differs.
 - **Download:** 7,503,874 bytes compressed: front end 3.4 MB, rattle-wasm 0.2 MB, library 3.9 MB. `wasm-opt -O2` halves the two modules.
-- **Memory:** the front end ends with 128 MiB of WebAssembly memory and rattle-wasm with 69 MiB, one after the other, both given back after each compilation.
+- **From source to output, in Chromium:** 0.55 to 0.62 s for `hello`, for a program of 296 lines and for most cases; 1.1 to 1.2 s for the first run after the page opens. Loading took 0.13 s from the same computer, so on the web it is the download that counts.
+- **Running speed, Chromium against native `-O3`:** 1.1 s against 0.09 for floats in arrays, 1.3 against 0.12 for sorting 3 million numbers, 0.65 against 0.13 for a hash map of strings, 0.39 against 0.13 for a sieve, 0.29 against 0.09 for building trees. So 3 to 12 times slower. `wasm-opt` on the program itself takes off about a third in Node, for 0.6 s of work: not done here.
+- **Memory:** about 360 MB for all of Chromium's processes in the timing runs. The front end ends with 128 MiB of WebAssembly memory and rattle-wasm with 69 MiB, one after the other, both given back after each compilation.
 - **Known limits:** `tools/browser-run/README.md`.
 
 ### Static Audit of `mikamika06/rattle-wasm` @ `eddf482896cb6552ec5566c951a60f856d181f8c` (Apache-2.0), before our changes `[TESTED / AUDITED]`
