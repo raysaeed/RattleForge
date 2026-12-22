@@ -99,7 +99,7 @@ sed -n '/statements compiled to traps/,$p' "$OUT/rattle-wasm.log" | tee -a "$STA
 
 # 5. The same command natively and in Node
 compare() {
-  local name=$1 crate=$2 sub=$3 n root dir opts files=() f native wasm nexit wexit result=FAIL
+  local name=$1 crate=$2 sub=$3 n root dir opts files=() f native wasm nbytes wbytes nexit wexit result=FAIL
   n=$(crate_name "$crate"); root=$(crate_root "$crate"); dir=$WORK/compare/$name
   mkdir -p "$dir/native" "$dir/wasm"
   opts=($(dep_opts "$crate"))
@@ -111,8 +111,12 @@ compare() {
   wexit=$?
   native=$(sha256sum "$dir/native/$n.$sub" 2> /dev/null | cut -c1-64)
   wasm=$(awk -F '\t' -v want="${dir#/}/wasm/$n.$sub" '$1 == want { print $3 }' "$OUT/$name.files.txt" 2> /dev/null)
-  [ "$nexit" = 0 ] && [ "$wexit" = 0 ] && [ -n "$native" ] && [ "$native" = "$wasm" ] && result=MATCH
-  note "COMPARE $name native_exit=$nexit wasm_exit=$wexit bytes=$(stat -c %s "$dir/native/$n.$sub" 2> /dev/null) native_sha=${native:-none} wasm_sha=${wasm:-none} => $result"
+  nbytes=$(stat -c %s "$dir/native/$n.$sub" 2> /dev/null)
+  wbytes=$(awk -F '\t' -v want="${dir#/}/wasm/$n.$sub" '$1 == want { print $2 }' "$OUT/$name.files.txt" 2> /dev/null)
+  # Two outputs that are empty or missing are no match.
+  [ "$nexit" = 0 ] && [ "$wexit" = 0 ] && [ "${nbytes:-0}" -gt 0 ] && [ "$nbytes" = "$wbytes" ] &&
+    [ -n "$native" ] && [ "$native" = "$wasm" ] && result=MATCH
+  note "COMPARE $name native_exit=$nexit wasm_exit=$wexit bytes=${nbytes:-none} wasm_bytes=${wbytes:-none} native_sha=${native:-none} wasm_sha=${wasm:-none} => $result"
   [ "$result" = MATCH ]
 }
 COMPARISONS=(
