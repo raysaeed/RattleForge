@@ -1,0 +1,8 @@
+// No mistake: the other files are this program, or one like it, with one or more mistakes.
+fn double(x: u32) -> u32 { x.wrapping_mul(2) }
+
+fn main() -> u8 {
+    let answer = double(21);
+    println!("{answer}");
+    0
+}

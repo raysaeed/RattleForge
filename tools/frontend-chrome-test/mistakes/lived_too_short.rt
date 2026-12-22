@@ -1,0 +1,8 @@
+fn main() {
+    let kept;
+    {
+        let text = String::from("short");
+        kept = &text;
+    }
+    println!("{kept}");
+}

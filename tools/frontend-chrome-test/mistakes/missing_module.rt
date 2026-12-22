@@ -1,0 +1,2 @@
+mod elsewhere;
+fn main() { elsewhere::run(); }

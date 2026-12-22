@@ -1,0 +1,8 @@
+struct Plain;
+trait Speak { fn speak(&self); fn stop(&self); }
+impl Speak for Plain { fn speak(&self) {} }
+fn main() {
+    println!("{}", Plain);
+    let same = Plain == Plain;
+    let copy = Plain.clone();
+}

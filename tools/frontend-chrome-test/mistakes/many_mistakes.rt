@@ -1,0 +1,7 @@
+struct A { x: u8 }
+fn one() -> u8 { "a" }
+fn two(a: A) { a.y; a.z(); b; }
+fn three() { let x = String::new(); let y = x; x; }
+fn four(x: &mut u8) { let a = &mut *x; let b = &mut *x; *a = 1; *b = 2; }
+fn five() -> Missing { loop {} }
+fn main() { one(1); two(); three; four(1); }

@@ -1,0 +1,4 @@
+fn main() {
+    let list = Vec::new();
+    let parsed = "3".parse().unwrap();
+}

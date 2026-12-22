@@ -1,0 +1,5 @@
+fn main() {
+    let count: u32 = "three";
+    let name: String = 3;
+    println!("{count} {name}");
+}

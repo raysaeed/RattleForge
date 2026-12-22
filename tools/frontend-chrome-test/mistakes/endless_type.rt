@@ -1,0 +1,3 @@
+struct Node { value: u8, next: Node }
+fn grow<T>(value: T) { grow((value,)) }
+fn main() { grow(1u8); }

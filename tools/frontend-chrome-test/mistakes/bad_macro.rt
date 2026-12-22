@@ -1,0 +1,7 @@
+macro_rules! pair { ($a:expr, $b:expr) => { ($a, $b) }; }
+macro_rules! forever { () => { forever!() }; }
+fn main() {
+    let a = pair!(1);
+    let b = nothing!(1);
+    let c = forever!();
+}

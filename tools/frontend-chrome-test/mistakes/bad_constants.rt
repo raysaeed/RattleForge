@@ -1,0 +1,5 @@
+const ZERO: u32 = 0;
+const BAD: u32 = 1 / ZERO;
+const WRAPS: u8 = 255 + 1;
+static LIST: [u8; 2] = [1, 2, 3];
+fn main() { println!("{BAD} {WRAPS}"); }

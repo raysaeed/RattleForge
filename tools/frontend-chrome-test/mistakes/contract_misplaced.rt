@@ -1,0 +1,3 @@
+fn half(x: u32) -> u32 { x / 2 } ensures { result ≤ x }
+struct Held requires { ⊤ } { x: u8 }
+fn main() ensure { ⊤ } { half(4); }

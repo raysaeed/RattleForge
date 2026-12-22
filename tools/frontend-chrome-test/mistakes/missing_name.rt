@@ -1,0 +1,6 @@
+fn main() {
+    println!("{}", total);
+    compute(3);
+    let shape: Circle = Circle { radius: 2 };
+    let list = Vec::neww();
+}

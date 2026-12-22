@@ -1,0 +1,6 @@
+fn take(text: String) {}
+fn main() {
+    let text = String::from("one");
+    take(text);
+    println!("{text}");
+}

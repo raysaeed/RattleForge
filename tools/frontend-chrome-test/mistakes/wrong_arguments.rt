@@ -1,0 +1,6 @@
+fn add(a: u32, b: u32) -> u32 { a + b }
+fn main() {
+    println!("{}", add(1));
+    println!("{}", add(1, 2, 3));
+    println!("{}", add(1, true));
+}

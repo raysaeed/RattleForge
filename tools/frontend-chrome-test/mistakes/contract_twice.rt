@@ -1,0 +1,7 @@
+#[total]
+fn half(x: u32) -> u32
+    requires { x < 10 }
+    ensures one { result ≤ x }
+    ensures one { result ≤ x }
+{ x / 2 }
+fn main() { half(4); }

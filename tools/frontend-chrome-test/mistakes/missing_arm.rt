@@ -1,0 +1,5 @@
+enum Color { Red, Green, Blue }
+fn name(color: Color) -> &'static str {
+    match color { Color::Red => "red", Color::Green => "green" }
+}
+fn main() { println!("{}", name(Color::Blue)); }

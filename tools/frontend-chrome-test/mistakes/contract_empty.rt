@@ -1,0 +1,3 @@
+fn half(x: u32) -> u32 requires {} ensures {} { x / 2 }
+fn other(x: u32) -> u32 requires x < 10 { x / 2 }
+fn main() { half(4); other(3); }

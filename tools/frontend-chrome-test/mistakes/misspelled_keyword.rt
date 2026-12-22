@@ -1,0 +1,3 @@
+fucntion main() {
+    println!("one");
+}

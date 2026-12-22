@@ -1,0 +1,3 @@
+use std::collections::Nothing;
+use missing::thing;
+fn main() { let map: HashMap<u8, u8> = HashMap::new(); }

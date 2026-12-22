@@ -1,0 +1,6 @@
+fn main() {
+    let count = 0;
+    count += 1;
+    let list = Vec::new();
+    list.push(count);
+}

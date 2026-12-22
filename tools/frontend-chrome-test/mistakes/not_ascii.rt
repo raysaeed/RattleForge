@@ -1,0 +1,6 @@
+fn main() {
+    let naïve = "héllo, 世界 🎉";
+    let “quoted” = 1;
+    let 数: u8 = naïve; // 🎉🎉
+	let	tabbed: u8 = "tab";
+}
