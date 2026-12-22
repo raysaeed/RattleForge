@@ -98,6 +98,13 @@ impl<'p> Compiler<'p> {
         let mut index = 0;
         while index < self.carried.imports.len() {
             let shape = self.carried.imports[index].shape;
+            if shape == crate::compiler::SHAPE_FOREIGN {
+                let name = self.carried.imports[index].name.clone();
+                let ty = self.carried.imports[index].ty.clone();
+                self.module.add_import("foreign", name.as_str(), &ty);
+                index += 1;
+                continue;
+            }
             let (from, each) = if shape == crate::compiler::SHAPE_FUSED {
                 ("rattle", ValType::F64)
             } else if shape == crate::compiler::SHAPE_FUSED_SINGLE {

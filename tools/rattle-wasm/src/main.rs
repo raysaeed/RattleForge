@@ -38,6 +38,7 @@ const USAGE: &str =
 struct Unit {
     functions: Vec<(ItemId, Name, PackedFunction)>,
     declarations: Vec<(ItemId, Name, PackedDeclaration)>,
+    foreign: Vec<Name>,
 }
 
 fn main() -> ExitCode {
@@ -121,6 +122,15 @@ fn run() -> Result<(), String> {
         }
         for declaration in &unit.declarations {
             program.add_declaration(declaration.0, declaration.1.as_str(), declaration.2.clone());
+        }
+        // Each foreign function's symbol comes before its adapter's name. A C function still traps.
+        let mut at = 0;
+        while at + 1 < unit.foreign.len() {
+            let symbol = unit.foreign[at].as_str();
+            if symbol.starts_with("rattle_shim_") {
+                program.add_shim(unit.foreign[at + 1].as_str(), symbol);
+            }
+            at += 2;
         }
     }
 
@@ -212,9 +222,17 @@ fn decode_unit(input: &mut Decoder<'_>) -> Option<Unit> {
         declarations.push((id, name, item));
         index += 1;
     }
+    let mut foreign: Vec<Name> = Vec::new();
+    let count = input.read_count().ok()?;
+    let mut index = 0;
+    while index < count {
+        foreign.push(Name::decode(input).ok()?);
+        index += 1;
+    }
     Some(Unit {
         functions,
         declarations,
+        foreign,
     })
 }
 

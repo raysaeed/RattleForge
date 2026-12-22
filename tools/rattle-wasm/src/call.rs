@@ -1,5 +1,5 @@
 use crate::classes::Class;
-use crate::compiler::{Addr, Compiler, Instance, Job, Key, Lower, no};
+use crate::compiler::{Addr, Compiler, Instance, Job, Key, Lower, SHAPE_FOREIGN, no};
 use crate::parts::{Passing, leaf_type};
 use crate::wasm::code::{ValType, op};
 use crate::wasm::module::FuncType;
@@ -92,6 +92,24 @@ impl<'p> Compiler<'p> {
     }
 
     fn site_type(&mut self, target: Local, operands: &Vec<Operand>) -> Lower<u32> {
+        let ty = self.site(target, operands)?;
+        Ok(self.module.type_index(&ty))
+    }
+
+    /// Calls a function of an `extern "Rust"` block, which the host gives as the import `foreign.SYMBOL`.
+    /// It takes and returns what a Rattle function of the same header would, so its pointers are ours.
+    fn call_shim(&mut self, target: Local, symbol: &str, operands: &Vec<Operand>) -> Lower<()> {
+        let ty = self.site(target, operands)?;
+        let import = self.import_as(symbol, operands.len() as u32, SHAPE_FOREIGN, ty);
+        self.push_arguments(target, operands)?;
+        match import {
+            Some(number) => self.f.code.call(number),
+            None => self.f.code.unreachable(),
+        }
+        self.take_result(target)
+    }
+
+    fn site(&mut self, target: Local, operands: &Vec<Operand>) -> Lower<FuncType> {
         let mut params: Vec<ValType> = Vec::new();
         let mut results: Vec<ValType> = Vec::new();
         let slot = self.slot(target)?;
@@ -124,7 +142,7 @@ impl<'p> Compiler<'p> {
             }
             index += 1;
         }
-        Ok(self.type_of(params, results))
+        Ok(FuncType::new(params, results))
     }
 
     fn push_arguments(&mut self, target: Local, operands: &Vec<Operand>) -> Lower<()> {
@@ -185,6 +203,10 @@ impl<'p> Compiler<'p> {
         }
         match callee {
             FunctionRef::Function(id, generic) => {
+                match self.program.shim(*id) {
+                    Some(symbol) => return self.call_shim(target, symbol.as_str(), &sources),
+                    None => {}
+                }
                 let args = self.known_all(generic)?;
                 let slot = self.instance(*id, args)?;
                 self.push_arguments(target, &sources)?;

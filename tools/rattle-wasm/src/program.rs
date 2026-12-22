@@ -15,6 +15,8 @@ pub struct Program {
     statics: Vec<PackedDeclaration>,
     static_positions: HashMap<ItemId, usize>,
     names: HashMap<ItemId, String>,
+    /// The shim that each adapter of an `extern "Rust"` function calls. An adapter has no MIR.
+    shims: HashMap<ItemId, String>,
 }
 
 impl Program {
@@ -25,6 +27,7 @@ impl Program {
             statics: Vec::new(),
             static_positions: HashMap::new(),
             names: HashMap::new(),
+            shims: HashMap::new(),
         }
     }
 
@@ -50,6 +53,19 @@ impl Program {
                 self.names.insert(id, String::from(name));
                 self.items.insert(id, &declaration.get());
             }
+        }
+    }
+
+    /// `adapter` is the name that upstream's `foreign::adapter_name` gives.
+    pub fn add_shim(&mut self, adapter: &str, symbol: &str) {
+        self.shims
+            .insert(ItemId::root("extern").child(adapter), String::from(symbol));
+    }
+
+    pub fn shim(&self, id: ItemId) -> Option<String> {
+        match self.shims.get(&id) {
+            Some(symbol) => Some(symbol.clone()),
+            None => None,
         }
     }
 

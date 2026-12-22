@@ -71,10 +71,14 @@ pub const SHAPE_SYSTEM: u32 = 0;
 pub const SHAPE_FUSED: u32 = 1;
 pub const SHAPE_FUSED_SINGLE: u32 = 2;
 
+pub const SHAPE_FOREIGN: u32 = 3;
+
 pub struct SystemImport {
     pub name: String,
     pub arity: u32,
     pub shape: u32,
+    /// Only for `SHAPE_FOREIGN`; the others follow from the arity.
+    pub ty: FuncType,
 }
 
 pub struct Carried {
@@ -667,6 +671,11 @@ impl<'p> Compiler<'p> {
     }
 
     pub fn import(&mut self, name: &str, arity: u32, shape: u32) -> Option<u32> {
+        self.import_as(name, arity, shape, FuncType::new(Vec::new(), Vec::new()))
+    }
+
+    /// `None` if the module that is being built has no such import yet. The next pass adds it.
+    pub fn import_as(&mut self, name: &str, arity: u32, shape: u32, ty: FuncType) -> Option<u32> {
         let mut index = 0;
         while index < self.carried.imports.len() {
             let import = &self.carried.imports[index];
@@ -684,6 +693,7 @@ impl<'p> Compiler<'p> {
             name: String::from(name),
             arity,
             shape,
+            ty,
         });
         self.changed = true;
         None
