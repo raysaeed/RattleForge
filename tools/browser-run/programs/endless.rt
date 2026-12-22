@@ -1,0 +1,13 @@
+#![dialect(Rust)]
+
+fn main() {
+    println!("spinning");
+    let mut n = 0u64;
+    loop {
+        n = n.wrapping_mul(3).wrapping_add(1);
+        if n == 2 {
+            break;
+        }
+    }
+    println!("{n}");
+}

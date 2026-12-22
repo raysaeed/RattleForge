@@ -1,0 +1,49 @@
+#![dialect(Rust)]
+
+fn collatz(mut n: u64) -> u32 {
+    let mut steps = 0;
+    while n != 1 {
+        n = if n % 2 == 0 { n / 2 } else { 3 * n + 1 };
+        steps += 1;
+    }
+    steps
+}
+
+fn main() {
+    let mut total = 0u64;
+    for i in 1..=100 {
+        if i % 3 == 0 || i % 5 == 0 {
+            total += i;
+        }
+    }
+    println!("sum {total}");
+
+    let best = (1..30_000u64).map(|n| (collatz(n), n)).max().unwrap();
+    println!("longest {best:?}");
+
+    'outer: for a in 1..50u32 {
+        for b in a..50 {
+            let c2 = a * a + b * b;
+            let mut c = b;
+            loop {
+                if c * c == c2 {
+                    println!("{a} {b} {c}");
+                    if a > 8 {
+                        break 'outer;
+                    }
+                }
+                if c * c > c2 {
+                    break;
+                }
+                c += 1;
+            }
+        }
+    }
+    let mut table = [[0u32; 8]; 8];
+    for (y, row) in table.iter_mut().enumerate() {
+        for (x, cell) in row.iter_mut().enumerate() {
+            *cell = (x * y) as u32;
+        }
+    }
+    println!("{:?}", table[7]);
+}

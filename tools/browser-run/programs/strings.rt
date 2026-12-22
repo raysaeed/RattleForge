@@ -1,0 +1,22 @@
+#![dialect(Rust)]
+
+fn main() {
+    let text = "Rattle läuft im Browser 🐍, 你好";
+    println!("{} bytes, {} chars", text.len(), text.chars().count());
+    println!("{}", text.to_uppercase());
+    println!("{}", text.chars().rev().collect::<String>());
+    for word in text.split_whitespace() {
+        println!("[{word:>10}] [{word:<10}] [{word:^10}]");
+    }
+    println!("{:?}", text);
+    println!("{:?} {:?}", text.find("im"), text.split_once(", "));
+    println!("{}", text.replace("Browser", "Tab"));
+    println!("{:?}", "  trim me\t\n".trim());
+    println!("{:?} {:?}", "42".parse::<i32>(), "4x2".parse::<i32>());
+    let mut joined = Vec::new();
+    for (i, c) in "abc".chars().enumerate() {
+        joined.push(format!("{i}{c}"));
+    }
+    println!("{}", joined.join("-"));
+    println!("{:08.3}|{:+}|{:#x}|{:#010b}|{:e}", 3.14159, 7, 255, 5, 1234.5);
+}

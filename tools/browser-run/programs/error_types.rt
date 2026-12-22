@@ -1,0 +1,7 @@
+#![dialect(Rust)]
+
+fn main() {
+    let n: u32 = "three";
+    let m = n + 1.5;
+    println!("{}", undefined);
+}

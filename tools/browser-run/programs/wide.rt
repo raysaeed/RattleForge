@@ -1,0 +1,6 @@
+#![dialect(Rust)]
+
+fn main() {
+    println!("{}", u128::MAX.saturating_add(1));
+    println!("{}", 1e30f64 as u128);
+}

@@ -1,0 +1,22 @@
+#![dialect(Rust)]
+
+use std::io::{self, BufRead, Read};
+
+fn main() {
+    let mut name = String::new();
+    io::stdin().lock().read_line(&mut name).unwrap();
+    println!("Hello, {}!", name.trim());
+    let mut total = 0i64;
+    let mut bad = Vec::new();
+    for line in io::stdin().lock().lines() {
+        let line = line.unwrap();
+        match line.trim().parse::<i64>() {
+            Ok(n) => total += n,
+            Err(e) => bad.push(format!("{line:?}: {e}")),
+        }
+    }
+    println!("total {total}");
+    println!("bad {bad:?}");
+    let mut rest = String::new();
+    println!("{:?}", io::stdin().read_to_string(&mut rest));
+}

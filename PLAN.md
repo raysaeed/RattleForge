@@ -65,6 +65,17 @@ Both the **Browser App** and the **Desktop App** share the same compiler fronten
 
 `[NOT RUN]`: the module in Chrome, its stack use there, and what it prints for programs with errors.
 
+### From source to output with WebAssembly only (`tools/browser-run/`, 2026-12-22)
+
+`[BUILT]` `[TESTED]` in Node 22.24.0, with workers of 1 MB of engine stack. `[NOT RUN]` in Chrome: `page-test.html` runs the same cases there, but no browser has opened it. **This path checks no proofs and no contracts.**
+
+- **rattle-wasm as WebAssembly:** it compiles itself with no traps, and that module compiles rattle-wasm again to the same bytes as the native tool does (`69dcdda7...`, 1,240,397 bytes).
+- **`test.mjs`, 65 of 65 as they should be.** 56 are compared with native code: 53 programs have the same module, output, messages and exit code, and 3 with mistakes have the same errors. The other 9 have an ending written down in `cases.mjs`: endless loops, too much output, Stop, memory and stack running out, no `main`, C code, the network, and one that native code finishes and we don't (50,000 nested calls).
+- **`sweep.mjs`, 373 one-file programs of upstream's tests, compiled only:** 304 give the same module as the native tools and 69 the same errors. None differs.
+- **Download:** 7,503,874 bytes compressed: front end 3.4 MB, rattle-wasm 0.2 MB, library 3.9 MB. `wasm-opt -O2` halves the two modules.
+- **Memory:** the front end ends with 128 MiB of WebAssembly memory and rattle-wasm with 69 MiB, one after the other, both given back after each compilation.
+- **Known limits:** `tools/browser-run/README.md`.
+
 ### Static Audit of `mikamika06/rattle-wasm` @ `eddf482896cb6552ec5566c951a60f856d181f8c` (Apache-2.0), before our changes `[TESTED / AUDITED]`
 - **Build model:** `mikamika06/rattle-wasm` is written in Rust/Rattle dual-compatible source (`src/*.rs`) and builds with `rattle` via `scripts/build-with-rattle.sh` against a 16-crate stage (`library/std`, `compiler/{base,limits,encoding,mir,backend/abi/layout,cli/header:file_header}`).
 - **Built-in diagnostics:** Supports `--census FILE`, which outputs every statement compiled to a trap and every imported `sys.*` / `rattle.*` function.

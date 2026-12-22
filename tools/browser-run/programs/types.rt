@@ -1,0 +1,90 @@
+#![dialect(Rust)]
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::rc::Rc;
+use std::cell::RefCell;
+
+#[derive(Debug, Clone, PartialEq)]
+enum Expr {
+    Number(f64),
+    Name(String),
+    Binary(Box<Expr>, char, Box<Expr>),
+}
+
+impl fmt::Display for Expr {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Expr::Number(n) => write!(f, "{n}"),
+            Expr::Name(name) => f.write_str(name),
+            Expr::Binary(a, op, b) => write!(f, "({a} {op} {b})"),
+        }
+    }
+}
+
+fn evaluate(e: &Expr, names: &BTreeMap<String, f64>) -> Result<f64, String> {
+    Ok(match e {
+        Expr::Number(n) => *n,
+        Expr::Name(name) => *names.get(name).ok_or_else(|| format!("no {name}"))?,
+        Expr::Binary(a, op, b) => {
+            let (a, b) = (evaluate(a, names)?, evaluate(b, names)?);
+            match op {
+                '+' => a + b,
+                '*' => a * b,
+                _ => return Err(format!("no operator {op}")),
+            }
+        }
+    })
+}
+
+trait Shape {
+    fn area(&self) -> f64;
+    fn name(&self) -> String { "shape".to_string() }
+}
+struct Square(f64);
+struct Circle { radius: f64 }
+impl Shape for Square {
+    fn area(&self) -> f64 { self.0 * self.0 }
+    fn name(&self) -> String { "square".to_string() }
+}
+impl Shape for Circle {
+    fn area(&self) -> f64 { 3.0 * self.radius * self.radius }
+}
+
+struct Noisy(&'static str, Rc<RefCell<Vec<String>>>);
+impl Drop for Noisy {
+    fn drop(&mut self) {
+        self.1.borrow_mut().push(format!("dropped {}", self.0));
+    }
+}
+
+fn apply<F: Fn(i32) -> i32>(f: F, times: usize) -> i32 {
+    (0..times).fold(1, |x, _| f(x))
+}
+
+fn main() {
+    let e = Expr::Binary(
+        Box::new(Expr::Number(2.0)),
+        '*',
+        Box::new(Expr::Binary(Box::new(Expr::Name("x".into())), '+', Box::new(Expr::Number(0.5)))),
+    );
+    let mut names = BTreeMap::new();
+    println!("{e} = {:?}", evaluate(&e, &names));
+    names.insert("x".to_string(), 3.0);
+    println!("{e} = {:?}", evaluate(&e, &names));
+    println!("{e:?}");
+
+    let shapes: Vec<Box<dyn Shape>> = vec![Box::new(Square(3.0)), Box::new(Circle { radius: 2.0 })];
+    for s in &shapes {
+        println!("{} {}", s.name(), s.area());
+    }
+
+    let log = Rc::new(RefCell::new(Vec::new()));
+    {
+        let _a = Noisy("a", log.clone());
+        let _b = Noisy("b", Rc::clone(&log));
+    }
+    println!("{:?} {}", log.borrow(), Rc::strong_count(&log));
+    let k = 3;
+    println!("{}", apply(|x| x * k + 1, 6));
+}

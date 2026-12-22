@@ -1,0 +1,43 @@
+#![dialect(Rust)]
+
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet, VecDeque};
+
+fn main() {
+    let mut v: Vec<i32> = (0..20).map(|x| (x * 7919) % 101 - 50).collect();
+    v.sort();
+    println!("{v:?}");
+    v.retain(|x| x % 2 == 0);
+    v.dedup();
+    println!("{:?} {:?}", v, v.binary_search(&4));
+
+    let mut counts = BTreeMap::new();
+    for word in "the cat and the dog and the bird".split(' ') {
+        *counts.entry(word).or_insert(0) += 1;
+    }
+    println!("{counts:?}");
+
+    let mut hashed: HashMap<String, usize> = HashMap::new();
+    for i in 0..1000usize {
+        *hashed.entry(format!("key{}", i % 37)).or_insert(0) += i;
+    }
+    let mut pairs: Vec<_> = hashed.iter().collect();
+    pairs.sort();
+    println!("{} {:?}", pairs.len(), &pairs[..3]);
+
+    let odd: HashSet<u32> = (0..30).filter(|n| n % 2 == 1).collect();
+    let three: HashSet<u32> = (0..30).filter(|n| n % 3 == 0).collect();
+    let both: BTreeSet<u32> = odd.intersection(&three).copied().collect();
+    println!("{both:?}");
+
+    let mut queue: VecDeque<u32> = VecDeque::new();
+    for i in 0..10 {
+        if i % 2 == 0 { queue.push_back(i) } else { queue.push_front(i) }
+    }
+    println!("{queue:?} {:?}", queue.pop_front());
+
+    let mut heap = BinaryHeap::from(vec![3, 1, 4, 1, 5, 9, 2, 6]);
+    while let Some(top) = heap.pop() {
+        print!("{top} ");
+    }
+    println!();
+}

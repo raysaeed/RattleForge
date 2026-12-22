@@ -1,0 +1,19 @@
+#![dialect(Rust)]
+
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+fn main() {
+    let total = Arc::new(Mutex::new(0u64));
+    let mut handles = Vec::new();
+    for part in 0..4u64 {
+        let total = Arc::clone(&total);
+        handles.push(thread::spawn(move || {
+            let sum: u64 = (part * 1000..(part + 1) * 1000).sum();
+            *total.lock().unwrap() += sum;
+            sum
+        }));
+    }
+    let sums: Vec<u64> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+    println!("{sums:?} {}", *total.lock().unwrap());
+}

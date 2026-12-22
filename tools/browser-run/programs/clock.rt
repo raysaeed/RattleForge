@@ -1,0 +1,10 @@
+#![dialect(Rust)]
+
+use std::time::{Duration, Instant};
+
+fn main() {
+    let start = Instant::now();
+    std::thread::sleep(Duration::from_millis(30));
+    let passed = start.elapsed();
+    println!("{} {}", passed >= Duration::from_millis(30), passed < Duration::from_secs(5));
+}

@@ -1,0 +1,6 @@
+#![dialect(Rust)]
+
+fn main() {
+    let n: Option<u32> = "x".parse().ok();
+    println!("{}", n.expect("not a number"));
+}

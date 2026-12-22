@@ -1,0 +1,20 @@
+#![dialect(Rust)]
+
+fn main() {
+    let limit = 5_000_000usize;
+    let mut composite = vec![false; limit + 1];
+    let mut count = 0;
+    let mut sum = 0u64;
+    for n in 2..=limit {
+        if !composite[n] {
+            count += 1;
+            sum += n as u64;
+            let mut m = n * n;
+            while m <= limit {
+                composite[m] = true;
+                m += n;
+            }
+        }
+    }
+    println!("{count} primes, sum {sum}");
+}

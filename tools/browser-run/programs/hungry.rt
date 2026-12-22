@@ -1,0 +1,12 @@
+#![dialect(Rust)]
+
+fn main() {
+    let mut all: Vec<Vec<u64>> = Vec::new();
+    println!("taking memory");
+    loop {
+        all.push(vec![all.len() as u64; 1 << 20]);
+        if all.len() % 128 == 0 {
+            println!("{} MiB", all.len() * 8);
+        }
+    }
+}

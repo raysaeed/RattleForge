@@ -1,0 +1,39 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Rattle in the browser: test</title>
+<p>Compiles and runs each program in this page only, and compares it with the native answers. Proofs are not checked.</p>
+<pre id="log"></pre>
+<script type="module">
+import { differences, row, runCase } from './check.mjs';
+import { loadRattle } from './rattle.mjs';
+
+const lines = [];
+const say = (line) => { lines.push(line); document.getElementById('log').textContent = lines.join('\n'); };
+const bytes = (text) => text && Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+const report = { ok: false };
+try {
+  say(navigator.userAgent);
+  say(`cross-origin isolated: ${crossOriginIsolated}`);
+  const tests = await (await fetch('/answers.json')).json();
+  const began = performance.now();
+  const rattle = await loadRattle({ base: '/dist/' });
+  say(`download ${rattle.manifest.download} bytes; loaded in ${Math.round(performance.now() - began)} ms`);
+  let matched = 0;
+  for (const { test, native } of tests) {
+    if (native) for (const name of ['wasm', 'stdout', 'stderr']) native[name] = bytes(native[name] ?? '') || new Uint8Array(0);
+    const result = await runCase(rattle, test);
+    const wrong = differences(test, native, result);
+    if (wrong.length === 0) matched += 1;
+    say(row(test, result, wrong));
+  }
+  const alone = [];
+  for (let count = 0; count < 5; count += 1) alone.push(Math.round((await runCase(rattle, tests[0].test)).times.total));
+  say(`${tests[0].test.name}, source to end, five times: ${alone.join(', ')} ms`);
+  say(`${matched} of ${tests.length} as they should be`);
+  report.ok = matched === tests.length && tests.length > 0;
+} catch (error) {
+  say(`the test itself failed: ${error.stack ?? error}`);
+}
+document.title = report.ok ? 'PASSED' : 'FAILED';
+await fetch('/report', { method: 'POST', body: JSON.stringify({ ...report, lines }) });
+</script>

@@ -1,0 +1,9 @@
+#![dialect(Rust)]
+
+fn main() {
+    let mut n = 0u64;
+    loop {
+        println!("line {n}");
+        n += 1;
+    }
+}
