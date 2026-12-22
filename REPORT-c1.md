@@ -110,7 +110,7 @@ The compiler used here is **unproved**: no theorem covers it. That is also true 
 | `test-soundness.mjs` (missing, other build's, tampered) | **3 of 3 passed** |
 | Wasm in Node, engine stack raised, `ANTT_WASM_STACK=12M`: the logic | **both checks match**, 152 s and 122 s, 3.1 GiB |
 | Wasm in Node with that stack: `Rattle.core.contracts` | **failed**: out of memory at the 4 GiB limit with budgets of 3900M and 2300M |
-| Wasm in Chromium 158, default stack (640K): the logic | **failed**: refused `RattleCallTable.Abi.Sysno` at a run limit, after 107 s and 2.9 GiB |
+| Wasm in Chromium 158, default stack (640K): the logic | **failed**: refused `RattleCallTable.Abi.Sysno` at a run limit, after 107 s and 2.9 GiB (it passes at 64 bits, section 6) |
 | Wasm: hello's own checks and the verdicts | **not run**: they need the interface of `Rattle.core.contracts` from the same wasm |
 | Wasmtime | **not run** |
 
@@ -137,3 +137,85 @@ not fixed: its default budget is 1 GiB.
 - Checked logic is 157 MB, or 67 MB gzipped.
 - So a page can't check the library itself. It has to take results that were checked ahead of time, and AnTT takes them
   only from the same build. The reader then trusts whoever ran that check, not only AnTT.
+
+---
+
+## 6. 64-bit WebAssembly, and less memory (2026-12-22, 4 cores, 15 GB)
+
+`tools/wasm64` builds the same replay tool for a 64-bit memory, which may have 16 GiB in Chrome and Edge 133 and later.
+This build needs 137 or later, for its exception handling and for `WebAssembly.promising`.
+Tested in Node 24.24 and in Chromium 158 on Linux. **Not run** on Windows, nor in Edge.
+
+### The library, checked on our side (Node, deep stack, one thread)
+
+| Check | Native (4 threads) | 64-bit wasm | Result |
+|---|---:|---:|---|
+| The logic, both checks | 22 s, 7 s | 149 s, 156 s | **match** |
+| `Rattle.core.contracts` (32-bit wasm ran out of memory) | 43 s | 296 s, 4.6 GB real | **match** |
+| `Rattle.std.contracts` | 51 s | 234 s | **match** |
+| `alloc`, `heap`, `os`, `access`, `global` contracts | 18 s | 156 s | **match** |
+| `Rattle.core.crate.items` | 241 s | **not finished**: at a table limit with a 6G budget (19 min), out of the 16 GiB address space with 11G, and stopped by the machine for lack of memory with 8100M, at 9.1 GB real after 22 min |
+| `Rattle.std.crate.items` | 214 s | **not finished**: stopped for lack of memory at 8.2 GB real after 21 min, beside the run above |
+
+The logic also passes **in Chromium**: 195 s and 162 s, with 3.1 GB for all of Chromium. `Rattle.core.contracts` was
+**not finished** there: it was stopped for lack of memory at 9.8 GB, beside other runs, and not tried again alone.
+
+### A user's own checks, in Chromium, on top of that library
+
+| Check | Native | Chromium | Memory of all of Chromium | Result |
+|---|---:|---:|---:|---|
+| `Rattle.hello.contracts` | 2.1 s | 11.2 s | 1.4 GB | **match** |
+| `Rattle.cat.contracts` | 1.9 s | 12.3 s | 1.5 GB | **match** |
+| `Rattle.counter.contracts` | 4.8 s | 21.9 s | 2.2 GB, before the last saving below | **match** |
+| vec: `contracts` twice, `crate.typing` | 0.9 s, 2.6 s, 0.6 s | 6.9 s, 10.7 s, 2.0 s | 2.0 GB, together with shape | **match** |
+| shape: `contracts`, `crate.typing` | 1.0 s, 0.8 s | 3.3 s, 2.7 s | (the same run) | **match** |
+| `Rattle.heap.contracts` | 2.5 s | 20.3 s | not measured this way | **match** |
+| app of shape and app of vec: `contracts` | 2.3 s, 2.2 s | 8.1 s, 6.0 s | 1.7 GB | **match** |
+| The final verdict (`Program`), all five programs | 3 to 6 s | | | **not run**: it needs the two proofs that are not finished |
+
+What lowered it, measured on `Rattle.cat.contracts`:
+
+| Change | All of Chromium |
+|---|---:|
+| Library files held in memory | 4.4 GB |
+| Library files on the page's own disk space (OPFS) | 2.9 GB |
+| ... and read straight into the checker's memory | 1.7 GB |
+| ... and the replay tool no longer reads each library file whole first | 1.5 GB |
+
+Before those, the checker's tables took 3 GB on a tiny proof, since a 64-bit process gets sizes for a large machine.
+They follow the budget now: 0.3 GB. A budget of 800M was enough for hello and cat.
+
+Natively, with the library checked, hello's verdict takes 280 MB and 1.0 s with one thread, and 1163 MB as built
+(12 threads); its theorem takes 560 MB and 2.4 s with one thread.
+
+### Limits that remain
+
+- **Stack.** A page gets about 1 MB (`WebAssembly.promising`). The logic, hello, cat and counter fit in it.
+  `Rattle.std.contracts` and `Rattle.core.crate.items` don't, so the library is checked in Node. (Section 5's refusal of
+  the logic in Chromium came from AnTT's own setting: with `ANTT_WASM_STACK=12M` it passes. A real overflow ends the
+  check with an error, and is never an accepted proof.)
+- **Download.** A program's contracts and proofs need the checked logic and the library's contracts: 1.28 GB, or 117 MB
+  with zstd (level 14, long window). The final verdict on a whole program needs the library's proofs too: 3.1 GB, or
+  249 MB, which is at stop rule 4's limit. The checker is 73 MB, or 18.5 MB gzipped. Each check also reads the whole of every library file it uses once, to look for damage.
+- **Soundness.** `test-soundness64.mjs`: a wrong proof, a missing result, another build's result and a changed result
+  (5 places) are all refused.
+- **The final verdict.** It ties a program's proof to the library's proofs. For that, somebody has to check the
+  library's own proofs with this module, on a machine with more memory than 15 GB. That was not done here.
+- **Recorded proofs.** These checks were recorded by the compiler on Linux. A page can't make them from source yet.
+  That is Phase 3 of PLAN.md, for the browser and for a desktop app alike.
+
+### The other builds, after these changes
+
+| Check | Result |
+|---|---|
+| Linux build: replay of all 39 recorded checks | **39 of 39 match** |
+| `test-soundness.mjs`, Linux and 32-bit wasm | **3 of 3 passed** |
+| Tests of `antt-appendvec`, `antt-values`, `antt-judge` on Linux | **148 passed**, 0 failed |
+| `tools/wasm64/build.sh`, start to finish | **not run**: its steps were run by hand, and `std.patch` gives the same library |
+| Tests of `antt-elab` itself | **not run**: compiling them ran out of memory here |
+
+### Stop rule 5 stays as it is
+
+The library is checked by the very module that the page runs, only in Node. So the build id is the same, and nothing is
+bypassed. What a user gives up: AnTT in their browser checks their own program, but not the library again. For the
+library they trust our run, unless they repeat it with these scripts.

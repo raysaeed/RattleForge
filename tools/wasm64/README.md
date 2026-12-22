@@ -1,7 +1,7 @@
 # The proof checker as 64-bit WebAssembly
 
 32-bit WebAssembly stops at 4 GiB, and `Rattle.core.contracts` alone needs more. A 64-bit memory may have 16 GiB in
-Chrome and Edge 133 and later. These scripts build `antt-facade-replay` for it and replay a recorded bundle with it.
+Chrome and Edge 133 and later, and this build needs 137 or later. These scripts build `antt-facade-replay` for it and replay a recorded bundle with it.
 
 | File | What it does |
 |---|---|
