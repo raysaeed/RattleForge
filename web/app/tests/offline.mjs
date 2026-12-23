@@ -201,6 +201,7 @@ await part('prove', async (it) => {
     await close(page);
   });
   await check('Prove is made ready from the menu, with a break in between, and proves nothing', async () => {
+    await open(page, 'Maze');
     await menu(page);
     await page.click('#get-prover');
     await page.waitForFunction(() => [...document.querySelectorAll('#offline dd')].some((one) => Number(/^(\d+) of/.exec(one.textContent)?.[1]) > 30), null, { timeout: 60000 });
@@ -216,6 +217,7 @@ await part('prove', async (it) => {
     const all = it.requests.filter(({ path }) => path.endsWith('.zst')).length;
     await shot(page, 'menu-ready');
     await close(page);
+    await open(page, 'Split the bill');
     const size = await page.evaluate(async () => (await navigator.storage.estimate()).usage);
     return `“${said}”, then ${all - before} pieces. ${(size / 1e9).toFixed(2)} GB of storage`;
   });

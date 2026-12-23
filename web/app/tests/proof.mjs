@@ -29,7 +29,8 @@ const problems = [];
 async function part(name, job, buttons = 'two') {
   if (process.env.PART && process.env.PART !== name) return;
   const profile = mkdtempSync(join(tmpdir(), 'rattleforge-'));
-  const context = await chromium.launchPersistentContext(profile, { executablePath, args, viewport: { width: 1440, height: 860 }, permissions: ['clipboard-read', 'clipboard-write'] });
+  // (sw.js would answer in place of the worker that `broken` puts in)
+  const context = await chromium.launchPersistentContext(profile, { serviceWorkers: name === 'broken' ? 'block' : 'allow', executablePath, args, viewport: { width: 1440, height: 860 }, permissions: ['clipboard-read', 'clipboard-write'] });
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
   page.on('console', (message) => { if (['error', 'warning'].includes(message.type())) problems.push(message.text()); });
@@ -599,7 +600,7 @@ function readdirCount() {
 }
 
 await check('no errors in the console that aren’t meant', () => {
-  const meant = /quota|No space|damaged|QuotaExceeded|disk|ZSTD|zst|memory access/i;
+  const meant = /quota|No space|damaged|QuotaExceeded|disk|ZSTD|zst|memory access|Service Worker|reading 'waiting'/i;
   assert.deepEqual([...new Set(problems)].filter((text) => !meant.test(text)), []);
 });
 console.log(`${passed} passed, ${failed} failed`);

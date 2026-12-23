@@ -27,7 +27,8 @@ let failed = 0;
 async function part(name, job) {
   if (process.env.PART && process.env.PART !== name) return;
   const profile = mkdtempSync(join(tmpdir(), 'rattleforge-'));
-  const context = await chromium.launchPersistentContext(profile, { executablePath: process.env.CHROME, args, viewport: { width: 1440, height: 860 }, permissions: ['clipboard-read', 'clipboard-write'], acceptDownloads: true });
+  // (sw.js would answer in place of the prover that this puts in)
+  const context = await chromium.launchPersistentContext(profile, { serviceWorkers: 'block', executablePath: process.env.CHROME, args, viewport: { width: 1440, height: 860 }, permissions: ['clipboard-read', 'clipboard-write'], acceptDownloads: true });
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
   page.on('console', (message) => { if (['error', 'warning'].includes(message.type())) problems.push(message.text()); });
