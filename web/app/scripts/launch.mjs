@@ -6,7 +6,7 @@
 // Run `npm run build` first.
 //
 //   node scripts/launch.mjs FOLDER             a folder that doesn't exist yet
-//   node scripts/launch.mjs FOLDER --github    with links to the code, for when anyone can open it
+//   node scripts/launch.mjs FOLDER --github    with links to the code and to report a bug, for when anyone can open them
 //   node scripts/launch.mjs --readme           writes the address into the repository's readme, for when the site is up
 //
 // `npx wrangler deploy` in the folder puts the site online, and gives it its address.
@@ -58,6 +58,9 @@ Built from web/app on the branch rattle-c by scripts/launch.mjs. Change it there
     const licenses = '<a href="./licenses.html">Licenses</a>';
     site.edit('dist/index.html', `${licenses}</span>\n</footer>`, (it) => it.replace(licenses, `${licenses} ${link()}`));
     site.edit('dist/index.html', `${licenses}</p>`, (it) => it.replace(licenses, `${licenses} ${link()}`));
+    // (src/report.ts fills the issue in)
+    site.edit('dist/index.html', '<p id="reach"><a ', (it) => it.replace('>', ' class="links">'));
+    site.edit('dist/index.html', 'Follow me on X</a></p>', (it) => it.replace('</p>', ` <a id="report-bug" href="${CODE}/issues/new" target="_blank" rel="noopener noreferrer">Report a bug</a></p>`));
     site.edit('dist/index.html', '<a class="ghost" href="./privacy.html">', (it) => `${link(' class="ghost"')}\n      ${it}`);
   }
   // The list of what works offline has the hash of each page, and these have changed.

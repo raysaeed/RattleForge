@@ -1,6 +1,7 @@
 // Copyright 2026 RattleForge contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import { version } from '../package.json';
 import { promisesNothing, readContracts } from './contracts.ts';
 import { MAIN, SYMBOLS, createEditor, withCode } from './editor.ts';
 import { loadEngine, missingFeature, type Engine, type Mistake, type Result } from './engine.ts';
@@ -12,6 +13,7 @@ import { ENOUGH_MEMORY, createProof, nameOf } from './proof.ts';
 import { createFiles } from './file.ts';
 import { createShare } from './share.ts';
 import { createPicture } from './picture.ts';
+import { reportAddress } from './report.ts';
 import * as store from './store.ts';
 import { byTouch } from './touch.ts';
 import { createWelcome } from './welcome.ts';
@@ -918,3 +920,7 @@ proof.checkLastTime();
 share.start();
 const started = start();
 createOffline({ ready: started, save: saveNow });
+
+// Only the site that links its code has this one (scripts/launch.mjs).
+const report = document.querySelector<HTMLAnchorElement>('#report-bug');
+if (report) report.href = reportAddress(report.href, version, navigator.userAgent, navigator.maxTouchPoints);

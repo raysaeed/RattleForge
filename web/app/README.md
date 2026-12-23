@@ -21,6 +21,7 @@ Prove does the first. Then "Check the library code too" offers the second, which
 | `src/refusal.ts` | Turns the prover's words into plain ones with a line. Its own words are always there too |
 | `src/link.ts` | A program inside a link: how it is written, and how a link that anyone may have written is read |
 | `src/file.ts` | A program in a file: Save to a file, Open a file, and how a file that anyone may have written is read |
+| `src/report.ts` | What "Report a bug" in About writes into a new issue: the version, the browser and the system, and never the reader's code. Only the real site has that link |
 | `src/progress.ts` | The bar of a download, with its megabytes counting up |
 | `src/share.ts` | The Share button, its message, and what the page says of a link that doesn't open |
 | `src/lessons.ts` | What the five lessons say, their programs, and what ends each step |
@@ -59,7 +60,7 @@ CHROME=path/to/chrome npm run test:welcome      # the first visit, at every size
 CHROME=path/to/chrome npm run test:offline      # with the site gone, and from one version to the next
 npm run windows                                 # to release/RattleForge-windows.zip
 npm run preview -- FOLDER                       # what the branch rattleforge-preview holds
-npm run launch -- FOLDER [--github]             # the real site's folder; --github links the code, once anyone can open it
+npm run launch -- FOLDER [--github]             # the real site's folder; --github links the code and a new issue, once anyone can open them
 npm run launch -- --readme                      # writes the site's address into ../../README.md, once it's up
 CHROME=path/to/chrome npm run test:launch       # both folders: their tags, headers and links, and that the page works
 npm run dev                                     # while working on it

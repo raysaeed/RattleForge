@@ -63,6 +63,10 @@ await check('the code is linked only where that was asked for', () => {
   assert.equal(read('launch', 'dist/index.html').split(`href="${CODE}"`).length - 1, 3);
   for (const one of ['preview', 'plain']) assert(!read(one, 'dist/index.html').includes(CODE), one);
 });
+await check('so is a new issue, beside the link to X', () => {
+  assert.match(read('launch', 'dist/index.html'), /<p id="reach" class="links"><a [^>]*x\.com[^>]*>Follow me on X<\/a> <a id="report-bug" [^>]*>Report a bug<\/a><\/p>/);
+  for (const one of ['preview', 'plain']) assert.doesNotMatch(read(one, 'dist/index.html'), /report-bug|Report a bug/, one);
+});
 await check('the picture for posts is small enough, and no visitor downloads it', () => {
   const file = join(folders.launch, 'dist/link-preview.png');
   const bytes = readFileSync(file);
@@ -105,7 +109,9 @@ await check('the tags, as a browser reads them', async () => {
   return tags['og:title'];
 });
 for (const [width, height] of [[1440, 860], [1024, 768], [720, 900], [390, 844], [320, 640]]) await check(`the links to the code, ${width} pixels wide`, async () => {
-  const context = await browser.newContext({ viewport: { width, height }, ...(width < 720 ? { hasTouch: true, isMobile: true } : {}) });
+  const small = width < 720;
+  const userAgent = `Mozilla/5.0 (${small ? 'Linux; Android 10; K' : 'Windows NT 10.0; Win64; x64'}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/160.0.0.0 ${small ? 'Mobile ' : ''}Safari/537.36`;
+  const context = await browser.newContext({ viewport: { width, height }, userAgent, ...(small ? { hasTouch: true, isMobile: true } : {}) });
   const page = await context.newPage();
   const problems = [];
   page.on('console', (message) => { if (['error', 'warning'].includes(message.type())) problems.push(message.text()); });
@@ -124,11 +130,29 @@ for (const [width, height] of [[1440, 860], [1024, 768], [720, 900], [390, 844],
   await link('#about-page').scrollIntoViewIfNeeded();
   assert(inside(await link('#about-page').boundingBox()), 'About');
   assert.deepEqual(await link('#about-page').evaluate((it) => [it.target, it.rel]), ['_blank', 'noopener noreferrer']);
+  // The issue is filled in, with nothing of the reader's.
+  const report = page.locator('#report-bug');
+  assert(inside(await report.boundingBox()) && inside(await page.locator('#reach a', { hasText: 'Follow me on X' }).boundingBox()), 'Report a bug');
+  const issue = new URL(await report.evaluate((it) => it.href));
+  assert.equal(issue.origin + issue.pathname, `${CODE}/issues/new`);
+  assert.deepEqual([...issue.searchParams.keys()], ['body']);
+  const [asks, says] = issue.searchParams.get('body').split(/(?=^RattleForge )/m);
+  assert.match(asks, /^\*\*What happened\?\*\*\s+\*\*How can we see it again\?\*\*\s+<!-- To show the code, you can add a share link\. -->\s+$/);
+  assert.match(says, small ? /^RattleForge \d+\.\d+\.\d+ \(beta\)\nBrowser: Chrome 160\nSystem: Android\n$/ : /^RattleForge \d+\.\d+\.\d+ \(beta\)\nBrowser: Chrome 160\nSystem: Windows\n$/);
+  assert.deepEqual(await report.evaluate((it) => [it.target, it.rel]), ['_blank', 'noopener noreferrer']);
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (shots) await page.screenshot({ path: join(shots, `launch-${width}.png`) });
   await page.keyboard.press('Escape');
   await page.click('#run');
   await page.waitForFunction(() => document.getElementById('output').textContent.includes('Halfway from 10 to 20 is 15'));
+  if (width === 1440) {
+    await page.click('.cm-content');
+    await page.keyboard.type('// my secret plan');
+    await page.reload();
+    await page.waitForFunction(() => document.body.dataset.state === 'ready');
+    assert.match(await page.locator('.cm-content').innerText(), /my secret plan/);
+    assert.equal(await report.evaluate((it) => it.href), issue.href, 'the same with a program of the reader’s');
+  }
   assert.deepEqual(problems, []);
   await context.close();
 });
