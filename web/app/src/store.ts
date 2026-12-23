@@ -117,11 +117,16 @@ export function own(): Program[] {
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
 
-export function create(): Program {
+/** The name, with a number after it if one of the reader's programs has it already. */
+export function freeName(name: string): string {
   const names = new Set(own().map((program) => program.name));
-  let name = 'My program';
-  for (let n = 2; names.has(name); n++) name = `My program ${n}`;
-  const program = { id: crypto.randomUUID(), name, text: starter, stdin: '', files: {} };
+  let free = name;
+  for (let n = 2; names.has(free); n++) free = `${name} ${n}`;
+  return free;
+}
+
+export function create(): Program {
+  const program = { id: crypto.randomUUID(), name: freeName('My program'), text: starter, stdin: '', files: {} };
   save(program);
   return program;
 }

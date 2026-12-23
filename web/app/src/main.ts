@@ -4,6 +4,7 @@
 import { MAIN, SYMBOLS, createEditor, withCode } from './editor.ts';
 import { loadEngine, missingFeature, type Engine, type Mistake, type Result } from './engine.ts';
 import { createProof, nameOf } from './proof.ts';
+import { createShare } from './share.ts';
 import * as store from './store.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -18,6 +19,8 @@ type State = 'loading' | 'ready' | 'compile' | 'run' | 'errors' | 'finished' | '
 type Tab = 'output' | 'proof' | 'mistakes' | 'input';
 
 let program = store.lastOpen();
+/** The open program came in a link. It isn't saved here before the reader changes it or asks for that. */
+let visiting = false;
 let engine: Engine | null = null;
 let running: AbortController | null = null;
 let clock = 0;
@@ -320,21 +323,39 @@ function saveNow() {
 }
 
 function saveSoon() {
+  keep();
   clearTimeout(saving);
   saving = window.setTimeout(saveNow, 300);
 }
 
-function sayWhereSaved() {
-  $('saved').textContent = store.canSave ? 'Saved on this device' : 'This browser won’t save your code. Copy it before you leave.';
+/** Makes a program that came in a link one of the reader's own. */
+function keep() {
+  if (!visiting) return;
+  visiting = false;
+  program.name = store.freeName(program.name);
+  store.save(program);
+  store.setLastOpen(program.id);
+  share.forget();
+  sayName();
+  sayWhereSaved();
 }
 
-function open(next: store.Program) {
+function sayWhereSaved() {
+  $('keep').hidden = !visiting;
+  $('saved').textContent = visiting ? 'Not saved here yet' : store.canSave ? 'Saved on this device' : 'This browser won’t save your code. Copy it before you leave.';
+}
+
+function open(next: store.Program, fromLink = false) {
   saveNow();
   running?.abort();
   clearInterval(clock);
   running = null;
   program = next;
-  store.setLastOpen(program.id);
+  visiting = fromLink;
+  if (!visiting) {
+    store.setLastOpen(program.id);
+    share.forget();
+  }
   editor.open(program.text, program.files);
   listFiles();
   proof.reset();
@@ -357,7 +378,7 @@ function sayName() {
   const last = document.createElement('em');
   last.textContent = name.slice(cut);
   $('title').replaceChildren(name.slice(0, cut), last);
-  $('about').textContent = store.exampleIds().find((one) => one.id === program.id)?.about ?? 'Your own program';
+  $('about').textContent = store.exampleIds().find((one) => one.id === program.id)?.about ?? (visiting ? 'Shared with you' : 'Your own program');
   document.title = `${name} · RattleForge`;
 }
 
@@ -409,7 +430,7 @@ function listPrograms() {
   $('nothing-found').hidden = mine.length + examples.length > 0;
   const isExample = store.isExample(program.id);
   $('rename').hidden = isExample;
-  $('delete-program').hidden = isExample;
+  $('delete-program').hidden = isExample || visiting;
   $('reset-example').hidden = !store.isEdited(program.id);
   $('this-program').hidden = wanted !== '' || (isExample && !store.isEdited(program.id));
   $<HTMLInputElement>('new-name').value = program.name;
@@ -525,6 +546,16 @@ const proof = createProof({
   writeFile,
 });
 
+const share = createShare({
+  current: () => program,
+  open: (shared) => open({ ...shared, id: crypto.randomUUID() }, true),
+  leave: () => { if (visiting) open(store.lastOpen()); },
+});
+$('keep').onclick = () => {
+  keep();
+  editor.view.focus();
+};
+
 $('run').onclick = run;
 $('stop').onclick = stop;
 $('retry').onclick = start;
@@ -572,6 +603,7 @@ $('new-program').onclick = () => {
 };
 $('rename').onsubmit = (event) => {
   event.preventDefault();
+  keep();
   program.name = $<HTMLInputElement>('new-name').value.trim() || program.name;
   store.save(program);
   sayName();
@@ -693,4 +725,5 @@ document.addEventListener('visibilitychange', () => document.hidden && saveNow()
 
 open(program);
 proof.checkLastTime();
+share.start();
 start();

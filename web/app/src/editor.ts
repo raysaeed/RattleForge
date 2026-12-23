@@ -134,7 +134,8 @@ export function createEditor(options: EditorOptions) {
       { key: 'Mod-Shift-Enter', run: () => (options.onStop(), true) },
     ])),
     lineNumbers(),
-    highlightSpecialChars(),
+    // The first ones it knows. These also change the order of the letters around them, and code may come in a link.
+    highlightSpecialChars({ addSpecialChars: /[\u202a-\u202c\u2068]/ }),
     history(),
     drawSelection(),
     indentUnit.of('    '),

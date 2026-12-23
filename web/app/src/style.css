@@ -123,6 +123,7 @@ body:not([data-proof='proved'], [data-whole='passed']) #unproved .done, :is([dat
 .second .i { color: var(--lime); }
 .second:hover:enabled { background: var(--chip-hover); box-shadow: none; }
 #cancel-proof .i { color: var(--soft); }
+#share-button .i { color: var(--cyan); }
 #prove, #cancel-proof { min-width: 122px; }
 [data-buttons='two'] .second { padding: 0 18px; }
 #stop { background: light-dark(#1d1535, #fff); color: light-dark(#fff, #1d1535); box-shadow: none; }
@@ -144,6 +145,9 @@ main { display: grid; grid-template-columns: minmax(0, var(--split, 56%)) 20px m
 #add-file.short { width: 34px; padding: 0; justify-content: center; }
 #code { flex: 1; min-height: 0; margin: 0 10px; border: 1px solid var(--line); border-radius: 16px; background: var(--well); overflow: hidden; }
 .card-foot { display: flex; justify-content: space-between; gap: 12px; padding: 9px 20px 11px; font-size: 13px; color: var(--soft); font-variant-numeric: tabular-nums; }
+
+#saved { margin-left: auto; }
+#keep { min-height: 28px; margin: -4px -6px -4px 0; }
 
 #check { display: flex; align-items: center; gap: 8px; flex: none; margin-left: auto; min-height: 32px; padding: 0 13px; border-radius: 99px; font-size: 13px; font-weight: 650; transition: opacity .2s; }
 #check::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
@@ -288,6 +292,14 @@ footer a { color: var(--ink); font-weight: 600; }
 #programs { left: 24px; width: min(620px, calc(100vw - 24px)); }
 #unproved-note, #more { right: 24px; }
 #new-file { left: 24px; top: 210px; }
+#share { right: 24px; top: 146px; width: min(460px, calc(100vw - 24px)); }
+.link { display: flex; gap: 8px; margin: 4px 0 14px; }
+#share-link { flex: 1; min-width: 0; min-height: 46px; padding: 0 16px; border: 1px solid var(--line); border-radius: 99px; background: var(--chip); font: 14px var(--code-font); text-overflow: ellipsis; }
+#copy-link { min-width: 122px; min-height: 46px; padding: 0 18px; font-size: 14px; box-shadow: none; }
+#share-notes { font-size: 14px; color: var(--soft); }
+#share-notes:not(:empty) { margin-top: 10px; }
+#link-trouble { inset: 0; margin: auto; height: fit-content; }
+#link-close { margin-top: 14px; }
 #file-kinds { display: grid; gap: 8px; margin-top: 14px; }
 #file-kinds button { display: grid; width: 100%; padding: 11px 15px; text-align: start; border: 1px solid var(--line); border-radius: 16px; background: var(--chip); }
 #file-kinds button:hover { background: var(--chip-hover); }
@@ -375,6 +387,11 @@ footer a { color: var(--ink); font-weight: 600; }
 .mistake-note, .unproved-note { margin-left: 22px; padding: 2px 11px; border-radius: 99px; background: light-dark(#d61f78, #ff6fb3); color: light-dark(#fff, #240d20); font: 600 12.5px/1.4 var(--text-font); white-space: nowrap; user-select: none; }
 .unproved-note { background: light-dark(#8a5a00, #ffd84d); color: light-dark(#fff, #1d1535); }
 
+@media (max-width: 1100px) {
+  #share-button { width: 50px; padding: 0; }
+  #share-button span { display: none; }
+}
+
 /* A phone, or a narrow window: one card at a time, and the buttons within a thumb's reach. */
 
 @media (max-width: 820px) {
@@ -385,7 +402,7 @@ footer a { color: var(--ink); font-weight: 600; }
   .round { width: 42px; }
   #top { padding: 12px 16px 10px; }
   #title { font-size: 26px; }
-  #about { font-size: 14px; }
+  #about { font-size: 14px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   main { display: grid; grid-template-columns: minmax(0, 1fr); padding: 0 10px; }
   #divider { display: none; }
   .card { border-radius: 20px; }
@@ -400,16 +417,19 @@ footer a { color: var(--ink); font-weight: 600; }
   .go kbd { display: none; }
   .second { min-height: 44px; padding: 0 16px; font-size: 15px; }
   #prove, #cancel-proof { min-width: 0; }
+  #share-button { width: 44px; }
   /* Two buttons get a row of their own. */
   [data-buttons='two'] #top { flex-wrap: wrap; row-gap: 10px; }
   [data-buttons='two'] .title { flex-basis: 100%; }
   [data-buttons='two'] #top .second { flex: 1; }
+  [data-buttons='two'] #top #share-button { flex: none; }
   .tabs button { padding: 0 11px; }
   #new-file { left: 12px; top: 66px; }
   textarea { font-size: 16px; }
   footer { padding: 8px 16px 10px; height: 58px; align-content: center; text-align: center; line-height: 1.350; }
   [popover] { inset: 66px 12px auto; width: auto; max-height: calc(100dvh - 80px); padding: 16px; }
-  #programs { width: auto; left: 12px; }
+  #programs, #share { width: auto; left: 12px; right: 12px; top: 66px; }
+  #link-trouble { inset: 66px 12px auto; margin: 0; }
   #programs ul { grid-template-columns: minmax(0, 1fr); }
   .search { flex-wrap: wrap; }
   #new-program { width: 100%; }

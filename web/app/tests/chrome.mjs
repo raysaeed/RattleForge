@@ -258,10 +258,10 @@ await check('the keyboard alone', async () => {
   await page.waitForFunction(() => document.body.dataset.state === 'ready');
   const at = () => page.evaluate(() => document.activeElement.id || document.activeElement.className || document.activeElement.tagName);
   const path = [];
-  for (let n = 0; n < 5; n++) { await page.keyboard.press('Tab'); path.push(await at()); }
-  assert.equal(path[4], 'run');
+  for (let n = 0; n < 6; n++) { await page.keyboard.press('Tab'); path.push(await at()); }
+  assert.equal(path[5], 'run');
   for (let n = 0; n < 6 && !/cm-|check/.test(path.at(-1)); n++) { await page.keyboard.press('Tab'); path.push(await at()); }
-  assert.deepEqual(path.slice(0, 4), ['programs-button', 'unproved', 'more-button', 'prove']);
+  assert.deepEqual(path.slice(0, 5), ['programs-button', 'unproved', 'more-button', 'share-button', 'prove']);
   if (path.at(-1) === 'check') { await page.keyboard.press('Tab'); path.push(await at()); }
   assert.match(path.at(-1), /cm-/);
   await page.keyboard.press('Control+Enter');
@@ -358,7 +358,7 @@ await check('"Not proved" is in sight at every size', async () => {
     const wrong = await any.page.evaluate(() => {
       const found = [];
       if (document.documentElement.scrollWidth > innerWidth) found.push('scrolls sideways');
-      for (const id of ['unproved', 'prove', 'run', 'programs-button', 'more-button', 'code']) {
+      for (const id of ['unproved', 'share-button', 'prove', 'run', 'programs-button', 'more-button', 'code']) {
         const box = document.getElementById(id).getBoundingClientRect();
         const x = box.left + box.width / 2;
         const y = box.top + box.height / 2;
@@ -382,7 +382,7 @@ for (const width of [390, 360, 800]) {
     await shot(narrow.page, `narrow-${width}`);
     const wide = await narrow.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert(wide <= 0, `the page is ${wide} pixels too wide`);
-    const small = await narrow.page.evaluate(() => [...document.querySelectorAll('header button, #dock button, #run, #prove')].filter((one) => one.checkVisibility() && one.getBoundingClientRect().height < 40).map((one) => one.id));
+    const small = await narrow.page.evaluate(() => [...document.querySelectorAll('header button, #dock button, #run, #prove, #share-button')].filter((one) => one.checkVisibility() && one.getBoundingClientRect().height < 40).map((one) => one.id));
     assert.deepEqual(small, []);
     await run(narrow.page);
     await narrow.page.waitForTimeout(300);

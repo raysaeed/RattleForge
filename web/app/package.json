@@ -14,7 +14,8 @@
     "windows": "node scripts/windows.mjs",
     "test": "node --test tests/*.test.mjs",
     "test:chrome": "node tests/chrome.mjs",
-    "test:proof": "node tests/proof.mjs"
+    "test:proof": "node tests/proof.mjs",
+    "test:share": "node tests/share.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "6.20.4",

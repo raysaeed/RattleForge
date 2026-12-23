@@ -13,6 +13,8 @@ An editor that compiles, runs and proves Rattle programs in the browser, with no
 | `src/prover.ts` | The one place that knows the prover, `../../tools/prover-wasm`. Nothing of it loads before the first proof |
 | `src/contracts.ts` | Reads what a program promises, for the list of what was proved. What it isn't sure of, it leaves out |
 | `src/refusal.ts` | Turns the prover's words into plain ones with a line. Its own words are always there too |
+| `src/link.ts` | A program inside a link: how it is written, and how a link that anyone may have written is read |
+| `src/share.ts` | The Share button, its message, and what the page says of a link that doesn't open |
 | `src/engine.ts` | The one place that knows the compiler, `../../tools/browser-run` |
 | `src/store.ts` | The reader's programs, in the browser's own storage |
 | `src/examples.ts`, `src/example-proofs.ts` | The examples: two in `src/examples`, and test programs from `../../rattle`, whose proofs get the crate name `program` |
@@ -32,11 +34,20 @@ npm run build                                   # to dist/
 npm test                                        # colors, and every example against Rattle's own answers
 CHROME=path/to/chrome npm run test:chrome       # the built page in a real browser, with times
 CHROME=path/to/chrome npm run test:proof        # proofs there, right and wrong ones, and what can go wrong
+CHROME=path/to/chrome npm run test:share        # links to programs, also long, damaged and nasty ones
 npm run windows                                 # to release/RattleForge-windows.zip
 npm run dev                                     # while working on it
 ```
 
 `dist/` is plain files with relative addresses, so it works in any folder. Its server has to send `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, or no program runs. `public/_headers` does that on Cloudflare, `windows/serve.ps1` on Windows.
+
+## Links to programs
+
+Share makes a link with the whole program in it: its name, code, proof files and input. All of that is after the `#`, which browsers don't send to the website, so there is no server to keep it. `src/link.ts` has the format. A test program of 60 to 100 lines makes a link of about 1,400 characters. The page makes none over 32,000, as Chrome shows no address longer than that.
+
+A program from a link is on screen and nowhere else until the reader changes it or presses Save. Then it becomes a new program of theirs, so a link never changes a saved one. It doesn't run and isn't proved until they press the button. Finding mistakes compiles it, as with any program.
+
+A link leads to the address that the page was opened at. For a copy that people run on their own PC, build with `VITE_SITE=https://the.site/`, and its links lead there.
 
 ## The prover in the page
 
