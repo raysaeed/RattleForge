@@ -5,6 +5,7 @@ import { MAIN, SYMBOLS, createEditor, withCode } from './editor.ts';
 import { loadEngine, missingFeature, type Engine, type Mistake, type Result } from './engine.ts';
 import { createProof, nameOf } from './proof.ts';
 import { createShare } from './share.ts';
+import { createPicture } from './picture.ts';
 import * as store from './store.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -530,7 +531,9 @@ function writeFile(file: string, text: string) {
   editor.view.focus();
 }
 
+const picture = createPicture(() => proof.report());
 const proof = createProof({
+  onReport: picture,
   current: () => ({ text: program.text, files: program.files }),
   guarded: (source) => engine?.guarded(source) ?? false,
   reveal() {

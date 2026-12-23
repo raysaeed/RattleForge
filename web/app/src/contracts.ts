@@ -14,6 +14,12 @@ export interface FunctionContract {
   /** Marked `#[total]`, which also means that it never panics. */
   ends: boolean;
   neverPanics: boolean;
+  /** Where its text is, from its first attribute to the end, and where its body starts. Without a body all are the same. */
+  from: number;
+  body: number;
+  to: number;
+  /** What it's a part of, such as `impl Stack`, or nothing. */
+  within: string;
 }
 
 export interface Fact {
@@ -133,8 +139,9 @@ export function readContracts(source: string): Contracts {
   }
 
   /** The rest of a function's signature, up to its body or its `;`. */
-  function signature(name: string, line: number, marks: Set<string>, whole: Set<string>, counts: boolean) {
-    const it: FunctionContract = { name, line, needs: [], keeps: [], ends: false, neverPanics: false };
+  function signature(name: string, line: number, marks: Set<string>, whole: Set<string>, counts: boolean, from: number) {
+    const within = blocks.findLast((block) => block.head)?.head ?? '';
+    const it: FunctionContract = { name, line, needs: [], keeps: [], ends: false, neverPanics: false, from, body: from, to: from, within };
     // A `panics_only_if` or a `total_if` takes the place of a mark, so with one of them nothing is said of it.
     let limited = false;
     let depth = 0;
@@ -145,7 +152,11 @@ export function readContracts(source: string): Contracts {
       if (depth === 0 && token.text === ';') break;
       if (token.text === '(' || token.text === '[' || token.text === '{') depth++;
       else if (token.text === ')' || token.text === ']' || token.text === '}') depth--;
-      else if (depth === 0 && CLAUSES.has(token.text)) {
+      else if (depth === 0 && token.text === 'for' && next()?.text.startsWith('"')) {
+        // An `asm fn` names its proof for a processor: `for "x86-64" { body }`.
+        take();
+        if (next()?.text === '{') place = afterClause(source, next()!.from);
+      } else if (depth === 0 && CLAUSES.has(token.text)) {
         let after = next();
         while (after && after.text !== '{' && (after.text === '*' || after.text === ':' || isWord(after))) after = next(after.to);
         if (after?.text !== '{') continue;
@@ -159,13 +170,35 @@ export function readContracts(source: string): Contracts {
     const partial = marks.has('partial');
     it.ends = !partial && !limited && (marks.has('total') || whole.has('total'));
     it.neverPanics = !limited && (it.ends || marks.has('never_panics') || (!partial && whole.has('never_panics')));
-    if (counts && (it.needs.length || it.keeps.length || it.neverPanics)) found.functions.push(it);
+    if (counts && (it.needs.length || it.keeps.length || it.neverPanics)) {
+      found.functions.push(it);
+      const open = next();
+      if (open?.text === '{' && source[place - 1] !== ';') {
+        it.body = open.from;
+        opening = { head: '', it };
+      }
+    }
   }
+
+  /** The braces that are open where the loop below is, and what the next one opens. */
+  const blocks: { head: string; it?: FunctionContract }[] = [];
+  let opening: (typeof blocks)[number] = { head: '' };
+  let headEnd = 0;
+  /** Where the thing that is being read starts, with its attributes and words like `pub`. */
+  let start = -1;
 
   const whole = new Set<string>();
   let marks = new Set<string>();
   for (let token = take(); token; token = take()) {
     const { text } = token;
+    if (start < 0) start = token.from;
+    if (text === '{') {
+      blocks.push(opening);
+      opening = { head: '' };
+    } else if (text === '}') {
+      const it = blocks.pop()?.it;
+      if (it) it.to = token.to;
+    } else if (text === ';' && token.from >= headEnd) opening = { head: '' };
     if (text === '#') {
       const inner = next()?.text === '!';
       if (inner) take();
@@ -173,12 +206,14 @@ export function readContracts(source: string): Contracts {
       const from = place;
       passGroup();
       const attribute = source.slice(from, place).replace(/\s+/g, '').slice(1, -1);
-      if (inner) whole.add(attribute);
-      else marks.add(attribute.replace(/\(.*$/, ''));
+      if (inner) {
+        whole.add(attribute);
+        start = -1;
+      } else marks.add(attribute.replace(/\(.*$/, ''));
       continue;
     }
     // (visibility and the words before `fn` keep the marks)
-    if (['pub', 'const', 'unsafe', 'async', 'safe'].includes(text)) {
+    if (['pub', 'const', 'unsafe', 'async', 'safe'].includes(text) || (text === 'asm' && next()?.text === 'fn')) {
       if (next()?.text === '(' && text === 'pub') passGroup();
       continue;
     }
@@ -190,11 +225,19 @@ export function readContracts(source: string): Contracts {
       passGroup();
     } else if (text === 'fn' && isWord(after)) {
       take();
-      signature(after!.text, lineAt(token.from), marks, whole, !mayBeLeftOut);
+      signature(after!.text, lineAt(token.from), marks, whole, !mayBeLeftOut, start);
       if (mayBeLeftOut && next()?.text === '{') passGroup();
     } else if (mayBeLeftOut && isWord(token)) {
       for (let part = next(); part && part.text !== ';' && part.text !== '{'; part = next()) take();
       if (next()?.text === '{') passGroup();
+    } else if ((text === 'impl' || text === 'trait') && blocks.every((block) => !block.it)) {
+      let end = after;
+      for (let depth = 0; end && (depth || (end.text !== '{' && end.text !== ';')); end = next(end.to)) {
+        if (end.text === '(' || end.text === '[') depth++;
+        else if (end.text === ')' || end.text === ']') depth--;
+      }
+      headEnd = end?.from ?? source.length;
+      opening = { head: source.slice(token.from, headEnd).trim().replace(/\s+/g, ' ') };
     } else if (text === 'ghost') {
       let open = after;
       while (open && open.text !== '{' && (isWord(open) || /^[:=(),&]$/.test(open.text))) open = next(open.to);
@@ -231,6 +274,7 @@ export function readContracts(source: string): Contracts {
       if (open?.text === '{') place = afterClause(source, open.from);
     }
     marks = new Set();
+    start = -1;
   }
   return found;
 }

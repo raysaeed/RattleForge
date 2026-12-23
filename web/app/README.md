@@ -12,6 +12,7 @@ An editor that compiles, runs and proves Rattle programs in the browser, with no
 | `src/proof.ts` | The Prove button and what it shows |
 | `src/prover.ts` | The one place that knows the prover, `../../tools/prover-wasm`. Nothing of it loads before the first proof |
 | `src/contracts.ts` | Reads what a program promises, for the list of what was proved. What it isn't sure of, it leaves out |
+| `src/picture.ts` | The picture of a proved function, for a post. Made only from a report that says proved, on this device |
 | `src/refusal.ts` | Turns the prover's words into plain ones with a line. Its own words are always there too |
 | `src/link.ts` | A program inside a link: how it is written, and how a link that anyone may have written is read |
 | `src/share.ts` | The Share button, its message, and what the page says of a link that doesn't open |
@@ -35,6 +36,7 @@ npm test                                        # colors, and every example agai
 CHROME=path/to/chrome npm run test:chrome       # the built page in a real browser, with times
 CHROME=path/to/chrome npm run test:proof        # proofs there, right and wrong ones, and what can go wrong
 CHROME=path/to/chrome npm run test:share        # links to programs, also long, damaged and nasty ones
+CHROME=path/to/chrome npm run test:picture     # the picture of a proof: when it may be had, what it says, its size
 npm run windows                                 # to release/RattleForge-windows.zip
 npm run dev                                     # while working on it
 ```

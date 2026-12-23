@@ -94,6 +94,20 @@
         <div id="whole-body"></div>
         <details id="whole-words" hidden><summary>The prover’s own words</summary><pre id="whole-text" tabindex="0"></pre></details>
       </section>
+      <section id="picture" aria-labelledby="picture-title" hidden>
+        <canvas id="picture-canvas" role="img" width="1200" height="675"></canvas>
+        <div>
+          <h3 id="picture-title">Show it to others</h3>
+          <p>A picture for a post. Add a share link to it, so that others can prove your code themselves.</p>
+          <label id="picture-choice">Function <select id="picture-function"></select></label>
+          <div class="buttons">
+            <button id="save-picture" class="ghost">Save picture</button>
+            <button id="copy-picture" class="ghost">Copy picture</button>
+            <button id="picture-share" class="ghost" popovertarget="share" aria-haspopup="dialog">Share link</button>
+          </div>
+          <p id="picture-said" role="status"></p>
+        </div>
+      </section>
     </div>
 
     <div role="tabpanel" id="pane-mistakes" aria-labelledby="tab-mistakes" hidden>

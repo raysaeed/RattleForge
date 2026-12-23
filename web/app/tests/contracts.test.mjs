@@ -16,7 +16,8 @@ const names = (source) => readContracts(source).functions.map(({ name }) => name
 
 test('a contract with all that a function can say', () => {
   const [half] = readContracts('/// ensures { no }\n#[total]\npub fn half<\'a, T: Fn(u8) -> [u8; 2]>(n: &\'a u32) -> u32\n    requires { n.now < 10 } requires small { "}" ≡ "}" }\n    ensures { {- } -} result * 2 ≤ n.now -- }\n    }\n{ let c = \'{\'; "ensures { x }"; n / 2 }').functions;
-  assert.deepEqual({ ...half, keeps: half.keeps.length }, { name: 'half', line: 3, needs: ['n.now < 10', '"}" ≡ "}"'], keeps: 1, ends: true, neverPanics: true });
+  const { name, line, needs, keeps, ends, neverPanics } = half;
+  assert.deepEqual({ name, line, needs, keeps: keeps.length, ends, neverPanics }, { name: 'half', line: 3, needs: ['n.now < 10', '"}" ≡ "}"'], keeps: 1, ends: true, neverPanics: true });
 });
 
 test('marks', () => {
@@ -24,6 +25,18 @@ test('marks', () => {
   assert.deepEqual(read('#![total]\nfn a() {}\n#[partial] fn b() {}\n#[partial] #[never_panics] fn c() {}\nfn d() panics_only_if { x } {}'), [['a', true, true], ['c', false, true]]);
   assert.deepEqual(read('#![total(derives)]\nfn a() {}'), []);
   assert.deepEqual(read('#[inline]\nfn a() {}\n#[total]\nstruct S;\nfn b() {}'), []);
+});
+
+test('where the text of a function is', () => {
+  const texts = (source) => readContracts(source).functions.map(({ name, from, body, to, within }) => [name, source.slice(from, body), source.slice(body, to), within]);
+  assert.deepEqual(texts('#![total]\n/// Doc\n#[inline]\n// why\npub(crate) const fn a() ensures { x } { if b { "}" } else { \'{\' } }\nfn c() {}'), [
+    ['a', '#[inline]\n// why\npub(crate) const fn a() ensures { x } ', '{ if b { "}" } else { \'{\' } }', ''], ['c', 'fn c() ', '{}', '']]);
+  assert.deepEqual(texts('struct S;\nimpl<T: Fn() -> [u8; 2]>\n  Tr for S<T> { const N: u8 = { 1 }; fn a(&self) ensures { x } { m!{ } } }\nfn b() ensures { y } { fn d() ensures { z } {} prove! { {- } -} w } }\ntrait Q { fn e() ensures { v }; fn f() ensures { u } {} }'), [
+    ['a', 'fn a(&self) ensures { x } ', '{ m!{ } }', 'impl<T: Fn() -> [u8; 2]> Tr for S<T>'],
+    ['b', 'fn b() ensures { y } ', '{ fn d() ensures { z } {} prove! { {- } -} w } }', ''],
+    ['d', 'fn d() ensures { z } ', '{}', ''],
+    ['e', '', '', 'trait Q'], ['f', 'fn f() ensures { u } ', '{}', 'trait Q']]);
+  assert.deepEqual(texts('type A = impl B;\nfn a() ensures { x } {}')[0][3], '');
 });
 
 test('what may not be in the program is left out', () => {
@@ -50,6 +63,14 @@ test('every contract of Rattle’s own test programs, but for macros and closure
   for (const file of files) {
     const source = readFileSync(repo + file, 'utf8');
     const { functions, hidden } = readContracts(source);
+    // Each has its whole text: it starts where a line's code does, and ends with the brace that upstream's style puts below its first letter.
+    for (const { name, from, body, to } of functions) {
+      if (body === to) continue;
+      const lines = source.slice(from, to).split('\n');
+      const indent = /[^\n]*$/.exec(source.slice(0, from))[0];
+      assert.match(indent, /^ *$/, `${file}: ${name}`);
+      assert(source[body] === '{' && (source.slice(body, to).includes('\n') ? lines.at(-1) === `${indent}}` : source[to - 1] === '}'), `${file}: ${name}`);
+    }
     const listed = functions.reduce((sum, { keeps }) => sum + keeps.length, 0);
     // Upstream's style puts each clause of a function on a line of its own, indented by four or eight.
     const there = source.match(/^(?: {4}| {8})ensures\b.*\{/gm)?.length ?? 0;
