@@ -4,6 +4,7 @@
 // What works with no internet, newer versions, and installing. sw.js keeps the page's own files, one whole
 // version at a time. The prover keeps its own, and only once somebody asked for it, as they are large.
 
+import { createProgress } from './progress.ts';
 import { PRIVATE, PROVER_CHANGED, getProver, heldParts, isProving, lacksRoom, missing, type Held } from './prover.ts';
 import * as store from './store.ts';
 
@@ -49,6 +50,8 @@ export function createOffline({ ready, save }: { ready: Promise<unknown>; save: 
 
   // The menu
 
+  const progress = createProgress($('offline-progress'));
+
   function say(id: string, text: string, yes = false) {
     $(id).textContent = text;
     $(id).classList.toggle('yes', yes);
@@ -76,7 +79,7 @@ export function createOffline({ ready, save }: { ready: Promise<unknown>; save: 
     }[kept];
     $('offline-note').textContent = words;
     if (!words && kept === 'yes' && !await navigator.storage?.persisted?.().catch(() => true)) {
-      $('offline-note').textContent = 'If this device runs out of space, the browser may clear this and your programs. Keep a copy of what matters.';
+      $('offline-note').textContent = 'If this device runs out of space, the browser may clear this and your programs. Save what matters to a file.';
     }
     $('offline-note').hidden = !$('offline-note').textContent;
   }
@@ -135,7 +138,12 @@ export function createOffline({ ready, save }: { ready: Promise<unknown>; save: 
       const result = await (await getProver()).prepare({
         whole: part === 'library',
         signal: current.signal,
-        onDownload: (done, total) => say(row, done < total ? `${megabytes(done - first)} of ${megabytes(total - first)} MB` : 'Almost there'),
+        onDownload(done, total) {
+          if (done < total) progress.show(done - first, total - first);
+          else progress.hide();
+          const words = done < total ? 'Downloading' : 'Getting it ready';
+          if ($(row).textContent !== words) say(row, words);
+        },
       });
       if (result.outcome === 'broke') {
         console.error(result.message);
@@ -153,6 +161,7 @@ export function createOffline({ ready, save }: { ready: Promise<unknown>; save: 
       problem = words ?? 'The prover didn’t load. Check your connection, then try again.';
     }
     getting = null;
+    progress.hide();
     const hadFocus = document.activeElement === $('stop-prover');
     await sayProve();
     await sayNote(problem);

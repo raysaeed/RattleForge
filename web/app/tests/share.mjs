@@ -9,7 +9,7 @@
 
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -232,7 +232,7 @@ if (process.env.PART !== 'proof') {
     assert.equal(await title(page), nasty.slice(0, 60));
     assert.equal(await page.locator('main img:not(.cm-widgetBuffer), main script, #top img').count(), 0);
     assert.equal(await page.locator('.cm-specialChar').count(), 2, 'signs that turn the text around show as dots');
-    await page.locator('#files button').filter({ hasText: 'Proofs' }).click();
+    await page.locator('#files .tab').filter({ hasText: 'Proofs' }).click();
     assert.match(await code(page), /^-- <img/);
     await page.click('#keep');
     await page.click('#programs-button');
@@ -247,7 +247,7 @@ if (process.env.PART !== 'proof') {
     await page.click('#new-program');
     const lengths = [];
     // Letters by chance hardly get shorter. Real code does, to about a third.
-    for (const [bytes, words] of [[1500, /^It’s a long link, 2,\d{3} characters\. If an app doesn’t open it, paste it into a browser\.$/m], [4500, /^It’s a long link, 6,\d{3} characters\. X won’t make it clickable/m], [23_000, /^It’s a long link, 30,\d{3} characters/m]]) {
+    for (const [bytes, words] of [[1500, /^It’s a long link, 2,\d{3} characters\. If an app doesn’t open it, paste it into a browser\.$/m], [4500, /^It’s a long link, 6,\d{3} characters\. If an app/m], [23_000, /^It’s a long link, 30,\d{3} characters/m]]) {
       const text = `// ${randomBytes(bytes).toString('base64')}\n`;
       await write(page, text);
       const address = await linkOf(page);
@@ -274,6 +274,138 @@ if (process.env.PART !== 'proof') {
     return `links of ${lengths.join(', ')} characters open`;
   });
 
+  await check('how links work is there for who asks', async () => {
+    const page = await visit();
+    await page.click('#share-button');
+    const how = page.locator('#how-links');
+    assert.equal(await how.locator('ul').isVisible(), false);
+    assert.match(await page.locator('#share').innerText(), /Anyone with this link can see your code\./);
+    await how.locator('summary').click();
+    assert.deepEqual(await how.locator('li').allInnerTexts(), [
+      'Your code is inside the link. Nothing is uploaded.',
+      'The link is a snapshot. If you change your code, share a new link.',
+      'Links hold up to about 2,200 lines. For bigger code, use Save to a file instead.',
+    ]);
+    await shot(page, 'how-links-work');
+    const [file] = await Promise.all([page.waitForEvent('download'), how.locator('button').click()]);
+    assert.equal(file.suggestedFilename(), 'Halfway.rattleforge.json');
+    await page.context().close();
+  });
+
+  const FILES = { 'specs/Lib.antt': '-- specs ⦃x⦄\n', 'proofs/Invariants.antt': '-- invariants\n', 'proofs/Lib.antt': '-- proofs\n' };
+  const big = `// ${randomBytes(26_000).toString('base64')}\n`;
+  const fromMenu = async (page, button) => {
+    await page.click('#more-button');
+    const [file] = await Promise.all([page.waitForEvent('download'), page.click(button)]);
+    return { name: file.suggestedFilename(), path: await file.path() };
+  };
+  const pick = async (page, files) => {
+    await page.click('#more-button');
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('#open-file')]);
+    await chooser.setFiles(files);
+  };
+  const all = async (page) => {
+    const found = { name: await title(page), stdin: await page.inputValue('#stdin') };
+    const tabs = page.locator('#files .tab');
+    for (let at = 0; at < await tabs.count(); at++) {
+      await tabs.nth(at).click();
+      found[await tabs.nth(at).textContent()] = await code(page);
+    }
+    await tabs.first().click();
+    return found;
+  };
+
+  await check('a program goes to a file with all of its parts, and comes back on another device', async () => {
+    const page = await visit(await link(HELLO, { name: 'All: of/it', stdin: '4\n2', files: FILES }));
+    await titled(page, 'All: of/it');
+    const was = await all(page);
+    assert.deepEqual(was, { name: 'All: of/it', stdin: '4\n2', Program: HELLO, Specs: FILES['specs/Lib.antt'], Invariants: FILES['proofs/Invariants.antt'], Proofs: FILES['proofs/Lib.antt'] });
+    const file = await fromMenu(page, '#more .save-file');
+    assert.equal(file.name, 'All of it.rattleforge.json');
+    const other = await visit();
+    await other.evaluate(() => navigator.serviceWorker.ready);
+    await other.context().setOffline(true);
+    await pick(other, { name: file.name, mimeType: 'application/json', buffer: readFileSync(file.path) });
+    await titled(other, 'All: of/it');
+    assert.deepEqual(await all(other), was);
+    await other.waitForTimeout(800);
+    assert.deepEqual(await other.evaluate(() => [document.body.dataset.state, document.body.dataset.proof, document.getElementById('output').textContent]), ['ready', 'idle', '']);
+    assert.equal(await other.evaluate(() => document.getElementById('seal-text').textContent.trim()), 'Not proved yet');
+    assert.equal(await other.locator('#saved').textContent(), 'Saved on this device');
+    // Picked again, it is the same program. With the reader's own changes, those stay, and the file gets a free name.
+    await pick(other, file.path);
+    await other.waitForTimeout(300);
+    assert.equal(await title(other), 'All: of/it');
+    await write(other, '// mine\n');
+    await pick(other, file.path);
+    await titled(other, 'All: of/it 2');
+    await open(other, 'All: of/it');
+    assert.equal(await code(other), '// mine\n');
+    await other.context().setOffline(false);
+    await other.reload();
+    await ready(other);
+    await open(other, 'All: of/it 2');
+    assert.deepEqual({ ...await all(other), name: 'All: of/it' }, was);
+    await other.context().close();
+    await page.context().close();
+  });
+
+  await check('a program that is too long for a link goes to a file', async () => {
+    const page = await visit();
+    await page.click('#programs-button');
+    await page.click('#new-program');
+    await write(page, big);
+    await page.click('#share-button');
+    await page.waitForSelector('#share-too-long:visible');
+    const [file] = await Promise.all([page.waitForEvent('download'), page.click('#share-too-long .save-file')]);
+    const other = await visit();
+    await pick(other, await file.path());
+    await titled(other, 'My program');
+    // (the editor draws only a part of so long a line)
+    const again = await fromMenu(other, '#more .save-file');
+    assert.equal(JSON.parse(readFileSync(again.path)).program, big);
+    assert.equal(readFileSync(again.path, 'utf8'), readFileSync(await file.path(), 'utf8'));
+    await other.context().close();
+    await page.context().close();
+  });
+
+  await check('a plain Rattle file, and files that don’t open', async () => {
+    const page = await visit();
+    const buffer = (text) => Buffer.from(text);
+    await pick(page, { name: 'hello world.rt', mimeType: '', buffer: buffer(HELLO.replaceAll('\n', '\r\n')) });
+    await titled(page, 'hello world');
+    assert.equal(await code(page), HELLO);
+    const before = await saved(page);
+    const good = JSON.stringify({ rattleforge: 1, name: 'a', program: 'b', input: '', files: {} });
+    for (const [file, words] of [
+      [{ name: 'a.rattleforge.json', buffer: buffer(good.slice(0, -9)) }, 'This file isn’t complete'],
+      [{ name: 'a.rattleforge.json', buffer: buffer(good.replace('1', '2')) }, 'This file needs a newer RattleForge'],
+      [{ name: 'photo.jpg', buffer: randomBytes(5000) }, 'This isn’t a RattleForge file'],
+      [{ name: 'notes.txt', buffer: buffer('milk') }, 'This isn’t a RattleForge file'],
+      [{ name: 'film.mp4', buffer: Buffer.alloc(30_000_000) }, 'This file is too large'],
+    ]) {
+      await pick(page, { mimeType: '', ...file });
+      await page.waitForFunction(() => document.getElementById('link-trouble').matches(':popover-open'));
+      assert.equal(await page.locator('#link-title').textContent(), words);
+      if (file.name === 'photo.jpg') await shot(page, 'not-a-file');
+      await page.keyboard.press('Enter');
+      assert.deepEqual([await title(page), await saved(page)], ['hello world', before]);
+    }
+    await page.context().close();
+  });
+
+  await check('a file that somebody made up is only text', async () => {
+    const page = await visit();
+    const nasty = '<img src=x onerror=alert(1)>';
+    await pick(page, { name: 'x.json', mimeType: '', buffer: Buffer.from(JSON.stringify({ rattleforge: 1, id: 'example-halfway', name: `${nasty}\u202e`, program: `// ${nasty}\n`, input: nasty, files: {} })) });
+    await titled(page, nasty);
+    assert.equal(await page.locator('main img:not(.cm-widgetBuffer), #top img').count(), 0);
+    assert.equal(await about(page), 'Your own program');
+    await open(page, 'Halfway');
+    assert.notEqual(await code(page), `// ${nasty}\n`);
+    await page.context().close();
+  });
+
   for (const width of [320, 390]) {
     await check(`${width} pixels wide`, async () => {
       const page = await visit(await link(HELLO, { stdin: '1' }), { viewport: { width, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
@@ -287,6 +419,13 @@ if (process.env.PART !== 'proof') {
       await linkOf(page);
       for (const id of ['share', 'copy-link', 'share-notes']) assert(await fits(id), id);
       await shot(page, `phone-${width}-message`);
+      await page.locator('#how-links summary').tap();
+      for (const id of ['share', 'how-links']) assert(await fits(id), id);
+      await shot(page, `phone-${width}-how`);
+      await page.keyboard.press('Escape');
+      await page.click('#more-button');
+      for (const id of ['more', 'open-file']) assert(await fits(id), id);
+      await shot(page, `phone-${width}-menu`);
       await page.context().close();
     });
   }
@@ -327,7 +466,7 @@ if (process.env.PART !== 'page') {
     let address = '';
     for (const one of name) {
       await open(from, one);
-      const files = await from.locator('#files button').allTextContents();
+      const files = await from.locator('#files .tab').allTextContents();
       if (!files.includes('Invariants')) continue;
       address = await linkOf(from);
       assert.match(await from.locator('#share-notes').innerText(), /It also holds your proof files\./);
@@ -339,7 +478,7 @@ if (process.env.PART !== 'page') {
     await page.goto(address);
     await ready(page);
     assert.equal(await about(page), 'Shared with you');
-    assert.deepEqual(await page.locator('#files button').allTextContents(), ['Program', 'Invariants']);
+    assert.deepEqual(await page.locator('#files .tab').allTextContents(), ['Program', 'Invariants']);
     await page.waitForTimeout(1500);
     assert.equal(await page.evaluate(() => document.body.dataset.proof), 'idle');
     await page.click('#prove');

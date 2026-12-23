@@ -264,10 +264,10 @@ if (process.env.PART !== 'page') {
     const said = Number((await note(page)).match(/(\d+) MB/)[1]);
     await page.focus('#welcome-prove');
     await page.keyboard.press('Enter');
-    await page.waitForFunction(() => /of \d+ MB/.test(document.getElementById('proof-detail').textContent));
+    await page.waitForFunction(() => /of \d+ MB/.test(document.querySelector('#proof-progress .count').textContent));
     assert(!await shows(page));
     assert.equal(await at(page), 'cancel-proof');
-    const total = Number((await page.locator('#proof-detail').textContent()).match(/of (\d+) MB/)[1]);
+    const total = Number((await page.locator('#proof-progress .count').textContent()).match(/of (\d+) MB/)[1]);
     assert.equal(total, said);
     await page.waitForFunction(() => !document.getElementById('prove').hidden, null, { timeout: 110000 });
     assert.equal(await page.evaluate(() => document.body.dataset.proof), 'open');

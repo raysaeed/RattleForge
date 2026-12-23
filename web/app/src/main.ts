@@ -9,6 +9,7 @@ import { createLessons } from './lesson-panel.ts';
 import { missing } from './prover.ts';
 import { createOffline } from './offline.ts';
 import { ENOUGH_MEMORY, createProof, nameOf } from './proof.ts';
+import { createFiles } from './file.ts';
 import { createShare } from './share.ts';
 import { createPicture } from './picture.ts';
 import * as store from './store.ts';
@@ -512,18 +513,23 @@ function toast(text: string, onUndo: () => void) {
 
 // The page
 
+/** What each change to the program or its files brings with it. */
+function edited() {
+  delete document.body.dataset.next;
+  saveSoon();
+  proof.changed();
+  lessons.update();
+}
+
 const editor = createEditor({
   parent: $('code'),
   onChange(file, text) {
-    delete document.body.dataset.next;
     if (file === MAIN) {
       program.text = text;
       checkLater(600);
     } else if (text.trim()) program.files[file] = text;
     else delete program.files[file];
-    saveSoon();
-    proof.changed();
-    lessons.update();
+    edited();
   },
   onCursor(line, column) {
     $('cursor').textContent = `Line ${line}, column ${column}`;
@@ -555,23 +561,56 @@ function showFile(file: string) {
   listFiles();
 }
 
+/** The file that the open question is about. */
+let leaving = '';
+
+/** Asks first where the reader would lose something: any text but the one that the file starts with. */
+function askToRemove(file: string) {
+  const text = program.files[file]?.trim();
+  if (!text || text === FILE_KINDS[file].start.trim()) return removeFile(file);
+  leaving = file;
+  $('remove-title').textContent = `Remove ${nameOf(file)}?`;
+  $('remove-file').showPopover();
+}
+
+function removeFile(file: string) {
+  const { id } = program;
+  const text = program.files[file];
+  editor.remove(file);
+  delete program.files[file];
+  edited();
+  listFiles();
+  ($('add-file').hidden ? document.querySelector<HTMLButtonElement>('#files .tab')! : $('add-file')).focus();
+  if (text) toast(`${nameOf(file)} is removed.`, () => { if (program.id === id && !program.files[file]) writeFile(file, text); });
+}
+
 function listFiles() {
   const shown = editor.shown();
   const files = Object.keys(FILE_KINDS).filter((file) => file === shown || program.files[file]);
   $('files').replaceChildren(...[MAIN, ...files].map((file) => {
     const button = document.createElement('button');
+    button.className = 'tab';
     button.textContent = nameOf(file);
     button.setAttribute('aria-pressed', String(file === shown));
     button.onclick = () => {
       showFile(file);
       editor.view.focus();
     };
-    return button;
+    if (file === MAIN) return button;
+    const remove = document.createElement('button');
+    remove.className = 'remove';
+    remove.setAttribute('aria-label', `Remove ${nameOf(file)}`);
+    remove.innerHTML = '<svg class="i" aria-hidden="true"><use href="#i-close"/></svg>';
+    remove.onclick = () => askToRemove(file);
+    const both = document.createElement('span');
+    both.className = 'file';
+    both.append(button, remove);
+    return both;
   }));
   const left = Object.entries(FILE_KINDS).filter(([file]) => !files.includes(file));
   $('add-file').hidden = !left.length;
   fitHead();
-  $('files').querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  ($('files').querySelector('.file:has([aria-pressed=true])') ?? $('files').firstElementChild)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   $('file-kinds').replaceChildren(...left.map(([file, { about, start }]) => {
     const item = document.createElement('li');
     const button = document.createElement('button');
@@ -656,14 +695,35 @@ const share = createShare({
   open: (shared) => open({ ...shared, id: crypto.randomUUID() }, true),
   leave: () => { if (visiting) open(store.lastOpen()); },
 });
+createFiles({
+  current: () => program,
+  open(found) {
+    saveNow();
+    // Opened twice, or on the device that it was saved on, it's the same program still.
+    const same = store.own().find((one) => one.name === found.name && one.text === found.text && one.stdin === found.stdin && store.sameFiles(one.files, found.files));
+    const next = same ?? { ...found, id: crypto.randomUUID(), name: store.freeName(found.name) };
+    if (!same) store.save(next);
+    if (next.id !== program.id) open(next);
+  },
+  trouble: share.trouble,
+});
 $('keep').onclick = () => {
   keep();
   editor.view.focus();
 };
 
-for (const button of document.querySelectorAll<HTMLButtonElement>('#more .about-open')) button.onclick = () => {
+for (const button of document.querySelectorAll<HTMLButtonElement>('#more [data-opens]')) button.onclick = () => {
   $('more').hidePopover();
-  $('about-page').showPopover();
+  $(button.dataset.opens!).showPopover();
+};
+$('how-lessons').onclick = () => {
+  $('how-page').hidePopover();
+  lessons.start();
+};
+
+$('remove-go').onclick = () => {
+  $('remove-file').hidePopover();
+  removeFile(leaving);
 };
 
 $('files').addEventListener('scroll', fadeFiles, { passive: true });

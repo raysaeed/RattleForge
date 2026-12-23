@@ -192,7 +192,7 @@ await part('prove', async (it) => {
     await open(page, 'Split the bill');
     await menu(page);
     await page.click('#get-prover');
-    await page.waitForFunction(() => [...document.querySelectorAll('#offline dd')].some((one) => /^\d+ of/.test(one.textContent)), null, { timeout: 60000 });
+    await page.waitForFunction(() => /^\d+ of 141 MB$/.test(document.querySelector('#offline-progress .count').textContent), null, { timeout: 60000 });
     await close(page);
     await page.click('#prove');
     await page.waitForFunction(() => document.body.dataset.proof === 'work', null, { timeout: 90000 });
@@ -212,10 +212,13 @@ await part('prove', async (it) => {
     await open(page, 'Maze');
     await menu(page);
     await page.click('#get-prover');
-    await page.waitForFunction(() => [...document.querySelectorAll('#offline dd')].some((one) => Number(/^(\d+) of/.exec(one.textContent)?.[1]) > 30), null, { timeout: 60000 });
+    await page.waitForFunction(() => Number(/^(\d+) of 141 MB$/.exec(document.querySelector('#offline-progress .count').textContent)?.[1]) > 30, null, { timeout: 60000 });
+    assert.equal(await text(page, 'offline-prove'), 'Downloading');
+    assert(await page.locator('#offline-progress .bar').isVisible());
     await shot(page, 'menu-getting');
     await page.click('#stop-prover');
     await page.waitForFunction(() => /is here$/.test(document.getElementById('offline-prove').textContent));
+    assert.equal(await page.locator('#offline-progress').isVisible(), false);
     const said = await rows(page);
     assert.match(said, /^\d+ of 141 MB is here \| Needs 149 MB first$/);
     const before = it.requests.filter(({ path }) => path.endsWith('.zst')).length;
@@ -251,7 +254,7 @@ await part('prove', async (it) => {
     const had = it.requests.filter(({ path }) => path.endsWith('.zst')).length;
     await menu(page);
     await page.click('#get-library');
-    await page.waitForFunction(() => Number(/^(\d+) of 149 MB$/.exec(document.getElementById('offline-library').textContent)?.[1]) > 20, null, { timeout: 60000 });
+    await page.waitForFunction(() => Number(/^(\d+) of 149 MB$/.exec(document.querySelector('#offline-progress .count').textContent)?.[1]) > 20, null, { timeout: 60000 });
     assert.equal(await text(page, 'offline-prove'), 'Works offline');
     await untilRows(page, /^Works offline$/);
     assert(!await page.locator('#get-library').isVisible());

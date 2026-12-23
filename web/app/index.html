@@ -23,6 +23,8 @@
 <header>
   <h1><span class="tile"><svg viewBox="0 0 20 30" aria-hidden="true"><use href="#rattle"/></svg></span><span class="word">RattleForge</span> <span class="beta">Beta</span></h1>
   <button id="programs-button" class="pill" popovertarget="programs" aria-haspopup="dialog"><svg class="i yellow" aria-hidden="true"><use href="#i-grid"/></svg>Programs<svg class="i small" aria-hidden="true"><use href="#i-down"/></svg></button>
+  <button class="pill help-link" popovertarget="about-page" aria-haspopup="dialog">About</button>
+  <button class="pill help-link" popovertarget="how-page" aria-haspopup="dialog">How to use</button>
   <span class="gap"></span>
   <button id="unproved" class="pill" popovertarget="unproved-note"><svg class="i open" aria-hidden="true"><use href="#i-seal"/></svg><svg class="i done" aria-hidden="true"><use href="#i-proved"/></svg><span id="seal-text">Not proved</span></button>
   <button id="more-button" class="pill round" popovertarget="more" aria-label="Menu"><svg class="i" aria-hidden="true"><use href="#i-menu"/></svg></button>
@@ -114,6 +116,7 @@
         <span class="tile big" aria-hidden="true"><svg viewBox="0 0 20 30"><use href="#rattle"/></svg></span>
         <div>
           <p id="proof-status" role="status"></p>
+          <div id="proof-progress" hidden></div>
           <p id="proof-detail"></p>
         </div>
       </div>
@@ -129,6 +132,7 @@
           <span class="tile big" aria-hidden="true"><svg viewBox="0 0 20 30"><use href="#rattle"/></svg></span>
           <div>
             <p id="whole-status" role="status"></p>
+            <div id="whole-progress" hidden></div>
             <p id="whole-detail"></p>
           </div>
         </div>
@@ -157,7 +161,7 @@
     </div>
 
     <div role="tabpanel" id="pane-input" aria-labelledby="tab-input" hidden>
-      <label for="stdin">The program gets all of this when it starts, as if you had typed it.</label>
+      <label for="stdin">What your program reads while it runs. Fill it in before you press Run. Most programs don’t need it.</label>
       <textarea id="stdin" spellcheck="false" placeholder="Nothing yet"></textarea>
     </div>
   </section>
@@ -216,11 +220,26 @@
     <div class="link"><input id="share-link" readonly aria-label="Link to this program"><button id="copy-link" class="go" aria-live="polite" autofocus>Copy link</button></div>
     <p>Anyone with this link can see your code.</p>
     <div id="share-notes"></div>
+    <details id="how-links">
+      <summary>How do links work?</summary>
+      <ul>
+        <li>Your code is inside the link. Nothing is uploaded.</li>
+        <li>The link is a snapshot. If you change your code, share a new link.</li>
+        <li>Links hold up to about 2,200 lines. For bigger code, use <button class="save-file">Save to a file</button> instead.</li>
+      </ul>
+    </details>
   </div>
   <div id="share-too-long" hidden>
     <h3>Too long for a link</h3>
-    <p>The program is inside the link itself, and browsers don’t show links this long. Share a smaller program, or copy the code and send that.</p>
+    <p>The program is inside the link itself, and browsers don’t show links this long. Save it to a file and send that instead. Others open it with Open a file, in the menu.</p>
+    <button class="go save-file">Save to a file</button>
   </div>
+</div>
+
+<div id="remove-file" popover role="dialog" aria-labelledby="remove-title" aria-describedby="remove-detail">
+  <h3 id="remove-title"></h3>
+  <p id="remove-detail">What’s written in it goes too.</p>
+  <div class="row"><button class="ghost" popovertarget="remove-file" popovertargetaction="hide" autofocus>Keep it</button><button id="remove-go" class="ghost">Remove</button></div>
 </div>
 
 <div id="link-trouble" popover role="dialog" aria-labelledby="link-title" aria-describedby="link-detail">
@@ -234,12 +253,20 @@
   <section id="site">
     <h2>RattleForge</h2>
     <div class="row">
-      <button class="ghost about-open" aria-haspopup="dialog">About</button>
+      <button class="ghost" data-opens="about-page" aria-haspopup="dialog">About</button>
+      <button class="ghost" data-opens="how-page" aria-haspopup="dialog">How to use</button>
       <a class="ghost" href="./privacy.html">Privacy and disclaimer</a>
       <a class="ghost" href="./licenses.html">Licenses</a>
     </div>
     <p>An independent project, not made or endorsed by Anthropic. © 2026 Ray Saeed. Open source under Apache 2.0.</p>
   </section>
+  <h2>This program</h2>
+  <div class="row">
+    <button class="ghost save-file">Save to a file</button>
+    <button id="open-file" class="ghost">Open a file</button>
+    <input id="file-picker" type="file" aria-label="File to open" hidden>
+  </div>
+  <p>The file holds all of it: your code, proof files and input. Keep it as a backup, or open it on another device.</p>
   <h2 id="settings-title">Settings</h2>
   <h3>Offline</h3>
   <dl id="offline">
@@ -247,6 +274,7 @@
     <dt>Prove</dt><dd id="offline-prove" role="status"></dd>
     <dt id="offline-library-name" hidden>Library check</dt><dd id="offline-library" role="status" hidden></dd>
   </dl>
+  <div id="offline-progress" hidden></div>
   <p id="offline-note" hidden></p>
   <div class="row">
     <button id="get-prover" class="ghost" hidden>Make Prove work offline</button>
@@ -271,8 +299,31 @@
   <p id="removed" role="status"></p>
   <div id="site-again">
     <h3>About</h3>
-    <div class="row"><button class="ghost about-open" aria-haspopup="dialog">About RattleForge</button></div>
+    <div class="row"><button class="ghost" data-opens="about-page" aria-haspopup="dialog">About RattleForge</button> <button class="ghost" data-opens="how-page" aria-haspopup="dialog">How to use</button></div>
   </div>
+</div>
+
+<div id="how-page" popover role="dialog" aria-labelledby="how-title">
+  <button class="quiet" popovertarget="how-page" popovertargetaction="hide" aria-label="Close" autofocus><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button>
+  <h2 id="how-title">How to use</h2>
+  <ol>
+    <li><h3>Pick a program</h3><p>Open Programs and choose Halfway, or press New program and write your own.</p></li>
+    <li><h3>Press Run</h3><p>It tries your code once and shows what it prints.</p></li>
+    <li><h3>Press Prove</h3><p>It checks that your code keeps its promises for every input. A promise is a line like <code>ensures { result ≤ price }</code>. The first time, Prove downloads 141 MB.</p></li>
+    <li><h3>Fix what it finds</h3><p>If something isn’t proved, you see the line and the reason. Change it, then press Prove again.</p></li>
+    <li><h3>Share it</h3><p>Press Share for a link. Anyone with this link can see your code. For bigger code or a backup, use Save to a file in the menu.</p></li>
+  </ol>
+  <p>Proofs work best on a computer, in Chrome or Edge.</p>
+  <button id="how-lessons" class="go">Start the lessons</button>
+  <h3>What are the tabs?</h3>
+  <ul>
+    <li><b>Program:</b> your code and its promises. Run uses only this one.</li>
+    <li><b>Specs:</b> definitions of your own that your promises can use.</li>
+    <li><b>Invariants:</b> what is true each time a loop starts a turn.</li>
+    <li><b>Proofs:</b> steps that you prove by hand when the prover gets stuck.</li>
+    <li><b>Input:</b> what your program reads while it runs. Fill it in before you press Run. Most programs don’t need it.</li>
+  </ul>
+  <p>Many programs only need Program. The + button above your code adds Specs, Invariants and Proofs, and the x on a tab removes it.</p>
 </div>
 
 <div id="about-page" popover role="dialog" aria-labelledby="about-title">
@@ -283,11 +334,12 @@
   <h3>What does Prove do?</h3>
   <p>Run tries your code once. Prove checks that your code keeps its promises for every input.</p>
   <h3>Is my code private?</h3>
-  <p>Yes. It stays on your device unless you share a link.</p>
+  <p>Yes. It stays on your device unless you share it.</p>
   <h3>Is it finished?</h3>
   <p>No, it’s a beta, and Rattle is a research preview, so expect some bugs.</p>
   <h3>Who made it?</h3>
   <p><a href="https://raysaeed.com" target="_blank" rel="noopener">Ray Saeed</a>, with Claude and Neon, and tested with Hermes. It isn’t made or endorsed by Anthropic.</p>
+  <p><a href="https://x.com/RaySaeedTech" target="_blank" rel="noopener noreferrer">Follow me on X</a></p>
   <p>© 2026 Ray Saeed. Open source under Apache 2.0.</p>
   <p class="links"><a href="./privacy.html">Privacy and disclaimer</a> <a href="./licenses.html">Licenses</a></p>
 </div>

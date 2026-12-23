@@ -20,6 +20,8 @@ Prove does the first. Then "Check the library code too" offers the second, which
 | `src/picture.ts` | The picture of a proved function, for a post. Made only from a report that says proved, on this device |
 | `src/refusal.ts` | Turns the prover's words into plain ones with a line. Its own words are always there too |
 | `src/link.ts` | A program inside a link: how it is written, and how a link that anyone may have written is read |
+| `src/file.ts` | A program in a file: Save to a file, Open a file, and how a file that anyone may have written is read |
+| `src/progress.ts` | The bar of a download, with its megabytes counting up |
 | `src/share.ts` | The Share button, its message, and what the page says of a link that doesn't open |
 | `src/lessons.ts` | What the five lessons say, their programs, and what ends each step |
 | `src/lesson-panel.ts`, `src/lessons.css` | Shows them above the code, and keeps the reader's place |
@@ -69,6 +71,10 @@ A program from a link is on screen and nowhere else until the reader changes it 
 
 A link leads to the address that the page was opened at. For a copy that people run on their own PC, build with `VITE_SITE=https://the.site/`, and its links lead there.
 
+## Programs in files
+
+"Save to a file" in the menu downloads the program that is open, with its name, code, specs, invariants, proofs and input, as JSON that a person can read. What was proved isn't in it. "Open a file" makes it one of the reader's programs, under a name that is still free, so it changes no other. It neither runs nor is proved until they press the button. Files can be up to 10 MB, and a plain `.rt` file opens too. Nothing of this leaves the device.
+
 ## The first visit, and the lessons
 
 Who has never used the page sees the first of `src/examples.ts`, Halfway, and a welcome where the output will be, or above the code on a phone. It says what the page is, and leads to the example's proof or to the lessons. The first Run, Prove or lesson ends it, and so does opening another program or coming back later: a first visit is one without `rattleforge.open`. Who comes by a share link sees the shared program, and the welcome offers to prove that one. Everyone else gets the program that was open last. A lesson's program has an id that starts with `lesson-`. Its changed copy is kept beside the reader's programs, and never shows among them. `rattleforge.lessons` holds the step of each lesson, which are done, and the program to go back to.
@@ -96,4 +102,4 @@ Each step has a worker of its own, which ends with it, so its memory is free aga
 
 Before a download, the page asks the browser whether it has room for the part that is needed now, and says so if not. `navigator.storage.estimate` alone won't do: Chromium 158 says 10 GB there, also in a private window that has far less. So the page also asks for an empty file of that size, and drops it. Browsers set their limits [by the size of the disk](https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria) and not by what is free on it, so none of this is exact. The reader can try anyway, and a disk that is full all the same ends the download with words of its own.
 
-A program's crate is always called `program`. Its other files are `specs/Lib.antt`, `proofs/Invariants.antt` and `proofs/Lib.antt`. Without the last one, the prover tries the library's tactic on each goal.
+A program's crate is always called `program`. Its other files are `specs/Lib.antt`, `proofs/Invariants.antt` and `proofs/Lib.antt`. Without the last one, the prover tries the library's tactic on each goal. The page shows them as Specs, Invariants and Proofs. A new program has none, + Proofs adds one, and the x on its tab removes it. That asks first, unless the file still has its starting text, and can be undone.

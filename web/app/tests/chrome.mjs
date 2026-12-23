@@ -259,10 +259,10 @@ await check('the keyboard alone', async () => {
   await page.waitForFunction(() => document.body.dataset.state === 'ready');
   const at = () => page.evaluate(() => document.activeElement.id || document.activeElement.className || document.activeElement.tagName);
   const path = [];
-  for (let n = 0; n < 7; n++) { await page.keyboard.press('Tab'); path.push(await at()); }
-  assert.equal(path[6], 'run');
+  for (let n = 0; n < 9; n++) { await page.keyboard.press('Tab'); path.push(await at()); }
+  assert.equal(path[8], 'run');
   for (let n = 0; n < 6 && !/cm-|check/.test(path.at(-1)); n++) { await page.keyboard.press('Tab'); path.push(await at()); }
-  assert.deepEqual(path.slice(0, 6), ['programs-button', 'unproved', 'more-button', 'lessons-start', 'share-button', 'prove']);
+  assert.deepEqual(path.slice(0, 8), ['programs-button', 'pill help-link', 'pill help-link', 'unproved', 'more-button', 'lessons-start', 'share-button', 'prove']);
   if (path.at(-1) === 'check') { await page.keyboard.press('Tab'); path.push(await at()); }
   assert.match(path.at(-1), /cm-/);
   await page.keyboard.press('Control+Enter');
@@ -409,17 +409,19 @@ await check('About, from the foot of the page and from the menu, also on a phone
       // What stands at the foot of a larger page is the first thing in the menu here.
       await page.click('#more-button');
       const site = await page.locator('#site').innerText();
-      assert.match(site, /About\s+Privacy and disclaimer\s+Licenses\s+An independent project, not made or endorsed by Anthropic\. © 2026 Ray Saeed\. Open source under Apache 2\.0\./);
+      assert.match(site, /About\s+How to use\s+Privacy and disclaimer\s+Licenses\s+An independent project, not made or endorsed by Anthropic\. © 2026 Ray Saeed\. Open source under Apache 2\.0\./);
       const low = await page.evaluate(() => { const { top, bottom } = document.getElementById('site').getBoundingClientRect(); return { top, bottom, high: innerHeight, wide: document.getElementById('more').scrollWidth - document.getElementById('more').clientWidth }; });
       assert(low.top >= 0 && low.bottom < low.high * 0.6 && low.wide <= 0, `all of it without scrolling: ${JSON.stringify(low)}`);
       assert.equal(await page.locator('#site-again').isVisible(), false, 'said once');
       await shot(page, `menu-${viewport.width}`);
-      await page.locator('#site button').click();
+      await page.locator('#site button', { hasText: 'About' }).click();
     } else await page.locator('footer button').click();
     const text = await about.innerText();
     for (const heading of ['What is this?', 'What does Prove do?', 'Is my code private?', 'Is it finished?', 'Who made it?']) assert(text.includes(heading), heading);
     assert.match(text, /Ray Saeed, with Claude and Neon, and tested with Hermes\. It isn’t made or endorsed by Anthropic\./);
     assert.equal(await about.locator('a').first().getAttribute('href'), 'https://raysaeed.com');
+    const follow = about.locator('a', { hasText: 'Follow me on X' });
+    assert.deepEqual(await follow.evaluate((it) => [it.href, it.target, it.rel]), ['https://x.com/RaySaeedTech', '_blank', 'noopener noreferrer']);
     assert.match(text, /© 2026 Ray Saeed\. Open source under Apache 2\.0\./);
     if (!phone) assert.match(await page.locator('footer').innerText(), /© 2026 Ray Saeed[^]*not made or endorsed by Anthropic\.\s+About\s+Privacy and disclaimer\s+Licenses/);
     const box = await about.boundingBox();
@@ -428,7 +430,7 @@ await check('About, from the foot of the page and from the menu, also on a phone
     await about.getByRole('button', { name: 'Close' }).click();
     assert.equal(await about.isVisible(), false);
     await page.click('#more-button');
-    await page.locator('#more .about-open:visible').click();
+    await page.locator('#more [data-opens=about-page]:visible').click();
     assert.deepEqual([await about.isVisible(), await page.locator('#more').isVisible()], [true, false]);
     await page.keyboard.press('Escape');
     assert.equal(await about.isVisible(), false);
@@ -436,6 +438,154 @@ await check('About, from the foot of the page and from the menu, also on a phone
       const foot = await page.evaluate(() => { const range = document.createRange(); range.selectNodeContents(document.querySelector('footer')); return { bottom: range.getBoundingClientRect().bottom, high: innerHeight }; });
       assert(foot.bottom <= foot.high, JSON.stringify(foot));
     }
+    await page.context().close();
+  }
+});
+await check('How to use, from the bar and from the menu, leads to the lessons', async () => {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 821, height: 600 }, { width: 720, height: 900 }, { width: 390, height: 844 }, { width: 320, height: 568 }]) for (const look of ['dark', 'light']) {
+    const { page } = await context({ viewport });
+    await page.addInitScript((it) => localStorage.setItem('rattleforge.look', it), look);
+    await page.goto(home);
+    await page.waitForFunction(() => document.body.dataset.state === 'ready');
+    const how = page.locator('#how-page');
+    const inBar = viewport.width >= 720;
+    assert.deepEqual(await page.locator('header .help-link:visible').allTextContents(), inBar ? ['About', 'How to use'] : []);
+    if (inBar) await page.locator('header .help-link', { hasText: 'How to use' }).click();
+    else {
+      await page.click('#more-button');
+      await page.locator('#site button', { hasText: 'How to use' }).click();
+      assert.equal(await page.locator('#more').isVisible(), false);
+    }
+    assert.deepEqual(await how.locator('ol h3').allTextContents(), ['Pick a program', 'Press Run', 'Press Prove', 'Fix what it finds', 'Share it']);
+    assert.deepEqual(await how.locator('ul b').allTextContents(), ['Program:', 'Specs:', 'Invariants:', 'Proofs:', 'Input:']);
+    const text = await how.innerText();
+    // What it says of the download has to be so, and the same as the rest of the page says.
+    const { own } = await page.evaluate(async () => (await (await import(new URL('engine/prover-wasm/page.mjs', location.href).href)).loadProver({ base: new URL('engine/prover-wasm/dist/', location.href).href })).held());
+    assert(text.includes(`Prove downloads ${Math.round(own.total / 1e6)} MB`), text);
+    const box = await how.boundingBox();
+    assert(box.x >= 0 && box.y >= 0 && box.x + box.width <= viewport.width && box.y + box.height <= viewport.height, JSON.stringify(box));
+    assert(await how.evaluate((it) => it.scrollWidth <= it.clientWidth), 'it scrolls sideways');
+    await page.waitForTimeout(200);
+    await shot(page, `how-${viewport.width}-${look}`);
+    await how.getByRole('button', { name: 'Close' }).click();
+    assert.equal(await how.isVisible(), false);
+    if (inBar) {
+      await page.locator('header .help-link', { hasText: 'About' }).click();
+      assert(await page.locator('#about-page').isVisible());
+      await page.keyboard.press('Escape');
+      await page.locator('header .help-link', { hasText: 'How to use' }).click();
+    } else {
+      await page.click('#more-button');
+      await page.locator('#site button', { hasText: 'How to use' }).click();
+    }
+    await page.click('#how-lessons');
+    assert.equal(await how.isVisible(), false);
+    assert(await page.locator('#lesson').isVisible());
+    await page.context().close();
+  }
+});
+await check('the bar is whole at every width, whatever the seal says', async () => {
+  const { page } = await context();
+  await page.goto(home);
+  await page.waitForFunction(() => document.body.dataset.state === 'ready');
+  const seal = (first, last) => `<span class="wide">${first} </span><span class="last">${last}</span>`; // (as proof.ts has it)
+  let count = 0;
+  for (let width = 320; width <= 1200; width += width < 960 ? 1 : 20) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const text of ['Not proved<span class="wide"> yet</span>', 'Not proved', 'Checked', seal('Your code is', 'proved'), seal('Code and library', 'proved')]) {
+      const wrong = await page.evaluate((html) => {
+        document.getElementById('seal-text').innerHTML = html;
+        const header = document.querySelector('header'), found = [];
+        if (header.scrollWidth > header.clientWidth) found.push(`too wide by ${header.scrollWidth - header.clientWidth}`);
+        const shown = [...header.querySelectorAll('h1, button')].filter((one) => one.checkVisibility()).map((one) => ({ name: one.textContent.trim() || one.id, cut: one.tagName === 'BUTTON' && one.scrollWidth > one.clientWidth + 1, ...one.getBoundingClientRect().toJSON() }));
+        for (const [index, one] of shown.entries()) if (one.cut || one.left < 0 || one.right > innerWidth || (index && one.left < shown[index - 1].right + 4)) found.push(one.name);
+        return found;
+      }, text);
+      assert.deepEqual(wrong, [], `${width} wide, ${text}`);
+      count++;
+    }
+  }
+  await page.context().close();
+  return `${count} combinations`;
+});
+await check('added files can be put away, and brought back', async () => {
+  for (const options of [{}, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, { viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true }]) {
+    const { page } = await context(options);
+    await page.goto(home);
+    await page.waitForFunction(() => document.body.dataset.state === 'ready');
+    const tabs = () => page.locator('#files .tab').allTextContents();
+    const saved = () => page.evaluate(() => Object.keys(JSON.parse(localStorage['rattleforge.program.example-halfway'] ?? '{}').files ?? {}).sort());
+    const add = async (name) => { await page.click('#add-file'); await page.locator('#file-kinds button').filter({ has: page.locator(`strong:text-is("${name}")`) }).click(); };
+    const remove = (name) => page.getByRole('button', { name: `Remove ${name}`, exact: true });
+    const asks = () => page.locator('#remove-file').isVisible();
+    assert.deepEqual(await tabs(), ['Program'], 'all that a newcomer sees');
+    assert.equal(await page.locator('.remove').count(), 0);
+    if (await page.locator('#welcome-close').isVisible()) await page.click('#welcome-close');
+    for (const name of ['Proofs', 'Invariants', 'Specs']) await add(name);
+    assert.deepEqual(await tabs(), ['Program', 'Invariants', 'Proofs', 'Specs']);
+    assert.equal(await page.locator('#add-file').isVisible(), false);
+    assert.equal(await page.locator('.remove').count(), 3, 'none on Program');
+    if (options.viewport) {
+      const small = await page.evaluate(() => [...document.querySelectorAll('.remove')].map((one) => one.getBoundingClientRect()).filter(({ width, height }) => width < 40 || height < 40).length);
+      assert.equal(small, 0, 'big enough for a finger');
+    }
+    await shot(page, `tabs-${options.viewport?.width ?? 1440}`);
+    // Nothing of the reader's is in it, so it just goes. What's on screen then is the program.
+    await remove('Specs').click();
+    assert.deepEqual([await asks(), await tabs()], [false, ['Program', 'Invariants', 'Proofs']]);
+    assert.match(await page.locator('.cm-content').textContent(), /fn halfway/);
+    await page.waitForTimeout(400);
+    assert.deepEqual(await saved(), ['proofs/Invariants.antt', 'proofs/Lib.antt']);
+    // An undo brings it back.
+    await page.locator('#toast button').click();
+    assert.deepEqual(await tabs(), ['Program', 'Invariants', 'Proofs', 'Specs']);
+    assert.match(await page.locator('.cm-content').textContent(), /double n = 2/);
+    await remove('Specs').click();
+    // Something that the reader wrote.
+    await page.locator('#files .tab', { hasText: 'Proofs' }).click();
+    await page.click('.cm-content');
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('-- mine');
+    await remove('Proofs').click();
+    assert.equal(await asks(), true);
+    assert.match(await page.locator('#remove-file').innerText(), /Remove Proofs\?\s+What’s written in it goes too\./);
+    await page.waitForTimeout(200);
+    await shot(page, `tabs-ask-${options.viewport?.width ?? 1440}`);
+    await page.locator('#remove-file button', { hasText: 'Keep it' }).click();
+    assert.deepEqual([await asks(), (await tabs()).length], [false, 3]);
+    // By keyboard: the first button is the safe one.
+    await remove('Proofs').focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Keep it');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await tabs(), ['Program', 'Invariants']);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'add-file');
+    // Back from the button, with its starting text, and gone after a reload only if it was removed.
+    await add('Proofs');
+    assert.doesNotMatch(await page.locator('.cm-content').textContent(), /mine/);
+    await remove('Invariants').click();
+    assert.match(await page.locator('.cm-content').textContent(), /default_tactic/, 'the file on screen stays');
+    await page.waitForTimeout(400);
+    await page.reload();
+    await page.waitForFunction(() => document.body.dataset.state === 'ready');
+    assert.deepEqual(await tabs(), ['Program', 'Proofs']);
+    // Programs with files of their own open with them.
+    await open(page, 'Split the bill');
+    assert.deepEqual(await tabs(), ['Program', 'Invariants']);
+    await remove('Invariants').click();
+    assert.equal(await asks(), true, 'it isn’t the starting text');
+    await page.click('#remove-go');
+    assert.deepEqual(await tabs(), ['Program']);
+    await page.click('#programs-button');
+    await page.click('#reset-example');
+    assert.deepEqual(await tabs(), ['Program', 'Invariants']);
+    // The undo of a file goes with its program.
+    await remove('Invariants').click();
+    await page.click('#remove-go');
+    await open(page, 'Maze');
+    await page.evaluate(() => document.querySelector('#toast button').click());
+    assert.deepEqual(await tabs(), ['Program']);
     await page.context().close();
   }
 });

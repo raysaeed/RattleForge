@@ -19,8 +19,6 @@ export type Shared = Omit<Program, 'id'>;
  * (https://chromium.googlesource.com/chromium/src/+/main/docs/security/url_display_guidelines/url_display_guidelines.md).
  */
 export const LONGEST = 32_000;
-/** Past this, X leaves a link as plain text (MAX_URL_LENGTH in its twitter-text package). */
-export const LONGEST_ON_X = 4096;
 /** Past about this, Windows may not pass a link from an app to the browser (https://devblogs.microsoft.com/oldnewthing/20031210-00/?p=41553). */
 export const LONGEST_IN_APPS = 2000;
 /** What a link may unpack to, in bytes, so that a small one can't fill the memory. */
@@ -87,6 +85,11 @@ export async function fromLink(hash: string): Promise<Shared> {
     throw error instanceof LinkError ? error : new LinkError('damaged');
   }
   const [name, text, stdin, files] = Array.isArray(found) ? found : [];
+  return checked(name, text, stdin, files);
+}
+
+/** A program from outside, in a link or a file. It throws if this isn't one. */
+export function checked(name: unknown, text: unknown, stdin: unknown, files: unknown): Shared {
   if (typeof name !== 'string' || typeof text !== 'string' || typeof stdin !== 'string' || !files || typeof files !== 'object') throw new LinkError('damaged');
   const known = Object.entries(files).filter((file): file is [string, string] => typeof file[1] === 'string' && FILES.includes(file[0]));
   // A program that lost a file on the way might not prove, and nobody would know why.

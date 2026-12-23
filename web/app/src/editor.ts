@@ -213,6 +213,11 @@ export function createEditor(options: EditorOptions) {
       show(file);
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
     },
+    /** Takes a file away, with its undo history. */
+    remove(file: string) {
+      if (file === shown) show(MAIN);
+      others.delete(file);
+    },
     /** Changes the program to another text, only where they differ, so that the reader sees what changed. One undo takes it back, and nothing else. */
     change(text: string) {
       show(MAIN);

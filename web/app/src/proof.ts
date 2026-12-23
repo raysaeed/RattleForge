@@ -10,6 +10,7 @@
 
 import { promisesNothing, readContracts, type Contracts } from './contracts.ts';
 import { MAIN, withCode } from './editor.ts';
+import { createProgress, type Progress } from './progress.ts';
 import type { ProofReport } from './proof-report.ts';
 import { PRIVATE, getProver, lacksRoom, missing, removeProver, toDownload, type ProofResult, type ProofStage } from './prover.ts';
 import { readRefusal, startInvariants, type Reason } from './refusal.ts';
@@ -98,7 +99,11 @@ export function createProof(options: ProofOptions) {
     $(`${id}-detail`).hidden = !detail;
   }
 
+  const bars = { own: createProgress($('proof-progress')), whole: createProgress($('whole-progress')) };
+
   function render() {
+    if (own.state !== 'load') bars.own.hide();
+    if (whole.state !== 'load') bars.whole.hide();
     const { dataset } = document.body;
     dataset.proof = stale ? 'stale' : own.state;
     // (what still runs shows that it does)
@@ -264,10 +269,13 @@ export function createProof(options: ProofOptions) {
     clock = window.setInterval(tick, 1000);
   }
 
-  const downloading = (done: number, total: number) => {
+  /** Shows how far a download is, and gives what to say of it. Once all is here, the bar would only look stuck. */
+  function downloading(bar: Progress, done: number, total: number): string {
     document.body.style.setProperty('--loaded', String(done / total));
-    return done < total ? `${megabytes(done)} of ${megabytes(total)} MB. This is only needed the first time.` : 'Almost there.';
-  };
+    if (done < total) bar.show(done, total);
+    else bar.hide();
+    return done < total ? 'This is only needed the first time.' : 'The download is done. Now it’s being made ready.';
+  }
 
   /** Runs one part of the work, and stops it if it takes too long. */
   async function limited(current: AbortController, work: (signal: AbortSignal) => Promise<ProofResult>): Promise<ProofResult & { late: boolean }> {
@@ -310,7 +318,9 @@ export function createProof(options: ProofOptions) {
           signal,
           onDownload(done, total) {
             if (running !== current) return;
-            own.detail = downloading(done, total);
+            const detail = downloading(bars.own, done, total);
+            if (detail === own.detail) return;
+            own = { state: 'load', status: done < total ? 'Downloading the prover' : 'Getting the prover ready', detail };
             render();
           },
           onStage(stage) {
@@ -394,7 +404,11 @@ export function createProof(options: ProofOptions) {
         const { own: { total: first } } = await prover.held();
         result = await limited(current, (signal) => prover.verify(theorem!, {
           signal,
-          onDownload: (done, total) => { if (running === current) say('load', 'Getting the library’s proofs', downloading(done - first, total - first)); },
+          onDownload(done, total) {
+            if (running !== current) return;
+            const detail = downloading(bars.whole, done - first, total - first);
+            if (detail !== whole.detail) say('load', done < total ? 'Downloading the library’s proofs' : 'Getting the library check ready', detail);
+          },
           onStage(stage: ProofStage) {
             if (running !== current || stage !== 'verdict') return;
             count((detail) => say('work', 'Checking the library code', detail), 'Most programs take 10 to 60 seconds.', 'A change to your code ends it.');

@@ -3,7 +3,7 @@
 
 // The Share button and its message, and what the page says of a link that doesn't open.
 
-import { LONGEST, LONGEST_IN_APPS, LONGEST_ON_X, LinkError, fromLink, isLink, toLink, type Shared } from './link.ts';
+import { LONGEST, LONGEST_IN_APPS, LinkError, fromLink, isLink, toLink, type Shared } from './link.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -21,8 +21,7 @@ function notes(link: string, { stdin, files }: Shared): string[] {
   return [
     more && `It also holds ${more}.`,
     onThisPC && 'It opens on a PC that has RattleForge running, like this one.',
-    length > LONGEST_ON_X ? `It’s a long link, ${count.format(length)} characters. X won’t make it clickable, and some apps can’t open it. Pasted into a browser, it works.`
-      : length > LONGEST_IN_APPS && `It’s a long link, ${count.format(length)} characters. If an app doesn’t open it, paste it into a browser.`,
+    length > LONGEST_IN_APPS && `It’s a long link, ${count.format(length)} characters. If an app doesn’t open it, paste it into a browser.`,
   ].filter((note): note is string => !!note);
 }
 
@@ -85,15 +84,18 @@ export function createShare(options: ShareOptions) {
       const kind = error instanceof LinkError ? error.kind : 'damaged';
       const [title, detail] = {
         damaged: ['This link isn’t complete', 'A part of it is missing or changed. Some apps shorten long links. Ask for the whole link, and paste it into the address bar.'],
-        large: ['This link is too large', 'It holds more than RattleForge opens from a link. Ask for the code itself.'],
+        large: ['This link is too large', 'It holds more than RattleForge opens from a link. Ask for it as a file instead.'],
         newer: ['This link needs a newer RattleForge', 'Reload the page to get the newest version, then open the link again.'],
       }[kind];
-      $('link-title').textContent = title;
-      $('link-detail').textContent = `${detail} Your own programs are as you left them.`;
       forget();
       options.leave();
-      $('link-trouble').showPopover();
+      trouble(title, `${detail} Your own programs are as you left them.`);
     }
+  }
+  function trouble(title: string, detail: string) {
+    $('link-title').textContent = title;
+    $('link-detail').textContent = detail;
+    $('link-trouble').showPopover();
   }
   $('link-close').onclick = () => $('link-trouble').hidePopover();
   addEventListener('hashchange', arrive);
@@ -105,6 +107,8 @@ export function createShare(options: ShareOptions) {
   }
   return {
     forget,
+    /** Says why something from outside didn't open. */
+    trouble,
     /** Opens the link that the page was opened with, if it was one. */
     start() {
       started = true;

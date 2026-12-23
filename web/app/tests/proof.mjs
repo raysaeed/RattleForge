@@ -69,10 +69,10 @@ async function prove(page) {
   return now;
 }
 async function writeFile(page, name, text) {
-  if (!await page.locator('#files button').filter({ hasText: new RegExp(`^${name}$`) }).count()) {
+  if (!await page.locator('#files .tab').filter({ hasText: new RegExp(`^${name}$`) }).count()) {
     await page.click('#add-file');
     await page.locator('#file-kinds button').filter({ has: page.locator(`strong:text-is("${name}")`) }).click();
-  } else await page.locator('#files button').filter({ hasText: new RegExp(`^${name}$`) }).click();
+  } else await page.locator('#files .tab').filter({ hasText: new RegExp(`^${name}$`) }).click();
   await write(page, text);
 }
 const fresh = async (page) => { await page.click('#programs-button'); await page.click('#new-program'); };
@@ -156,13 +156,26 @@ await part('right', async (page) => {
     assert.equal(await offered(page), true);
   });
   await check('an edit in a proof file takes it back too', async () => {
-    await page.locator('#files button', { hasText: 'Invariants' }).click();
+    await page.locator('#files .tab', { hasText: 'Invariants' }).click();
     await page.click('.cm-content');
     await page.keyboard.press('Control+End');
     await page.keyboard.type('-- x');
     assert.equal(await proof(page), 'stale');
-    await page.locator('#files button', { hasText: 'Program' }).click();
+    await page.locator('#files .tab', { hasText: 'Program' }).click();
     assert.equal(await proof(page), 'stale');
+  });
+  await check('a file that is removed takes it back, and its undo gives it again', async () => {
+    await page.locator('.cm-content').click();
+    await page.locator('#files .tab', { hasText: 'Invariants' }).click();
+    for (let n = 0; n < 8 && await proof(page) === 'stale'; n++) await page.keyboard.press('Control+z');
+    assert.equal(await proof(page), 'proved');
+    await page.getByRole('button', { name: 'Remove Invariants' }).click();
+    await page.click('#remove-go');
+    assert.equal(await proof(page), 'stale');
+    assert.equal(await offered(page), false);
+    await page.locator('#toast button').click();
+    assert.equal(await proof(page), 'proved');
+    await page.locator('#files .tab', { hasText: 'Program' }).click();
   });
   await check('a second proof needs no download, and programs run while it works', async () => {
     const before = requests.length;
@@ -308,22 +321,84 @@ await part('wrong', async (page) => {
 });
 
 const HEAD = 'from RattleGenerated.Prelude use ThisTarget\nmod proofs ⦃this_target : ThisTarget⦄ where\n\npub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic\nfrom Rattle.program.crate.needs use half-returns-goal\n';
+/** Looks at the bar in each frame until `stopBar`, and gives all that it showed. */
+const watchBar = (page, id) => page.evaluate((it) => {
+  const seen = (window.bar = []);
+  const place = document.getElementById(it);
+  window.barStop = false;
+  const look = () => {
+    if (place.checkVisibility()) {
+      const [, count, total] = /^(\d+) of (\d+) MB$/.exec(place.querySelector('.count').textContent);
+      seen.push({ count: +count, total: +total, wide: parseFloat(place.querySelector('i').style.width), arrived: +place.querySelector('.bar').getAttribute('aria-valuenow'), spoken: place.querySelector('.spoken').textContent });
+    }
+    if (!window.barStop) requestAnimationFrame(look);
+  };
+  look();
+}, id);
+const stopBar = async (page) => {
+  const seen = await page.evaluate(() => { window.barStop = true; return window.bar; });
+  assert(seen.length > 5, `${seen.length} frames with the bar`);
+  for (const [index, now] of seen.entries()) {
+    assert(now.wide <= now.arrived + 1.01, `never more than has arrived: ${JSON.stringify(now)}`);
+    assert(Math.abs(now.wide - now.count / now.total * 100) < 1.1, `the count and the bar agree: ${JSON.stringify(now)}`);
+    assert(!index || now.count >= seen[index - 1].count, 'it only goes up');
+    assert(now.count < now.total, 'gone before it would sit full');
+  }
+  return { first: seen[0].count, last: seen.at(-1).count, total: seen[0].total, steps: new Set(seen.map(({ count }) => count)).size, spoken: [...new Set(seen.map(({ spoken }) => spoken))].filter(Boolean) };
+};
+const slowly = (context, wait) => context.route(/\.zst$/, async (route) => { await new Promise((resolve) => setTimeout(resolve, wait)); await route.continue(); });
+
 await part('trouble', async (page, context) => {
   await check('a cancel during the download, which then goes on where it was', async () => {
+    await slowly(context, 120); // (from this computer, it would be over in two seconds)
+    await watchBar(page, 'proof-progress');
     await page.click('#prove');
-    await page.waitForFunction(() => / of \d+ MB/.test(document.getElementById('proof-detail').textContent) && Number(getComputedStyle(document.body).getPropertyValue('--loaded')) > 0.3);
-    assert.match(await pane(page), /\d+ of \d+ MB\. This is only needed the first time/);
+    await page.waitForFunction(() => / of \d+ MB/.test(document.querySelector('#proof-progress .count').textContent) && Number(getComputedStyle(document.body).getPropertyValue('--loaded')) > 0.3);
+    assert.match(await pane(page), /Downloading the prover\s+\d+ of 141 MB\s+(?:25 percent downloaded\s+)?This is only needed the first time/);
     await shot(page, 'loading');
     await page.click('#cancel-proof');
     assert.equal(await said(page), 'Canceled');
+    assert.equal(await page.locator('#proof-progress').isVisible(), false);
+    const before = await stopBar(page);
     const had = requests.filter((path) => path.endsWith('.zst')).length;
     await page.waitForTimeout(300);
+    await watchBar(page, 'proof-progress');
     await page.click('#prove');
+    await page.waitForFunction(() => document.getElementById('proof-progress').hidden && /The download is done\. Now it’s being made ready\./.test(document.getElementById('proof-detail').textContent), null, { timeout: 60000, polling: 'raf' });
     await working(page);
+    const after = await stopBar(page);
+    // It starts from the pieces that were kept, not from nothing. (Each is about 4 MB.)
+    assert(after.first > 20 && after.first < before.last + 20, JSON.stringify([before, after]));
+    assert.equal(after.total, 141);
+    assert(before.steps + after.steps > 60, 'it moves smoothly');
+    assert(after.spoken.length > 0 && after.spoken.length < 4 && after.spoken.every((it) => /^(25|50|75) percent downloaded$/.test(it)), JSON.stringify(after.spoken));
+    await context.unroute(/\.zst$/);
     const pieces = readdirCount();
     const all = requests.filter((path) => path.endsWith('.zst')).length;
     assert(had > 2 && all - had < pieces, `${had} pieces, then ${all - had} of ${pieces}`);
-    return `${had} pieces before, ${all - had} after`;
+    return `${had} pieces before, ${all - had} after. The bar went from ${before.first} to ${before.last} MB, then from ${after.first} to ${after.last}`;
+  });
+  await check('the bar stays calm for who asks for less motion', async () => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.click('#cancel-proof');
+    await page.click('#more-button');
+    // (the files are free a moment after the cancel)
+    await page.waitForFunction(() => {
+      const gone = document.getElementById('removed').textContent.startsWith('Removed');
+      if (!gone) document.getElementById('remove-prover').click();
+      return gone;
+    }, null, { polling: 300 });
+    await page.keyboard.press('Escape');
+    await slowly(context, 60);
+    await watchBar(page, 'proof-progress');
+    await page.click('#prove');
+    await page.waitForFunction(() => parseInt(document.querySelector('#proof-progress .count').textContent) > 40);
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#proof-progress i'), '::after').animationName), 'none');
+    await working(page);
+    const bar = await stopBar(page);
+    await context.unroute(/\.zst$/);
+    await page.emulateMedia({ reducedMotion: null });
+    return `${bar.steps} steps`;
   });
   await check('a cancel during a proof', async () => {
     await shot(page, 'proving');
@@ -346,15 +421,15 @@ await part('trouble', async (page, context) => {
   await check('a loop without its invariant, with help to write it', async () => {
     await open(page, 'Split the bill');
     const invariant = await page.evaluate(async () => {
-      [...document.querySelectorAll('#files button')].find((one) => one.textContent === 'Invariants').click();
+      [...document.querySelectorAll('#files .tab')].find((one) => one.textContent === 'Invariants').click();
       return null;
     });
     assert.equal(invariant, null);
     await page.click('.cm-content');
     await page.keyboard.press('Control+A');
     await page.keyboard.press('Delete');
-    await page.locator('#files button', { hasText: 'Program' }).click();
-    assert.equal(await page.locator('#files button', { hasText: 'Invariants' }).count(), 0, 'an empty file goes away');
+    await page.locator('#files .tab', { hasText: 'Program' }).click();
+    assert.equal(await page.locator('#files .tab', { hasText: 'Invariants' }).count(), 0, 'an empty file goes away');
     assert.equal(await prove(page), 'open');
     assert.match(await pane(page), /Line 25\s+This call of split_bill isn’t shown to give what split_bill needs/);
     await shot(page, 'needs-invariant');
@@ -364,7 +439,7 @@ await part('trouble', async (page, context) => {
     assert.match(text, /loop-people = λ now\. ⊤/);
     assert.equal(await prove(page), 'open', 'an invariant that says nothing proves nothing');
     assert.match(await pane(page), /This call of split_bill/, 'the start has to be right AnTT');
-    await page.locator('#files button', { hasText: 'Invariants' }).click();
+    await page.locator('#files .tab', { hasText: 'Invariants' }).click();
     await write(page, text.replaceAll('\u00a0', ' ').replace('λ now. ⊤', 'λ now. 2 ≤ now.people-iterator.start'));
     assert.equal(await prove(page), 'proved', await pane(page));
   });
@@ -486,19 +561,26 @@ await part('trouble', async (page, context) => {
   });
 });
 
-await part('library', async (page) => {
+await part('library', async (page, context) => {
   const pieces = () => requests.filter((path) => path.endsWith('.zst')).length;
   await check('the library code is checked after a proof, if asked for, and only its own part is downloaded', async () => {
     assert.equal(await prove(page), 'proved', await pane(page));
     const before = pieces();
+    await slowly(context, 60);
+    await watchBar(page, 'whole-progress');
     await page.focus('#check-library');
     await page.keyboard.press('Enter');
     assert.equal(await page.evaluate(() => document.activeElement.id), 'cancel-proof', 'a keyboard keeps its place');
     assert.equal(await proof(page), 'proved', 'its own result stays');
     assert.equal(await seal(page), 'Your code is proved');
-    await page.waitForFunction(() => /^\d+ of 149 MB\. This is only/.test(document.getElementById('whole-detail').textContent), null, { timeout: 30000 });
+    await page.waitForFunction(() => /^\d+ of 149 MB$/.test(document.querySelector('#whole-progress .count').textContent) && /This is only/.test(document.getElementById('whole-detail').textContent), null, { timeout: 30000 });
+    await page.waitForFunction(() => parseInt(document.querySelector('#whole-progress .count').textContent) > 70);
     await shot(page, 'library-loading');
     await page.waitForFunction(() => document.body.dataset.whole === 'work', null, { timeout: 150000 });
+    const bar = await stopBar(page);
+    // The program's own part, which is here already, isn't counted.
+    assert(bar.first < 15 && bar.last > 140 && bar.total === 149, JSON.stringify(bar));
+    await context.unroute(/\.zst$/);
     await page.click('#run');
     await page.waitForFunction(() => document.body.dataset.state === 'finished');
     await page.click('#tab-proof');
