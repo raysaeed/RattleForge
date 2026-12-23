@@ -16,7 +16,8 @@
     "test:chrome": "node tests/chrome.mjs",
     "test:proof": "node tests/proof.mjs",
     "test:share": "node tests/share.mjs",
-    "test:picture": "node tests/picture.mjs"
+    "test:picture": "node tests/picture.mjs",
+    "test:lessons": "node tests/lessons.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "6.20.4",

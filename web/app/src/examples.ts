@@ -31,8 +31,9 @@ export interface Example {
 }
 
 export const examples: Example[] = [
-  { id: 'contracts', name: 'Split the bill', about: 'What functions need and promise', source: contracts, contracts: true, files: proofs.contracts },
+  // The first one is what a new reader sees.
   { id: 'halfway', name: 'Halfway', about: 'Runs fine. Prove finds the bug', source: halfway, contracts: true },
+  { id: 'contracts', name: 'Split the bill', about: 'What functions need and promise', source: contracts, contracts: true, files: proofs.contracts },
   { id: 'maze', name: 'Maze', about: 'Finds the shortest way out', source: maze },
   { id: 'hello', name: 'Hello', about: 'Prints one line', source: hello },
   { id: 'life', name: 'Game of Life', about: 'A glider that comes back around', source: life },

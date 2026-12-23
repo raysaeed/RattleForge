@@ -5,6 +5,7 @@
 // its own, so two open tabs overwrite each other only where they edit the same program.
 
 import { examples, starter } from './examples.ts';
+import { lessons } from './lessons.ts';
 
 export interface Program {
   id: string;
@@ -18,6 +19,7 @@ export interface Program {
 const PREFIX = 'rattleforge.program.';
 const OPEN = 'rattleforge.open';
 const EXAMPLE = 'example-';
+const LESSON = 'lesson-';
 
 /** Used where the browser refuses storage, so the page still works until it is closed. */
 const memory = new Map<string, string>();
@@ -68,9 +70,13 @@ function parse(id: string, saved: string | null): Program | null {
 const withText = (files: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(files).filter((file): file is [string, string] => typeof file[1] === 'string' && file[1].trim() !== ''));
 
-export const isExample = (id: string) => id.startsWith(EXAMPLE);
+export const isLesson = (id: string) => id.startsWith(LESSON);
+/** A program that came with the page, whose changed copy is kept beside it. The lessons' programs are such ones too. */
+export const isExample = (id: string) => id.startsWith(EXAMPLE) || isLesson(id);
 
 export function original(id: string): Program | null {
+  const lesson = lessons.find((one) => one.id === id);
+  if (lesson) return { id, name: lesson.name, text: lesson.start, stdin: '', files: {} };
   const example = examples.find((one) => EXAMPLE + one.id === id);
   return example ? { id, name: example.name, text: example.source, stdin: example.stdin ?? '', files: { ...example.files } } : null;
 }

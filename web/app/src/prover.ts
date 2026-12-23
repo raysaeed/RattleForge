@@ -24,6 +24,8 @@ interface Options {
 }
 
 export interface Prover {
+  /** All that it may download, in bytes. */
+  download: number;
   /** The contracts and proofs of the program's own code. */
   prove(sources: Record<string, string>, options: Options): Promise<ProofResult>;
   /** The final verdict on the whole program. */
@@ -56,6 +58,15 @@ export async function getProver(): Promise<Prover> {
   prover.catch(() => (prover = null));
   return prover;
 }
+
+/** Whether any of it is on this device already. */
+export async function isDownloaded(): Promise<boolean> {
+  const root = await navigator.storage.getDirectory() as FileSystemDirectoryHandle & { keys(): AsyncIterable<string> };
+  for await (const name of root.keys()) if (name.startsWith('prover-')) return true;
+  return false;
+}
+
+export const downloadSize = async () => (await getProver()).download;
 
 export async function removeProver(): Promise<void> {
   await (await load()).removeProver();

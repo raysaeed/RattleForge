@@ -213,6 +213,17 @@ export function createEditor(options: EditorOptions) {
       show(file);
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
     },
+    /** Changes the program to another text, only where they differ, so that the reader sees what changed. */
+    change(text: string) {
+      show(MAIN);
+      const old = view.state.doc.toString();
+      let from = 0;
+      while (from < old.length && old[from] === text[from]) from++;
+      let same = 0;
+      while (same < Math.min(old.length, text.length) - from && old.at(-1 - same) === text.at(-1 - same)) same++;
+      const to = text.length - same;
+      view.dispatch({ changes: { from, to: old.length - same, insert: text.slice(from, to) }, selection: { anchor: from, head: to }, effects: EditorView.scrollIntoView(from, { y: 'center' }) });
+    },
     /** The program itself, whichever file is on screen. */
     text: () => (shown === MAIN ? view.state : others.get(MAIN)!).doc.toString(),
     showMistakes: (mistakes: Mistake[]) => mark(MAIN, mistakeMarks.set.of(mistakes)),

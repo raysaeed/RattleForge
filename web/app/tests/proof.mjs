@@ -37,6 +37,7 @@ async function part(name, job, buttons = 'two') {
   if (buttons === 'two') await page.addInitScript(() => localStorage.setItem('rattleforge.buttons', 'two'));
   await page.goto(home);
   await page.waitForFunction(() => document.body.dataset.state === 'ready');
+  await open(page, 'Split the bill');
   await job(page, context);
   await context.close();
   rmSync(profile, { recursive: true, force: true });
@@ -96,7 +97,7 @@ await part('right', async (page) => {
     assert.deepEqual(requests.filter((path) => path.includes('prover-wasm')), []);
     assert.equal(await page.locator('#seal-text').textContent(), 'Not proved');
   });
-  await check('the first example is proved', async () => {
+  await check('an example is proved', async () => {
     assert.equal(await prove(page), 'proved', await pane(page));
     const text = await pane(page);
     assert.match(text, /result \* people ≤ cents/);

@@ -258,10 +258,10 @@ await check('the keyboard alone', async () => {
   await page.waitForFunction(() => document.body.dataset.state === 'ready');
   const at = () => page.evaluate(() => document.activeElement.id || document.activeElement.className || document.activeElement.tagName);
   const path = [];
-  for (let n = 0; n < 6; n++) { await page.keyboard.press('Tab'); path.push(await at()); }
-  assert.equal(path[5], 'run');
+  for (let n = 0; n < 7; n++) { await page.keyboard.press('Tab'); path.push(await at()); }
+  assert.equal(path[6], 'run');
   for (let n = 0; n < 6 && !/cm-|check/.test(path.at(-1)); n++) { await page.keyboard.press('Tab'); path.push(await at()); }
-  assert.deepEqual(path.slice(0, 5), ['programs-button', 'unproved', 'more-button', 'share-button', 'prove']);
+  assert.deepEqual(path.slice(0, 6), ['programs-button', 'unproved', 'more-button', 'lessons-start', 'share-button', 'prove']);
   if (path.at(-1) === 'check') { await page.keyboard.press('Tab'); path.push(await at()); }
   assert.match(path.at(-1), /cm-/);
   await page.keyboard.press('Control+Enter');

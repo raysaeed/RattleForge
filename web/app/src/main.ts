@@ -3,6 +3,7 @@
 
 import { MAIN, SYMBOLS, createEditor, withCode } from './editor.ts';
 import { loadEngine, missingFeature, type Engine, type Mistake, type Result } from './engine.ts';
+import { createLessons } from './lesson-panel.ts';
 import { createProof, nameOf } from './proof.ts';
 import { createShare } from './share.ts';
 import { createPicture } from './picture.ts';
@@ -276,6 +277,7 @@ async function run() {
     show('failed', 'Something went wrong in RattleForge', broken instanceof Error ? broken.message : String(broken));
   }
   if (hadFocus) $('run').focus();
+  lessons.update();
 }
 
 function stop() {
@@ -370,6 +372,7 @@ function open(next: store.Program, fromLink = false) {
   sayWhereSaved();
   if (engine) ready();
   checkLater(0);
+  lessons.opened(program.id, program.text);
 }
 
 /** The last word gets the color, as in the headings of raysaeed.com. */
@@ -379,7 +382,7 @@ function sayName() {
   const last = document.createElement('em');
   last.textContent = name.slice(cut);
   $('title').replaceChildren(name.slice(0, cut), last);
-  $('about').textContent = store.exampleIds().find((one) => one.id === program.id)?.about ?? (visiting ? 'Shared with you' : 'Your own program');
+  $('about').textContent = store.exampleIds().find((one) => one.id === program.id)?.about ?? lessons.about(program.id) ?? (visiting ? 'Shared with you' : 'Your own program');
   document.title = `${name} · RattleForge`;
 }
 
@@ -390,7 +393,7 @@ function sayInputSize() {
   $('tab-input').setAttribute('aria-label', lines === 0 ? 'Input' : lines === 1 ? 'Input, 1 line' : `Input, ${lines} lines`);
 }
 
-function programButton(id: string, name: string, about: string, contracts = false) {
+function programButton(id: string, name: string, about: string, contracts = false, onChoose?: () => void) {
   const item = document.createElement('li');
   const button = document.createElement('button');
   const title = document.createElement('strong');
@@ -409,6 +412,7 @@ function programButton(id: string, name: string, about: string, contracts = fals
   if (id === program.id) button.setAttribute('aria-current', 'true');
   button.onclick = () => {
     $('programs').hidePopover();
+    if (onChoose) return onChoose();
     const chosen = store.load(id);
     if (chosen && id !== program.id) open(chosen);
     editor.view.focus();
@@ -428,7 +432,10 @@ function listPrograms() {
   $('examples').replaceChildren(
     ...examples.map(({ id, name, about, contracts }) => programButton(id, name, store.isEdited(id) ? 'You changed this one' : about, contracts)),
   );
-  $('nothing-found').hidden = mine.length + examples.length > 0;
+  const row = lessons.row();
+  const showLessons = matches(`${row.name} ${row.about} learn tutorial`);
+  $('lessons-row').replaceChildren(...(showLessons ? [programButton('', row.name, row.about, false, row.open)] : []));
+  $('nothing-found').hidden = mine.length + examples.length > 0 || showLessons;
   const isExample = store.isExample(program.id);
   $('rename').hidden = isExample;
   $('delete-program').hidden = isExample || visiting;
@@ -460,6 +467,7 @@ const editor = createEditor({
     else delete program.files[file];
     saveSoon();
     proof.changed();
+    lessons.update();
   },
   onCursor(line, column) {
     $('cursor').textContent = `Line ${line}, column ${column}`;
@@ -533,7 +541,10 @@ function writeFile(file: string, text: string) {
 
 const picture = createPicture(() => proof.report());
 const proof = createProof({
-  onReport: picture,
+  onReport(report) {
+    picture(report);
+    lessons.update();
+  },
   current: () => ({ text: program.text, files: program.files }),
   guarded: (source) => engine?.guarded(source) ?? false,
   reveal() {
@@ -547,6 +558,17 @@ const proof = createProof({
   },
   mark: (reasons) => editor.showUnproved(reasons.map((reason) => ({ file: reason.file, message: reason.title, line: reason.line!, column: reason.column ?? 1, length: reason.length ?? 0 }))),
   writeFile,
+});
+
+const lessons = createLessons({
+  open: (id) => open(store.load(id)!),
+  text: () => program.text,
+  write(text) {
+    view('code');
+    editor.change(text);
+    listFiles();
+  },
+  report: () => proof.report(),
 });
 
 const share = createShare({
@@ -597,7 +619,7 @@ $('search').oninput = listPrograms;
 $('search').onkeydown = (event) => {
   if (event.key !== 'Enter') return;
   event.preventDefault();
-  document.querySelector<HTMLButtonElement>('#own-programs button, #examples button')?.click();
+  document.querySelector<HTMLButtonElement>('#own-programs button, #lessons-row button, #examples button')?.click();
 };
 $('new-program').onclick = () => {
   $('programs').hidePopover();

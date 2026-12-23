@@ -21,7 +21,7 @@ const TIME_LIMIT = 8 * 60_000;
 /** What a proof takes, in the words of the page. */
 const [MEMORY, DISK_OWN, DISK_WHOLE] = ['2.5 GB', '1.3 GB', '3.2 GB'];
 /** Chrome gives the PC's memory in whole powers of two, and an 8 GB PC as 8. */
-const ENOUGH_MEMORY = 8;
+export const ENOUGH_MEMORY = 8;
 /** Set while a proof runs, to what runs. If it is still there when the page opens, the browser closed the page then. */
 const UNFINISHED = 'rattleforge.proving';
 

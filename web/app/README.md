@@ -21,6 +21,8 @@ By default Prove does both, one after the other. A setting gives each a button.
 | `src/refusal.ts` | Turns the prover's words into plain ones with a line. Its own words are always there too |
 | `src/link.ts` | A program inside a link: how it is written, and how a link that anyone may have written is read |
 | `src/share.ts` | The Share button, its message, and what the page says of a link that doesn't open |
+| `src/lessons.ts` | What the five lessons say, their programs, and what ends each step |
+| `src/lesson-panel.ts`, `src/lessons.css` | Shows them above the code, and keeps the reader's place |
 | `src/engine.ts` | The one place that knows the compiler, `../../tools/browser-run` |
 | `src/store.ts` | The reader's programs, in the browser's own storage |
 | `src/examples.ts`, `src/example-proofs.ts` | The examples: two in `src/examples`, and test programs from `../../rattle`, whose proofs get the crate name `program` |
@@ -42,6 +44,7 @@ CHROME=path/to/chrome npm run test:chrome       # the built page in a real brows
 CHROME=path/to/chrome npm run test:proof        # proofs there, right and wrong ones, and what can go wrong
 CHROME=path/to/chrome npm run test:share        # links to programs, also long, damaged and nasty ones
 CHROME=path/to/chrome npm run test:picture     # the picture of a proof: when it may be had, what it says, its size
+CHROME=path/to/chrome npm run test:lessons      # every step of every lesson, with the page's own Run and Prove
 npm run windows                                 # to release/RattleForge-windows.zip
 npm run dev                                     # while working on it
 ```
@@ -55,6 +58,12 @@ Share makes a link with the whole program in it: its name, code, proof files and
 A program from a link is on screen and nowhere else until the reader changes it or presses Save. Then it becomes a new program of theirs, so a link never changes a saved one. It doesn't run and isn't proved until they press the button. Finding mistakes compiles it, as with any program.
 
 A link leads to the address that the page was opened at. For a copy that people run on their own PC, build with `VITE_SITE=https://the.site/`, and its links lead there.
+
+## The first visit, and the lessons
+
+Who has never used the page sees the first of `src/examples.ts`, Halfway, with a link to the lessons. Everyone else gets the program that was open last. A lesson's program has an id that starts with `lesson-`. Its changed copy is kept beside the reader's programs, and never shows among them. `rattleforge.lessons` holds the step of each lesson, which are done, and the program to go back to.
+
+A step ends only when Run or Prove gave the wanted answer for the text in the editor, with the promise that the lesson is about still in it. Where Prove can't work, a reader can press "Read the answer" for what it says elsewhere. `tests/lessons.mjs` compares those words with what Prove really says.
 
 ## The prover in the page
 

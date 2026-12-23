@@ -2,7 +2,7 @@
 
 // Run this, and both answers are right. Then press Prove. It finds a bug that
 // also hid in Java's binary search for years: the sum of two large numbers
-// doesn't fit.
+// doesn't fit. (The first proof takes longer: it downloads the prover.)
 
 /// The number halfway between two others.
 #[never_panics]

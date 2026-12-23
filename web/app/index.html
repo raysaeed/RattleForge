@@ -11,6 +11,7 @@
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <script src="./theme.js"></script>
 <link rel="stylesheet" href="/src/style.css">
+<link rel="stylesheet" href="/src/lessons.css">
 </head>
 <body data-view="code">
 <div id="glow" aria-hidden="true"></div>
@@ -27,6 +28,7 @@
   <div class="title">
     <h2 id="title"></h2>
     <p id="about"></p>
+    <button id="lessons-start" hidden></button>
   </div>
   <button id="share-button" class="go second" popovertarget="share" aria-haspopup="dialog" aria-label="Share"><svg class="i" aria-hidden="true"><use href="#i-share"/></svg><span>Share</span></button>
   <button id="prove" class="go second"><svg class="i" aria-hidden="true"><use href="#i-proved"/></svg><span id="prove-name">Prove</span></button>
@@ -37,6 +39,25 @@
 </div>
 
 <main>
+  <section id="lesson" class="card" aria-label="Lesson" tabindex="-1" hidden>
+    <span class="tile" aria-hidden="true"><svg viewBox="0 0 20 30"><use href="#rattle"/></svg></span>
+    <div id="lesson-words">
+      <p id="lesson-text" aria-live="polite"></p>
+      <div class="acts">
+        <code id="lesson-code" hidden></code>
+        <button id="lesson-write" class="ghost" hidden>Write it for me</button>
+        <button id="lesson-read" class="ghost" hidden>Read the answer</button>
+        <button id="lesson-next" class="go" hidden><span id="lesson-next-name"></span></button>
+      </div>
+      <p id="lesson-note" aria-live="polite" hidden></p>
+    </div>
+    <div id="lesson-nav">
+      <div id="lesson-list" role="group" aria-label="Lessons"></div>
+      <button id="lesson-again" class="quiet" hidden>Start again</button>
+      <button id="lesson-leave" class="quiet">Leave</button>
+    </div>
+  </section>
+
   <section id="code-card" class="card" aria-label="Code">
     <div class="card-head">
       <div id="files" role="group" aria-label="Files of this program"></div>
@@ -143,6 +164,7 @@
     <button id="delete-program" class="ghost">Delete this program</button>
     <button id="reset-example" class="ghost">Put this example back as it was</button>
   </div>
+  <ul id="lessons-row"></ul>
   <h3>Examples</h3>
   <ul id="examples"></ul>
   <p id="nothing-found" hidden>No program has that name.</p>
