@@ -120,7 +120,7 @@ if (process.env.PART !== 'proof') {
     const echo = '#![dialect(Rust)]\nuse std::io;\n\nfn main() {\n    let mut line = String::new();\n    io::stdin().read_line(&mut line).unwrap();\n    println!("got {}", line.trim());\n    println!("done");\n}\n';
     const page = await visit(await link(echo, { stdin: '42\n' }));
     await titled(page, 'From a friend');
-    await page.waitForFunction(() => document.getElementById('check').textContent === 'No mistakes found');
+    await page.waitForFunction(() => document.getElementById('check').textContent === 'Code compiles');
     await page.waitForTimeout(1000);
     assert.equal(await page.locator('#output').textContent(), '');
     assert.deepEqual(await page.evaluate(() => [document.body.dataset.state, document.body.dataset.proof]), ['ready', 'idle']);

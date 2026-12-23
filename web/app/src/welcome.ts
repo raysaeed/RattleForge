@@ -5,7 +5,7 @@
 // the code on a phone, and it goes for good at the first Run, Prove or lesson.
 
 import { ENOUGH_MEMORY } from './proof.ts';
-import { getProver, missing } from './prover.ts';
+import { missing, toDownload } from './prover.ts';
 import * as store from './store.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -19,8 +19,8 @@ export function createWelcome({ first, startLessons }: { first: boolean; startLe
   let shared = false;
   /** Why Prove can't work here, or an empty text. */
   let cannot = '';
-  /** What Prove would still download, in bytes: for the program's own code, and in all. */
-  let download: { own: number; whole: number } | null = null;
+  /** What Prove would still download, in bytes. */
+  let download: number | null = null;
 
   function place() {
     if (phone.matches) document.querySelector('main')!.prepend(box);
@@ -33,9 +33,7 @@ export function createWelcome({ first, startLessons }: { first: boolean; startLe
     // The lessons would take the place of a shared program, which isn't saved here.
     $('welcome-lessons').hidden = shared;
     $('welcome-lessons').classList.toggle('second', !cannot);
-    // Prove finds a bug in the example, and a refused program never gets as far as the final check. So that takes only the first part.
-    const size = download && (shared ? download.whole : download.own);
-    const first = size === null ? 'The first proof needs a download.' : size ? `The first proof downloads ${shared ? 'up to ' : ''}${megabytes(size)} MB.` : '';
+    const first = download === null ? 'The first proof needs a download.' : download ? `The first proof downloads ${megabytes(download)} MB.` : '';
     $('welcome-note').textContent = cannot || first;
   }
 
@@ -45,10 +43,7 @@ export function createWelcome({ first, startLessons }: { first: boolean; startLe
       const { deviceMemory: memory } = navigator as { deviceMemory?: number };
       if ((await missing()).length) cannot = 'Prove doesn’t work in this browser. It needs a current Chrome or Edge on a computer. The rest works here.';
       else if (memory !== undefined && memory < ENOUGH_MEMORY) cannot = `Prove may not work on this device, which has about ${memory} GB of memory. The rest works here.`;
-      else {
-        const { own, whole } = await (await getProver()).held();
-        download = { own: own.total - own.done, whole: whole.total - whole.done };
-      }
+      else download = await toDownload('own');
     } catch {
       return; // no connection: Prove itself says so
     }

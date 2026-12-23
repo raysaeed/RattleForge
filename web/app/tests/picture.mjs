@@ -51,8 +51,8 @@ const start = async (page) => {
   await page.goto(home);
   await page.waitForFunction(() => document.body.dataset.state === 'ready');
 };
-async function prove(page) {
-  await page.click('#prove');
+async function prove(page, button = '#prove') {
+  await page.click(button);
   await page.waitForFunction(() => !['load', 'work'].includes(document.body.dataset.proof) && !['load', 'work'].includes(document.body.dataset.whole), null, { timeout: 240000 });
   return page.evaluate(() => document.body.dataset.proof);
 }
@@ -76,13 +76,13 @@ const program = (...functions) => `#![dialect(Rust)]\n\n${functions.join('\n\n')
 const HALF = '/// Never wrong, says the comment.\nfn half(n: u32) -> u32\n    ensures { result * 2 ≤ n }\n{\n    n / 2\n}';
 
 await part('drawn', async (page) => {
-  /** What the stand-in answers, for the program's own code and for the final check. */
+  /** What the stand-in answers, for the program's own code and for the library code. */
   const answer = (own, whole) => page.evaluate((it) => { globalThis.answers = it; }, { own, whole });
   await page.route(/prover-wasm\/page\.mjs$/, (route) => route.fulfill({ contentType: 'text/javascript', headers: { 'Cross-Origin-Embedder-Policy': 'require-corp' }, body: `
     const give = (outcome) => ({ outcome, text: '', message: '', kind: '', theorem: outcome === 'accepted' ? new Uint8Array(1) : null, times: { theorem: 1000, verdict: 1000 }, memory: {} });
     export const missing = () => [];
     export const removeProver = async () => {};
-    export const loadProver = async () => ({ prove: async () => give(answers.own), verify: async (theorem, { onStage }) => { onStage('verdict'); await answers.hold; return give(answers.whole); } });` }));
+    export const loadProver = async () => ({ held: async () => ({ own: { done: 1, total: 1 }, whole: { done: 1, total: 1 } }), prove: async () => give(answers.own), verify: async (theorem, { onStage }) => { onStage('verdict'); await answers.hold; return give(answers.whole); } });` }));
   await start(page);
 
   await check('no picture before a proof, nor of a refused one', async () => {
@@ -92,15 +92,15 @@ await part('drawn', async (page) => {
     assert.equal(await prove(page), 'open');
     assert(!await visible(page));
   });
-  await check('contracts proved, but not the whole program', async () => {
+  await check('the code is proved, and the library code is trusted', async () => {
     await answer('accepted', 'refused');
     assert.equal(await prove(page), 'proved');
     await drawn(page, 'half');
     const said = await words(page);
     assert.match(said, /For every input, what ensures says holds when it returns\./);
-    assert.match(said, /not the whole program/);
+    assert.match(said, /^The picture: this code is proved[^]*This trusts that Rattle’s library code does what it says\./);
     assert.match(said, /may still panic or run forever/);
-    assert.doesNotMatch(said, /final check/);
+    assert.doesNotMatch(said, /library code that the program uses/);
     assert(!await page.locator('#picture-choice').isVisible());
     const { file, size } = await save(page, 'short');
     assert.equal(file, 'rattleforge-half.png');
@@ -125,16 +125,17 @@ await part('drawn', async (page) => {
     await open(page, 'Maze');
     assert(!await visible(page));
   });
-  await check('the final check, only once it has passed', async () => {
+  await check('the library code, only once it has passed', async () => {
     await page.evaluate(() => { globalThis.answers = { own: 'accepted', whole: 'accepted', hold: new Promise((done) => { globalThis.release = done; }) }; });
     await fresh(page, program(HALF));
-    await page.click('#prove');
+    assert.equal(await prove(page), 'proved');
+    await page.click('#check-library');
     await page.waitForFunction(() => document.body.dataset.whole === 'work');
     await drawn(page, 'half');
-    assert.match(await words(page), /not the whole program/);
+    assert.match(await words(page), /This trusts that/);
     await page.evaluate(() => release());
-    await drawn(page, 'also passed the final check');
-    assert.doesNotMatch(await words(page), /not the whole program/);
+    await drawn(page, 'The library code that the program uses is proved too.');
+    assert.doesNotMatch(await words(page), /This trusts that/);
     await save(page, 'whole');
   });
   await check('a choice between functions, by keyboard, and what isn’t shown', async () => {
@@ -269,7 +270,7 @@ await part('real', async (page) => {
     const before = requests.length;
     const { size } = await save(page, name);
     assert.deepEqual(requests.slice(before), [], 'a picture asks the network for nothing');
-    return `${size}, final check ${await page.evaluate(() => document.body.dataset.whole)}`;
+    return `${size}, library ${await page.evaluate(() => document.body.dataset.whole)}`;
   };
   await check('an example', async () => {
     await open(page, 'Split the bill');
@@ -280,6 +281,12 @@ await part('real', async (page) => {
     await page.selectOption('#picture-function', { index: 1 });
     await drawn(page, 'function larger');
     return (await save(page, 'larger')).size;
+  });
+  await check('with the library code', async () => {
+    await prove(page, '#check-library');
+    assert.equal(await page.evaluate(() => document.body.dataset.whole), 'passed');
+    await drawn(page, 'is proved too');
+    return (await save(page, 'with-library')).size;
   });
   await check('a share link beside it', async () => {
     await page.click('#picture-share');

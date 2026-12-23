@@ -73,7 +73,7 @@ async function run(page) {
   await page.click('#run');
   await page.waitForFunction(() => document.body.dataset.state === 'finished');
 }
-/** Waits for the answer about the program's own code. The final check may go on after that. */
+/** Waits for the answer about the program's own code. The library code may be checked after that. */
 async function prove(page) {
   await page.waitForFunction(() => !document.getElementById('prove').hidden, null, { timeout: 60000 });
   const began = Date.now();
@@ -118,7 +118,7 @@ await part('do', async (page) => {
   });
   await check('lesson 2 tells of the download first, and Run works during it', async () => {
     await page.click('#lesson-next');
-    await page.waitForFunction(() => /downloads up to \d+ MB/.test(document.getElementById('lesson-note').textContent));
+    await page.waitForFunction(() => /downloads 141 MB/.test(document.getElementById('lesson-note').textContent));
     const note = await noted(page);
     assert.deepEqual(requests.filter((path) => path.endsWith('.zst')), []);
     await shot(page, '4-lesson-2-before');
@@ -155,7 +155,7 @@ await part('do', async (page) => {
         const pane = (await page.locator('#pane-proof').innerText()).replace(/\s+/g, ' ');
         for (const sentence of step.answer.replaceAll('`', '').split(/(?<=\.) /)) {
           const words = sentence.replace(/\.$/, '').replace('For example,', 'For example').replace(/^Line (\d+): /, 'Line $1 ');
-          if (index === 3 && number === 2 && words !== 'Contracts proved') {
+          if (index === 3 && number === 2 && words !== 'Your code is proved') {
             assert.match(pane, /to_pay When it returns result ≤ price Always free of panics As long as coupon ≤ price/);
           } else assert(pane.includes(words), `${words} / ${pane}`);
         }
@@ -277,11 +277,6 @@ await part('around', async (first, context) => {
     await ready(page);
     await page.click('#lessons-start');
     assert.equal(await title(page), lessons[0].name);
-    await page.close();
-  });
-  await check('two buttons: the words follow the button’s name', async () => {
-    const page = await visit(context, { saved: { 'rattleforge.open': 'lesson-prove', 'rattleforge.buttons': 'two' } });
-    assert.match(await said(page), /Press Prove code\.$/);
     await page.close();
   });
   for (const [name, init, words] of [

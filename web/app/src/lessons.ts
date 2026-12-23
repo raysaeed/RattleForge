@@ -21,7 +21,6 @@ export interface Seen {
 }
 
 export interface Step {
-  /** `{Prove}` stands for the button's name, which a setting can change. */
   say: string;
   /** What to write, on a line of its own. */
   code?: string;
@@ -122,13 +121,13 @@ export const lessons: Lesson[] = [
     start: program({ keeps: MOST }),
     steps: [
       {
-        say: 'Run tried one price and one coupon. {Prove} checks the promise for every price and every coupon there is. Press {Prove}.',
+        say: 'Run tried one price and one coupon. Prove checks the promise for every price and every coupon there is. Press Prove.',
         wants: 'proved',
         promise: MOST,
-        answer: 'Contracts proved. Each of these holds for every input, not only for the ones you tried.',
+        answer: 'Your code is proved. It keeps each of these promises for every input, not only for the ones you tried.',
       },
     ],
-    end: 'Proved: no price and no coupon can make anyone pay more than the price. Run could never try them all. If you change the code, the green turns yellow until you prove it again.',
+    end: 'Proved: no price and no coupon can make anyone pay more than the price. Run could never try them all. If you change the code, the green turns yellow until you prove it again. Below the proof, a button checks Rattle’s library code too, and you can skip that.',
   },
   {
     id: 'lesson-break',
@@ -136,25 +135,25 @@ export const lessons: Lesson[] = [
     start: program({ keeps: MOST }),
     steps: [
       {
-        say: 'Would {Prove} notice a mistake? Make one on purpose, and change the minus in `to_pay` to a plus:',
+        say: 'Would Prove notice a mistake? Make one on purpose, and change the minus in `to_pay` to a plus:',
         code: 'price + coupon',
         write: { edit: change(BODY('price\\s*-\\s*coupon'), '$1price + coupon', program({ keeps: MOST, body: 'price + coupon' })), there: ({ text }) => BODY('price\\s*\\+\\s*coupon').test(text) },
         wants: 'write',
       },
       {
-        say: 'Now a coupon makes things cost more, and the promise still says that they don’t. Press {Prove}.',
+        say: 'Now a coupon makes things cost more, and the promise still says that they don’t. Press Prove.',
         wants: 'open',
         promise: MOST,
         refused: /^The promise of `to_pay`/,
         answer: 'Line 7: The promise of `to_pay` isn’t proved.',
       },
       {
-        say: 'Refused, and it names the line. Put the minus back, then press {Prove} again.',
+        say: 'Refused, and it names the line. Put the minus back, then press Prove again.',
         code: 'price - coupon',
         write: { edit: change(BODY('price\\s*\\+\\s*coupon'), '$1price - coupon', program({ keeps: MOST })), there: ({ text }) => BODY('price\\s*-\\s*coupon').test(text) },
         wants: 'proved',
         promise: MOST,
-        answer: 'Contracts proved.',
+        answer: 'Your code is proved.',
       },
     ],
     end: 'Refused while it was wrong, proved once it was right. You didn’t have to think of a test that shows the mistake.',
@@ -165,7 +164,7 @@ export const lessons: Lesson[] = [
     start: program({ keeps: MOST, safe: true }),
     steps: [
       {
-        say: 'The promise holds whenever `to_pay` gives an answer. Does it always give one? `#[never_panics]` promises that it never stops with an error instead. Run looks fine. Press {Prove}.',
+        say: 'The promise holds whenever `to_pay` gives an answer. Does it always give one? `#[never_panics]` promises that it never stops with an error instead. Run looks fine. Press Prove.',
         wants: 'open',
         promise: MOST,
         refused: /could panic/,
@@ -179,13 +178,13 @@ export const lessons: Lesson[] = [
         promise: MOST,
       },
       {
-        say: 'Press {Prove}. From now on, it also checks that every call gives `to_pay` what it needs.',
+        say: 'Press Prove. From now on, it also checks that every call gives `to_pay` what it needs.',
         wants: 'proved',
         promise: MOST,
-        answer: 'Contracts proved. `to_pay` is always free of panics, as long as coupon ≤ price.',
+        answer: 'Your code is proved. `to_pay` is always free of panics, as long as coupon ≤ price.',
       },
     ],
-    end: 'Proved, and the function says what it needs. To see a caller get it wrong, write `to_pay(20, 50)` in `main` and press {Prove}.',
+    end: 'Proved, and the function says what it needs. To see a caller get it wrong, write `to_pay(20, 50)` in `main` and press Prove.',
   },
   {
     id: 'lesson-enough',
@@ -193,7 +192,7 @@ export const lessons: Lesson[] = [
     start: program({ keeps: MOST, body: '0', safe: true }),
     steps: [
       {
-        say: 'This shop gives everything away, and {Prove} would accept it, since 0 is never more than the price. The promise is true, but it says too little. Put an exact one in its place:',
+        say: 'This shop gives everything away, and Prove would accept it, since 0 is never more than the price. The promise is true, but it says too little. Put an exact one in its place:',
         code: `ensures { ${EXACT} }`,
         note: '`≡` means equals. Type `\\eq` for it.',
         write: { edit: change(/\bensures\s*\{[^}]*\}/, `ensures { ${EXACT} }`, program({ keeps: EXACT, body: '0', safe: true })), there: ({ fn }) => says(fn?.keeps, EXACT) },
@@ -201,22 +200,22 @@ export const lessons: Lesson[] = [
         promise: EXACT,
       },
       {
-        say: 'Press {Prove}. Giving everything away should be refused now.',
+        say: 'Press Prove. Giving everything away should be refused now.',
         wants: 'open',
         promise: EXACT,
         refused: /^The promise of `to_pay`/,
         answer: 'Line 8: The promise of `to_pay` isn’t proved. For example, price = 1, coupon = 0.',
       },
       {
-        say: 'Refused, with an example that shows why. Write this in place of the `0`, then press {Prove}:',
+        say: 'Refused, with an example that shows why. Write this in place of the `0`, then press Prove:',
         code: 'price.saturating_sub(coupon)',
         note: 'It subtracts, but stops at 0 if the coupon is bigger. In a contract, minus stops at 0 too.',
         write: { edit: change(BODY('0'), '$1price.saturating_sub(coupon)', program({ keeps: EXACT, body: 'price.saturating_sub(coupon)', safe: true })), there: ({ text }) => !BODY('0').test(text) },
         wants: 'proved',
         promise: EXACT,
-        answer: 'Contracts proved.',
+        answer: 'Your code is proved.',
       },
     ],
-    end: 'Proved, and now the promise says what you meant. {Prove} can’t tell when a promise says too little, so read yours twice. Next, try Halfway: its bug hid in Java for years.',
+    end: 'Proved, and now the promise says what you meant. Prove can’t tell when a promise says too little, so read yours twice. Next, try Halfway: its bug hid in Java for years.',
   },
 ];

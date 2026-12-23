@@ -2,11 +2,11 @@
 
 An editor that compiles, runs and proves Rattle programs in the browser, with no server.
 
-**What "Contracts proved" means:** the prover accepted every contract and proof of exactly the text that is in the editor, and the types of its compiled code. By itself it isn't a proof of the whole program, since the standard library's contracts are taken as true. The page says so beside every result. It never says "proved" of a program that promises nothing, was edited since, timed out, broke off, or has an `extern` block, whose contracts the prover would take as axioms without a word.
+**What "Your code is proved" means:** the prover accepted every contract and proof of exactly the text that is in the editor, and the types of its compiled code. It isn't a proof of the whole program, since the standard library's contracts are taken as true. The page says so in one line under every such result, and the rest under "Learn more". It never says "proved" of a program that promises nothing, was edited since, timed out, broke off, or has an `extern` block, whose contracts the prover would take as axioms without a word.
 
-**What "The final check passed" means:** upstream's final verdict, `IsVerified`, holds of the whole program and rests on no axiom. It links the program's proofs with the library's own, and checks the types of all that. The library's proofs were checked ahead of time by the same `antt.wasm`, which refuses any other's. It is about the program's MIR for x86-64 Linux. The WebAssembly that Run uses comes from `rattle-wasm`, which has no proof, and the page says that too. If the final check fails or doesn't finish, the first result stands, and the page never calls the program proved.
+**What "The library code is proved too" means:** upstream's final verdict, `IsVerified`, holds of the whole program and rests on no axiom. It links the program's proofs with the library's own, and checks the types of all that. The library's proofs were checked ahead of time by the same `antt.wasm`, which refuses any other's. It is about the program's MIR for x86-64 Linux. The WebAssembly that Run uses comes from `rattle-wasm`, which has no proof, and the page says that too. If this check fails or doesn't finish, the first result stands, and the page never says that the library code is proved.
 
-By default Prove does both, one after the other. A setting gives each a button.
+Prove does the first. Then "Check the library code too" offers the second, which goes on from the proof just made. A setting, off by default, does both each time.
 
 | Path | What it is |
 |---|---|
@@ -29,6 +29,7 @@ By default Prove does both, one after the other. A setting gives each a button.
 | `src/store.ts` | The reader's programs, in the browser's own storage |
 | `src/examples.ts`, `src/example-proofs.ts` | The examples: two in `src/examples`, and test programs from `../../rattle`, whose proofs get the crate name `program` |
 | `scripts/engine.mjs` | Copies the compiler and the prover into `public/engine`, and checks its hashes and that no file is over 25 MiB |
+| `public/privacy.html`, `public/pages.css` | The privacy page, which has to stay true: no cookies, and nothing of the reader's is sent. The style is also that of `licenses.html` |
 | `scripts/licenses.mjs` | Makes `licenses.html` from the license files themselves |
 | `scripts/offline.mjs` | Lists what the build made, for `sw.js`. Always the last step |
 | `scripts/icons.mjs` | Draws `public/icons` from `icon.svg`, when that changes |
@@ -76,20 +77,20 @@ A step ends only when Run or Prove gave the wanted answer for the text in the ed
 ## Offline
 
 - **The page, the editor and the compiler** (11 MB) are kept by the service worker at the first visit. `scripts/offline.mjs` gives it every file of `dist/` with its hash, whoever put it there, but for `*.zst` and `_headers`. A file with another hash is refused, and a version is used only once it's whole, so versions never mix. The build fails if this part passes 20 MB.
-- **The prover** keeps its own files, below. A visitor gets them with the first proof, or with "Make Prove work offline" in the menu, which proves nothing. What is large and only for the prover has to be a `.zst` with its hash in its name.
+- **The prover** keeps its own files, below. A visitor gets them with the first proof, or with "Make Prove work offline" in the menu, which proves nothing. The library's proofs are a choice of their own there, once Prove is ready. What is large and only for the prover has to be a `.zst` with its hash in its name.
 - **A newer version** is fetched beside the one in use and offered. It takes over when the reader presses Update, when all of the page's tabs were closed, or as the page opens again, unless it needs another prover than the one on the disk. Programs are in `localStorage` and aren't touched.
 - **What is lost** (a browser may clear all of a site when the disk is full) is fetched again online. Offline, the menu says that it's gone.
 - `npm run dev` has none of this.
 
 ## The prover in the page
 
-Prove first checks the program's own code, then goes on to the final check of the whole program. A setting gives each a button of its own. `src/proof-report.ts` says what the page may claim after each.
+Prove checks the program's own code. The check of the library code comes after that, if the reader asks for it, and uses the proof that was just made. `src/proof-report.ts` says what the page may claim after each.
 
 | | Download, once | On the page's own disk space (OPFS) | Memory, all of Chromium |
 |---|---|---|---|
 | The program's own code | 141 MB in 38 pieces | 1.28 GB | 1.5 to 1.7 GB |
-| The final check, on top of that | 149 MB in 55 pieces | 3.10 GB in all | up to 2.4 GB |
+| The library code, on top of that | 149 MB in 55 pieces | 3.10 GB in all | up to 2.4 GB |
 
-Each step has a worker of its own, which ends with it, so its memory is free again. An edit during the final check ends it, as its answer would be about a text that is gone. The final check needs JavaScript Promise Integration (Chrome and Edge from version 137, by caniuse.com). Without it, the page still proves the program's own code and says so.
+Each step has a worker of its own, which ends with it, so its memory is free again. An edit during the library check ends it, as its answer would be about a text that is gone. That check needs JavaScript Promise Integration (Chrome and Edge from version 137, by caniuse.com). Without it, the page still proves the program's own code and doesn't offer the button.
 
 A program's crate is always called `program`. Its other files are `specs/Lib.antt`, `proofs/Invariants.antt` and `proofs/Lib.antt`. Without the last one, the prover tries the library's tactic on each goal.

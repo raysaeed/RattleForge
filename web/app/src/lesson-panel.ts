@@ -10,7 +10,7 @@ import { withCode } from './editor.ts';
 import { hint, isDone, lessons, type Lesson, type Seen, type Step } from './lessons.ts';
 import type { ProofReport } from './proof-report.ts';
 import { ENOUGH_MEMORY } from './proof.ts';
-import { downloadSize, isDownloaded, missing } from './prover.ts';
+import { missing, toDownload } from './prover.ts';
 import * as store from './store.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -55,12 +55,10 @@ export function createLessons(options: LessonOptions) {
 
   const save = () => store.write(KEY, JSON.stringify(progress));
   const step = (): Step | undefined => lesson?.steps[progress.at[lesson.id] ?? 0];
-  const proveName = () => $('prove-name').textContent ?? 'Prove';
-  const words = (text: string) => withCode(text.replaceAll('{Prove}', proveName()));
 
   function put(id: string, text: string) {
     const place = $(id);
-    const next = words(text);
+    const next = withCode(text);
     // (left alone while it stays the same, or a screen reader would say it again)
     const said = document.createElement('p');
     said.append(...next);
@@ -131,8 +129,8 @@ export function createLessons(options: LessonOptions) {
     if (stuck) return stuck;
     if (now.proof === 'load') return 'The prover is on its way. Meanwhile, you can press Run. Leave the code as it is, so that the answer fits it.';
     if (cannot) return cannot;
-    if (proves && download && now.proof !== 'work') return `The first time, {Prove} downloads up to ${Math.round(download / 1e6)} MB and keeps it on this device. You can read and Run meanwhile.`;
-    if (!one && (whole.state === 'load' || whole.state === 'work')) return 'The final check is still going. It covers the whole program, and you don’t have to wait for it.';
+    if (proves && download && now.proof !== 'work') return `The first time, Prove downloads ${Math.round(download / 1e6)} MB and keeps it on this device. You can read and Run meanwhile.`;
+    if (!one && (whole.state === 'load' || whole.state === 'work')) return 'The library code is still being checked. You don’t have to wait for that.';
     return (writing && one?.note) || '';
   }
 
@@ -143,7 +141,7 @@ export function createLessons(options: LessonOptions) {
       const { deviceMemory: memory } = navigator as { deviceMemory?: number };
       cannot = lacks.length ? 'Prove doesn’t work in this browser. You can still do the lessons here and read what it would say. To prove for real, use a current Chrome or Edge on a computer.'
         : memory !== undefined && memory < ENOUGH_MEMORY ? `Prove may not work on this device, which has about ${memory} GB of memory. You can still do the lessons here and read what it would say.` : '';
-      download = lacks.length || await isDownloaded() ? 0 : await downloadSize();
+      download = lacks.length ? 0 : await toDownload('own');
     } catch {
       return; // no connection: Prove itself says so
     }

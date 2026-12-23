@@ -17,14 +17,14 @@ Next time, only steps 3 and 4 are needed.
 TO TRY PROVE
 
 1. Press Prove. The first time, it gets the prover ready, which takes up to a minute. "Split the bill"
-   should end with "Contracts proved".
+   should end with "Your code is proved".
 2. Open Programs, choose "Halfway" and press Run, then Prove. It runs fine, and Prove finds its bug.
 3. Fix it as the comment in it says, and press Prove again.
 
 WHAT PROVED MEANS
 
-It means that the contracts in your own code hold for every input. It is not a proof of the whole
-program, and it takes the standard library's contracts as true.
+It means that your own code keeps its promises for every input. It trusts the library code that comes
+with Rattle. After a proof, "Check the library code too" checks that as well.
 
 TO USE IT OFFLINE, OR AS AN APP
 
@@ -40,6 +40,7 @@ newer RattleForge is ready, press Update. Your programs are kept, and you can de
 GOOD TO KNOW
 
 - Prove needs Chrome or Edge 137 or later, about 2 GB of free memory, and 1.3 GB of free disk space.
+  Checking the library code too takes up to 2.4 GB of memory and 1.9 GB more disk space.
 - Your code is saved in Chrome on this PC. It is not sent anywhere.
 - Only this PC can open the page, at http://localhost:8790/
 - If the page says that programs can't run here, it was opened by double-clicking a file in the
@@ -48,4 +49,4 @@ GOOD TO KNOW
 TO REMOVE IT
 
 If you used Prove, open the page's menu at the top right and press "Remove the prover", which frees
-the 1.3 GB. Then delete the folder. Nothing was installed.
+its disk space. Then delete the folder. Nothing was installed.

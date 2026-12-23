@@ -8,7 +8,7 @@
 // PART=page or PART=proof runs one half. The second finds the example's bug, which takes about 2 GB.
 
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -64,8 +64,6 @@ const note = (page) => page.locator('#welcome-note').innerText();
 const sized = (page) => page.waitForFunction(() => /\d MB\.$/.test(document.getElementById('welcome-note').textContent));
 const at = (page) => page.evaluate(() => document.activeElement.id);
 const packs = () => requests.filter((path) => path.endsWith('.zst'));
-/** All of the prover's files, in MB. */
-const all = Math.round(readdirSync(PAGE, { recursive: true }).filter((path) => path.endsWith('.zst')).reduce((sum, path) => sum + statSync(join(PAGE, path)).size, 0) / 1e6);
 const WORDS = [
   'Welcome to RattleForge',
   'RattleForge lets you use Rattle, Anthropic’s new programming language, right in your browser. It works on Windows, Mac and your phone. Proofs work best on a computer.',
@@ -135,7 +133,7 @@ if (process.env.PART !== 'proof') {
       await visit({ ...settings, address: link }, async (page) => {
         await page.waitForFunction(() => document.getElementById('title').textContent === 'From a friend');
         await sized(page);
-        assert.equal(await note(page), `The first proof downloads up to ${all} MB.`);
+        assert.equal(await note(page), 'The first proof downloads 141 MB.');
         assert.equal(await page.locator('#welcome-prove').innerText(), 'Prove this program');
         assert(!await shows(page, 'welcome-lessons'), 'the lessons would take its place');
         await shot(page, settings.size ? 'phone-shared' : 'desktop-shared');
@@ -191,7 +189,7 @@ if (process.env.PART !== 'proof') {
           const wrong = await page.evaluate(() => {
             const found = [];
             if (document.documentElement.scrollWidth > innerWidth) found.push('scrolls sideways');
-            if (!document.querySelector('footer span').checkVisibility()) found.push('no footer');
+            if (![...document.querySelectorAll('footer span')].some((one) => /not made or endorsed by Anthropic/.test(one.textContent) && one.checkVisibility())) found.push('no footer');
             for (const one of document.querySelectorAll('#welcome :is(h2, p)')) if (!one.checkVisibility()) found.push(`no ${one.textContent}`);
             for (const id of ['prove', 'run', 'welcome-prove', 'welcome-lessons', 'welcome-note']) {
               const it = document.getElementById(id);

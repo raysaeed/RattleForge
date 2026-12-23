@@ -4,7 +4,7 @@
 // What works with no internet, newer versions, and installing. sw.js keeps the page's own files, one whole
 // version at a time. The prover keeps its own, and only once somebody asked for it, as they are large.
 
-import { PROVER_CHANGED, getProver, isProving, missing, type Held } from './prover.ts';
+import { PROVER_CHANGED, getProver, heldParts, isProving, missing, type Held } from './prover.ts';
 import * as store from './store.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -15,7 +15,7 @@ const mark = document.querySelector<HTMLMetaElement>('meta[name=version]')!;
 const VERSION = mark.content;
 /** Which of the prover's files go with this page. */
 const PACKS = mark.dataset.packs ?? '';
-/** The same for the prover that is all on this device, if one is. Asking the prover itself would load it. */
+/** The same for the prover on this device, if all that Prove needs is here. Asking the prover itself would load it. */
 const HELD = 'rattleforge.prover';
 /** Set when this tab threw a mixed version out, so that it can't go on doing so. */
 const THROWN = 'rattleforge.thrown';
@@ -79,26 +79,25 @@ export function createOffline({ ready, save }: { ready: Promise<unknown>; save: 
     $('offline-note').hidden = !$('offline-note').textContent;
   }
 
-  /** The final check needs more files than the program's own proof, and more of the browser. */
-  let whole = false;
+  /** The check of the library code is a choice of its own. It needs more files than Prove, and more of the browser. */
   async function sayProve() {
     if (getting) return;
     $('stop-prover').hidden = true;
-    $('get-prover').hidden = true;
+    $('get-prover').hidden = $('get-library').hidden = true;
     try {
       if ((await missing()).length) return say('offline-prove', 'Not in this browser');
-      whole = !(await missing('whole')).length;
-      const held = await (await getProver()).held();
+      const able = !(await missing('whole')).length;
+      const { own, library } = await heldParts();
       if (getting) return;
-      const more = held.whole.total > held.own.total;
-      $('offline-whole-name').hidden = $('offline-whole').hidden = !more;
-      sayHeld('offline-prove', held.own);
-      if (whole) sayHeld('offline-whole', held.whole);
-      else say('offline-whole', 'Not in this browser');
-      const all = whole ? held.whole : held.own;
-      if (all.done === all.total) store.write(HELD, PACKS);
+      sayHeld('offline-prove', own);
+      $('offline-library-name').hidden = $('offline-library').hidden = !library.total;
+      if (able) sayHeld('offline-library', library);
+      else say('offline-library', 'Not in this browser');
+      const ready = own.done === own.total;
+      if (ready) store.write(HELD, PACKS);
       else store.drop(HELD);
-      $('get-prover').hidden = all.done === all.total;
+      $('get-prover').hidden = ready;
+      $('get-library').hidden = !ready || !able || library.done === library.total;
     } catch {
       say('offline-prove', 'Needs internet first');
     }
@@ -112,21 +111,24 @@ export function createOffline({ ready, save }: { ready: Promise<unknown>; save: 
   /** The browser decides, and most don't ask the reader. */
   const persist = () => navigator.storage?.persist?.().then(() => sayNote(), () => {});
 
-  $('get-prover').onclick = async () => {
+  async function get(part: 'own' | 'library') {
     if (isProving()) return void sayNote('A proof is using the prover. Try again once it’s done.');
     const current = (getting = new AbortController());
-    $('get-prover').hidden = true;
+    const button = part === 'own' ? 'get-prover' : 'get-library';
+    const row = part === 'own' ? 'offline-prove' : 'offline-library';
+    $('get-prover').hidden = $('get-library').hidden = true;
     $('stop-prover').hidden = false;
     $('stop-prover').focus();
-    const row = whole && !$('offline-whole').hidden ? 'offline-whole' : 'offline-prove';
     say(row, 'Starting…');
     void persist();
     let problem = '';
     try {
+      // (the prover counts its first part in the second, and that is here already)
+      const first = part === 'own' ? 0 : (await heldParts()).own.total;
       const result = await (await getProver()).prepare({
-        whole,
+        whole: part === 'library',
         signal: current.signal,
-        onDownload: (done, total) => say(row, done < total ? `${megabytes(done)} of ${megabytes(total)} MB` : 'Almost there'),
+        onDownload: (done, total) => say(row, done < total ? `${megabytes(done - first)} of ${megabytes(total - first)} MB` : 'Almost there'),
       });
       if (result.outcome === 'broke') {
         console.error(result.message);
@@ -146,8 +148,10 @@ export function createOffline({ ready, save }: { ready: Promise<unknown>; save: 
     const hadFocus = document.activeElement === $('stop-prover');
     await sayProve();
     await sayNote(problem);
-    if (hadFocus && !$('get-prover').hidden) $('get-prover').focus();
-  };
+    if (hadFocus) $([button, 'get-library'].find((id) => !$(id).hidden) ?? 'more-button').focus();
+  }
+  $('get-prover').onclick = () => get('own');
+  $('get-library').onclick = () => get('library');
   $('stop-prover').onclick = () => getting?.abort();
   $('more').addEventListener('toggle', (event) => { if ((event as ToggleEvent).newState === 'open') void sayProve(); });
   document.addEventListener(PROVER_CHANGED, () => void sayProve());

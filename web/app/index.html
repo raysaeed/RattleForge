@@ -35,8 +35,7 @@
     <button id="lessons-start" hidden></button>
   </div>
   <button id="share-button" class="go second" popovertarget="share" aria-haspopup="dialog" aria-label="Share"><svg class="i" aria-hidden="true"><use href="#i-share"/></svg><span>Share</span></button>
-  <button id="prove" class="go second"><svg class="i" aria-hidden="true"><use href="#i-proved"/></svg><span id="prove-name">Prove</span></button>
-  <button id="verify" class="go second" hidden><svg class="i" aria-hidden="true"><use href="#i-whole"/></svg><span>Final check</span></button>
+  <button id="prove" class="go second"><svg class="i" aria-hidden="true"><use href="#i-proved"/></svg><span>Prove</span></button>
   <button id="cancel-proof" class="go second" hidden><svg class="i" aria-hidden="true"><use href="#i-stop"/></svg><span>Cancel</span></button>
   <button id="run" class="go" disabled><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Run</span><kbd id="run-key"></kbd></button>
   <button id="stop" class="go" hidden><svg class="i" aria-hidden="true"><use href="#i-stop"/></svg><span>Stop</span></button>
@@ -120,7 +119,12 @@
       </div>
       <div id="proof-body"></div>
       <details id="proof-words" hidden><summary>The prover’s own words</summary><pre id="proof-text" tabindex="0"></pre></details>
-      <section id="whole" aria-label="The whole program" hidden>
+      <div id="library" hidden>
+        <p>This trusts that Rattle’s library code does what it says.</p>
+        <button id="check-library" class="ghost"><svg class="i small" aria-hidden="true"><use href="#i-whole"/></svg>Check the library code too</button>
+        <span id="library-note"></span>
+      </div>
+      <section id="whole" aria-label="The library code" hidden>
         <div id="whole-state">
           <span class="tile big" aria-hidden="true"><svg viewBox="0 0 20 30"><use href="#rattle"/></svg></span>
           <div>
@@ -128,9 +132,9 @@
             <p id="whole-detail"></p>
           </div>
         </div>
-        <div id="whole-body"></div>
         <details id="whole-words" hidden><summary>The prover’s own words</summary><pre id="whole-text" tabindex="0"></pre></details>
       </section>
+      <details id="proof-more" hidden><summary>Learn more</summary><div id="proof-limits"></div></details>
       <section id="picture" aria-labelledby="picture-title" hidden>
         <canvas id="picture-canvas" role="img" width="1200" height="675"></canvas>
         <div>
@@ -165,8 +169,9 @@
 </nav>
 
 <footer>
+  <span id="copyright">© 2026 Ray Saeed. Open source under Apache 2.0.</span>
   <span>RattleForge is an independent project, not made or endorsed by Anthropic.</span>
-  <a href="./licenses.html">Licenses</a>
+  <span class="links"><button popovertarget="about-page" aria-haspopup="dialog">About</button> <a href="./privacy.html">Privacy and disclaimer</a> <a href="./licenses.html">Licenses</a></span>
 </footer>
 
 <div id="programs" popover role="dialog" aria-label="Programs">
@@ -188,9 +193,9 @@
 
 <div id="unproved-note" popover role="dialog" aria-labelledby="seal-title">
   <h3 id="seal-title">Nothing here is proved yet</h3>
-  <p>A contract is what a function needs and promises: <code>requires</code> and <code>ensures</code>. Prove checks the contracts in your code for every input. Run only tries one.</p>
-  <p>By itself, that takes the standard library’s contracts as true. The final check links your code’s proofs to the library’s own, which were checked before by this same prover. Your code may still promise too little.</p>
-  <p>The editor shows contracts in slanted yellow until they’re proved, then in green. Any change makes them yellow again.</p>
+  <p>In Rattle, a function can say what it needs, with <code>requires</code>, and what it promises, with <code>ensures</code>. Run tries your program once. Prove checks that your code keeps its promises for every input.</p>
+  <p>Your code also uses library code that comes with Rattle. Prove trusts that code. Once your code is proved, you can check the library code too.</p>
+  <p>The editor shows promises in slanted yellow until they’re proved, then in green. Any change makes them yellow again.</p>
 </div>
 
 <div id="new-file" popover role="dialog" aria-label="Add a proof file">
@@ -224,11 +229,12 @@
   <dl id="offline">
     <dt>Edit and run</dt><dd id="offline-run" role="status"></dd>
     <dt>Prove</dt><dd id="offline-prove" role="status"></dd>
-    <dt id="offline-whole-name" hidden>Final check</dt><dd id="offline-whole" role="status" hidden></dd>
+    <dt id="offline-library-name" hidden>Library check</dt><dd id="offline-library" role="status" hidden></dd>
   </dl>
   <p id="offline-note" hidden></p>
   <div class="row">
     <button id="get-prover" class="ghost" hidden>Make Prove work offline</button>
+    <button id="get-library" class="ghost" hidden>Make the library check work offline</button>
     <button id="stop-prover" class="ghost" hidden>Cancel</button>
     <button id="install" class="ghost" hidden>Install RattleForge</button>
   </div>
@@ -239,18 +245,33 @@
     <label><input type="radio" name="theme" value="system"><span>Like this device</span></label>
   </div>
   <label class="switch"><input type="checkbox" id="live"><span>Find mistakes while I type</span></label>
-  <label class="switch"><input type="checkbox" id="two-buttons" aria-describedby="two-buttons-about"><span>Two buttons to prove</span></label>
-  <p id="two-buttons-about">Prove code checks only your code, which is faster. Final check covers the whole program. Without this, Prove does both.</p>
+  <label class="switch"><input type="checkbox" id="always-library" aria-describedby="always-library-about"><span>Always check the library code too</span></label>
+  <p id="always-library-about">Prove then goes on to the library code that your program uses. That takes longer, and a second download the first time.</p>
   <h3>Keys</h3>
   <dl id="keys"></dl>
   <h3>Prover</h3>
-  <p>The prover takes up to 3.1 GB on this device’s disk once you’ve used it.</p>
+  <p>Prove takes 1.3 GB on this device’s disk once you’ve used it. The library check takes 1.9 GB more.</p>
   <button id="remove-prover" class="ghost">Remove the prover</button>
   <p id="removed" role="status"></p>
   <h3>About</h3>
-  <p>RattleForge runs and proves Rattle programs in your browser. Your code stays on this device.</p>
-  <p>RattleForge is an independent project, not made or endorsed by Anthropic.</p>
-  <p><a href="./licenses.html">Licenses</a></p>
+  <div class="row"><button id="about-open" class="ghost" aria-haspopup="dialog">About RattleForge</button></div>
+</div>
+
+<div id="about-page" popover role="dialog" aria-labelledby="about-title">
+  <button class="quiet" popovertarget="about-page" popovertargetaction="hide" aria-label="Close" autofocus><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button>
+  <h2 id="about-title">About RattleForge</h2>
+  <h3>What is this?</h3>
+  <p>A free place to write, run and prove Rattle code in your browser. Rattle is Anthropic’s new programming language.</p>
+  <h3>What does Prove do?</h3>
+  <p>Run tries your code once. Prove checks that your code keeps its promises for every input.</p>
+  <h3>Is my code private?</h3>
+  <p>Yes. It stays on your device unless you share a link.</p>
+  <h3>Is it finished?</h3>
+  <p>No, it’s a beta, and Rattle is a research preview, so expect some bugs.</p>
+  <h3>Who made it?</h3>
+  <p><a href="https://raysaeed.com" target="_blank" rel="noopener">Ray Saeed</a>, with Claude and Neon, and tested with Hermes. It isn’t made or endorsed by Anthropic.</p>
+  <p>© 2026 Ray Saeed. Open source under Apache 2.0.</p>
+  <p class="links"><a href="./privacy.html">Privacy and disclaimer</a> <a href="./licenses.html">Licenses</a></p>
 </div>
 
 <div id="update" role="status" hidden><p>A newer RattleForge is ready.<span></span></p><button class="ghost">Later</button><button class="go">Update</button></div>

@@ -114,6 +114,37 @@ function seconds(ms: number | undefined): string {
   return ms < 995 ? `${Math.max(1, Math.round(ms))}\u00a0ms` : `${(ms / 1000).toFixed(1)}\u00a0s`;
 }
 
+/** What the badge above the code says, from all of its words to none but its dot. */
+let badge = ['', '', ''];
+
+/**
+ * Makes room above the code. The names of the files come first, so the badge gives way, and then the word on the button
+ * for a new one. What still doesn't fit can be scrolled, and fades out where it goes on.
+ */
+function fitHead() {
+  const files = $('files');
+  const check = $('check');
+  const fits = () => files.scrollWidth <= files.clientWidth;
+  $('add-file').classList.toggle('short', files.childElementCount > 1);
+  for (const words of badge) {
+    check.textContent = words;
+    if (fits()) break;
+  }
+  if (!fits() && badge[1]) {
+    // The files have to be scrolled anyway, so the number of mistakes stays if the first file still has its room.
+    if (check.dataset.check === 'bad') check.textContent = badge[1];
+    if (files.firstElementChild!.clientWidth > files.clientWidth) check.textContent = '';
+  }
+  if (!fits()) $('add-file').classList.add('short');
+  fadeFiles();
+}
+
+function fadeFiles() {
+  const { style, scrollLeft, scrollWidth, clientWidth } = $('files');
+  style.setProperty('--before', `${Math.min(24, scrollLeft)}px`);
+  style.setProperty('--after', `${Math.min(24, Math.max(0, scrollWidth - clientWidth - scrollLeft))}px`);
+}
+
 /** Shows what the compiler said, in the text and in the list. Null means that it hasn't looked yet. */
 function setMistakes(mistakes: Mistake[] | null) {
   editor.showMistakes(mistakes ?? []);
@@ -121,11 +152,13 @@ function setMistakes(mistakes: Mistake[] | null) {
   const words = count === 1 ? '1 mistake' : `${count} mistakes`;
   const check = $('check');
   check.dataset.check = mistakes === null ? 'none' : count ? 'bad' : 'good';
-  check.textContent = mistakes === null ? '' : count ? words : 'No mistakes found';
+  badge = mistakes === null ? ['', '', ''] : count ? [words, String(count), ''] : ['Code compiles', 'Compiles', ''];
+  check.setAttribute('aria-label', badge[0]);
+  fitHead();
   $('mistake-count').hidden = !count;
   $('mistake-count').textContent = String(count);
   $('no-mistakes').hidden = count > 0;
-  $('no-mistakes').textContent = mistakes === null ? 'Nothing checked yet.' : 'No mistakes found. Only Prove reads the contracts.';
+  $('no-mistakes').textContent = mistakes === null ? 'Nothing checked yet.' : 'The code compiles. Only Prove checks its promises.';
   $('mistakes').replaceChildren(
     ...(mistakes ?? []).map((mistake) => {
       const item = document.createElement('li');
@@ -521,7 +554,8 @@ function listFiles() {
   }));
   const left = Object.entries(FILE_KINDS).filter(([file]) => !files.includes(file));
   $('add-file').hidden = !left.length;
-  $('add-file').classList.toggle('short', files.length > 0);
+  fitHead();
+  $('files').querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   $('file-kinds').replaceChildren(...left.map(([file, { about, start }]) => {
     const item = document.createElement('li');
     const button = document.createElement('button');
@@ -591,6 +625,18 @@ $('keep').onclick = () => {
   keep();
   editor.view.focus();
 };
+
+$('about-open').onclick = () => {
+  $('more').hidePopover();
+  $('about-page').showPopover();
+};
+
+$('files').addEventListener('scroll', fadeFiles, { passive: true });
+// (also as the head comes back into sight, or the letters grow)
+const headSize = new ResizeObserver(fitHead);
+headSize.observe($('files').parentElement!);
+headSize.observe($('check'));
+void document.fonts.ready.then(fitHead);
 
 $('run').onclick = run;
 $('stop').onclick = stop;

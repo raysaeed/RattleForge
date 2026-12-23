@@ -26,7 +26,8 @@ fn halfway(low: u32, high: u32) -> u32
 This is the heart of the first program that you see in RattleForge. It runs and gives the right answers, but **Prove** refuses it: the sum of two large numbers doesn't fit. Write `low + (high - low) / 2` and it is accepted.
 
 - **Run** compiles the program and runs it, in the page.
-- **Prove** checks the promises in your code. Then it goes on to the **final check** of the whole program. The first time, it downloads the prover, about 141 MB, and the library's proofs for the final check, another 149 MB.
+- **Prove** checks that your code keeps its promises for every input. The first time, it downloads the prover, about 141 MB.
+- **Check the library code too** is a button that comes after a proof. Prove trusts the library code that comes with Rattle, and this checks that as well. It needs another 149 MB, once.
 - **Lessons** go from a first promise to an exact one, in five short steps.
 - **Share** puts the whole program into a link. Anyone with the link can see the code.
 - **Offline** it still works, once it is set up.
@@ -35,9 +36,9 @@ Your programs stay in your browser. They leave your device only if you share the
 
 ## What "proved" means here, and what it doesn't
 
-**Contracts proved** means that AnTT accepted every contract and proof of exactly the text in the editor.
+**Your code is proved** means that AnTT accepted every contract and proof of exactly the text in the editor. It takes the standard library's contracts as true.
 
-It takes the standard library's contracts as true. **The final check** takes them away from that list: AnTT links your program with the library's own proofs, and accepts Rattle's statement about the whole program, with no axiom. It says that the program does nothing undefined, for every input.
+**The library code is proved too** means that nothing of the library is taken as true any more: AnTT linked your program with the library's own proofs, and accepted Rattle's statement about the whole program, with no axiom. It says that the program does nothing undefined, for every input.
 
 Neither of the two covers these:
 
@@ -48,11 +49,11 @@ Neither of the two covers these:
 
 ## Browsers
 
-Running and proving need a computer with a recent browser. Proving needs Chrome or Edge 137 or later, about 2.5 GB of free memory and 3.2 GB of free disk space. In Settings, two buttons let you prove your own code alone, which takes 1.3 GB of disk space.
+Running and proving need a computer with a recent browser. Proving needs Chrome or Edge 137 or later, about 2 GB of free memory and 1.3 GB of free disk space. The library check takes up to 2.4 GB of memory and 1.9 GB more disk space.
 
 | Where | What was tried |
 |---|---|
-| Chromium 158 on Linux | The page's automated tests: running, proving, the final check, sharing, lessons and offline use |
+| Chromium 158 on Linux | The page's automated tests: running, proving, the library check, sharing, lessons and offline use |
 | Edge 159 on Windows 11 | A test page with two recorded proofs: it accepted the right one and refused the wrong one. An earlier version of the editor page, without Prove, also opened on Windows |
 | Prove with typed code on Windows; macOS, phones, Firefox and Safari | Not tried |
 

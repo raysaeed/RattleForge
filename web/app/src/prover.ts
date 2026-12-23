@@ -32,7 +32,7 @@ export interface Prover {
   /** All that it may download, in bytes. */
   download: number;
   /**
-   * Gets all that a program's own proofs need, and with `whole` what the final check does too. Proves nothing.
+   * Gets all that a program's own proofs need, and with `whole` what the check of the library does too. Proves nothing.
    * Later ones then need no network. A proof that starts meanwhile ends it, and it goes on from there next time.
    */
   prepare(options: { whole: boolean; signal: AbortSignal; onDownload: Options['onDownload'] }): Promise<Omit<ProofResult, 'outcome'> & { outcome: 'ready' | 'stopped' | 'broke' }>;
@@ -40,7 +40,7 @@ export interface Prover {
   held(): Promise<{ own: Held; whole: Held }>;
   /** The contracts and proofs of the program's own code. */
   prove(sources: Record<string, string>, options: Options): Promise<ProofResult>;
-  /** The final verdict on the whole program. */
+  /** Upstream's verdict on the whole program: its own code, and the library code that it uses. */
   verify(theorem: Uint8Array, options: Options): Promise<ProofResult>;
 }
 
@@ -56,7 +56,7 @@ let module: Promise<Module> | null = null;
 let prover: Promise<Prover> | null = null;
 let preparing: AbortController | null = null;
 let proofs = 0;
-/** Whether a proof or a final check is on its way. */
+/** Whether a proof or a check of the library is on its way. */
 export const isProving = () => proofs > 0;
 
 function load(): Promise<Module> {
@@ -65,7 +65,7 @@ function load(): Promise<Module> {
   return module;
 }
 
-/** What this browser lacks for a program's own proofs, or for the final check. */
+/** What this browser lacks for a program's own proofs, or for the check of the library too. */
 export const missing = async (whole?: 'whole') => (await load()).missing(whole);
 
 export async function getProver(): Promise<Prover> {
@@ -85,14 +85,18 @@ export async function getProver(): Promise<Prover> {
   return prover;
 }
 
-/** Whether any of it is on this device already. */
-export async function isDownloaded(): Promise<boolean> {
-  const root = await navigator.storage.getDirectory() as FileSystemDirectoryHandle & { keys(): AsyncIterable<string> };
-  for await (const name of root.keys()) if (name.startsWith('prover-')) return true;
-  return false;
+/** What Prove still has to download, in bytes, or what the check of the library adds to that. */
+export async function toDownload(part: 'own' | 'library'): Promise<number> {
+  const { own, library } = await heldParts();
+  const { done, total } = part === 'own' ? own : library;
+  return total - done;
 }
 
-export const downloadSize = async () => (await getProver()).download;
+/** How much of each part is on this device: what Prove needs, and what the check of the library needs on top of that. */
+export async function heldParts(): Promise<{ own: Held; library: Held }> {
+  const { own, whole } = await (await getProver()).held();
+  return { own, library: { done: whole.done - own.done, total: whole.total - own.total } };
+}
 
 /** A proof reads the file that a download writes, so only one of them can have it. */
 async function alone(work: () => Promise<ProofResult>): Promise<ProofResult> {

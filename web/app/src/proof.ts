@@ -1,16 +1,17 @@
 // Copyright 2026 RattleForge contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// The Prove button and what it shows: first the program's own code, then the final check of the whole program. A setting
-// gives each a button of its own.
+// The Prove button and what it shows. It checks the program's own code, and trusts the library code that comes with
+// Rattle. After that, the reader can have the library code checked too, which takes a second download. A setting does
+// that each time.
 //
 // It says "proved" in one case only: the prover accepted exactly the text that is in the editor now, and that text
-// promises something. It says that the final check passed only of that same text, and only if no axiom was needed.
+// promises something. It says so of the library code only for that same text, and only if no axiom was needed.
 
 import { promisesNothing, readContracts, type Contracts } from './contracts.ts';
 import { MAIN, withCode } from './editor.ts';
 import type { ProofReport } from './proof-report.ts';
-import { getProver, missing, removeProver, type ProofResult, type ProofStage } from './prover.ts';
+import { getProver, missing, removeProver, toDownload, type ProofResult, type ProofStage } from './prover.ts';
 import { readRefusal, startInvariants, type Reason } from './refusal.ts';
 import * as store from './store.ts';
 
@@ -19,13 +20,14 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 /** A proof that takes longer is stopped. */
 const TIME_LIMIT = 8 * 60_000;
 /** What a proof takes, in the words of the page. */
-const [MEMORY, DISK_OWN, DISK_WHOLE] = ['2.5 GB', '1.3 GB', '3.2 GB'];
+const [MEMORY, DISK_OWN, DISK_WHOLE] = ['2 GB', '1.3 GB', '3.2 GB'];
 /** Chrome gives the PC's memory in whole powers of two, and an 8 GB PC as 8. */
 export const ENOUGH_MEMORY = 8;
 /** Set while a proof runs, to what runs. If it is still there when the page opens, the browser closed the page then. */
 const UNFINISHED = 'rattleforge.proving';
 
-const BUTTONS = 'rattleforge.buttons';
+/** Whether the library code is checked after each proof. */
+const LIBRARY = 'rattleforge.library';
 
 /** What the prover says when a file of its own, or of the library, isn't as it was written. */
 const DAMAGED = /^error: (an interface|made\/\S+) is damaged/m;
@@ -74,14 +76,17 @@ export function createProof(options: ProofOptions) {
   let whole: Said<Whole> = { state: 'none', status: '', detail: '' };
   let about: Text | null = null;
   let stale = false;
-  /** What the final check needs of `about`, once the prover accepted that. */
+  /** What the check of the library code needs of `about`, once the prover accepted that. */
   let theorem: Uint8Array | null = null;
   /** The rest of what `report` gives. */
   let found: { contracts: Contracts | null; reasons: Reason[]; ownSeconds: number | null; wholeSeconds: number | null } = { contracts: null, reasons: [], ownSeconds: null, wholeSeconds: null };
   let anyway = false;
-  /** Set while the final check runs. An edit ends that, as its answer would be about a text that is gone. */
+  /** Set while the library code is checked. An edit ends that, as its answer would be about a text that is gone. */
   let checksWhole = false;
-  let two = store.read(BUTTONS) === 'two';
+  let always = store.read(LIBRARY) === 'always';
+  store.drop('rattleforge.buttons'); // (a setting that is gone)
+  /** What the check of the library code would still download, in bytes. Null if this browser can't do it. */
+  let librarySize: number | null = 0;
 
   function put(id: string, { status, detail }: Said<string>) {
     if ($(`${id}-status`).textContent !== status) $(`${id}-status`).textContent = status;
@@ -94,19 +99,24 @@ export function createProof(options: ProofOptions) {
     dataset.proof = stale ? 'stale' : own.state;
     // (what still runs shows that it does)
     dataset.whole = stale && !running && whole.state !== 'none' ? 'stale' : whole.state;
-    put('proof', stale ? { state: 'stale', status: 'Changed since the last proof', detail: `What’s below is about the text before your change. Press ${two ? 'Prove code' : 'Prove'} to check it again.` } : own);
+    put('proof', stale ? { state: 'stale', status: 'Changed since the last proof', detail: `What’s below is about the text before your change. Press Prove to check it again.` } : own);
     put('whole', whole);
     $('whole').hidden = whole.state === 'none';
-    dataset.buttons = two ? 'two' : 'one';
-    $('prove-name').textContent = two ? 'Prove code' : 'Prove';
     $('prove').hidden = !!running;
-    $('verify').hidden = !!running || !two;
     $('cancel-proof').hidden = !running;
     const passed = !stale && whole.state === 'passed', proved = !stale && own.state === 'proved';
+    // The library code can only be checked with the proof that was just made. A refusal is final, so that isn't asked twice.
+    $('library').hidden = !!running || stale || !theorem || whole.state === 'passed' || whole.state === 'refused';
+    $('check-library').hidden = librarySize === null;
+    $('library-note').textContent = librarySize === null ? 'To check that too, use a current Chrome or Edge.' : librarySize ? `Downloads ${megabytes(librarySize)} MB the first time.` : '';
+    const more = stale ? [] : learnMore();
+    $('proof-more').hidden = !more.length;
+    $('proof-limits').replaceChildren(...more.map((text) => element('p', text)));
     // A phone has room for the last word only (style.css).
     const seal = (first: string, last: string) => `<span class="wide">${first} </span><span class="last">${last}</span>`;
-    $('seal-text').innerHTML = passed ? seal('Final check', 'passed') : proved ? seal('Contracts', 'proved') : 'Not proved';
-    $('seal-title').textContent = passed ? 'The whole program passed the final check' : proved ? 'These contracts are proved' : 'Nothing here is proved yet';
+    $('seal-text').innerHTML = proved ? seal(passed ? 'Code and library' : 'Your code is', 'proved') : passed ? 'Checked' : 'Not proved';
+    $('seal-title').textContent = proved ? (passed ? 'Your code and the library code it uses are proved' : 'Your code is proved')
+      : passed ? 'Checked, but this code promises nothing' : 'Nothing here is proved yet';
     options.onReport?.(report());
   }
 
@@ -120,7 +130,6 @@ export function createProof(options: ProofOptions) {
   function clearWhole() {
     found.wholeSeconds = null;
     whole = { state: 'none', status: '', detail: '' };
-    $('whole-body').replaceChildren();
     $('whole-words').hidden = true;
   }
 
@@ -148,9 +157,7 @@ export function createProof(options: ProofOptions) {
     render();
   }
 
-  const idle = () => settle('idle', null, 'Do the promises always hold?', two
-    ? 'Run tries your program once. Prove code checks what its functions promise, for every input there is. Final check covers the whole program.'
-    : 'Run tries your program once. Prove checks what its functions promise, for every input there is, and then the whole program.');
+  const idle = () => settle('idle', null, 'Do the promises always hold?', 'Run tries your program once. Prove checks what its functions promise, for every input there is.');
 
   /** Called at each edit, so it has to be quick. */
   function changed() {
@@ -164,7 +171,7 @@ export function createProof(options: ProofOptions) {
   const fact = (label: string, content: string | HTMLElement) => element('span', [element('b', label), ' ', content], 'fact');
   const code = (text: string) => element('code', [text]);
 
-  function list(contracts: Contracts, times: ProofResult['times']) {
+  function list(contracts: Contracts) {
     const items = contracts.functions.map(({ name, line, needs, keeps, ends, neverPanics }) => {
       const lines: (string | HTMLElement)[] = [];
       for (const text of keeps) lines.push(fact(ends ? 'Always' : 'When it returns', code(text)));
@@ -175,15 +182,23 @@ export function createProof(options: ProofOptions) {
     });
     for (const { type, line, text } of contracts.invariants) items.push(row({ file: MAIN, line, title: `Every \`${type}\`` }, [fact('Always', code(text))]));
     for (const { line, text } of contracts.facts) items.push(row({ file: MAIN, line, title: '`prove!`' }, [fact('There', code(text))]));
-    const proved = element('ol', items, 'reasons');
-    const limits = [
-      two ? 'This is about the contracts in your code, and it takes the standard library’s own contracts as true. The whole program isn’t checked yet. Press Final check for that.'
-        : 'This is about the contracts in your code. By itself it isn’t a proof of the whole program, since it takes the standard library’s own contracts as true.',
-      contracts.functions.some(({ ends, neverPanics }) => !ends || !neverPanics) && 'A function that isn’t marked `#[total]` may still run forever, and without `#[never_panics]` it may panic.',
-      contracts.hidden && 'Macros in this program may write more contracts, which aren’t in this list.',
-      times.theorem !== undefined && `It took ${Math.round((times.theorem + (times.typing ?? 0)) / 1000)} seconds.`,
+    $('proof-body').replaceChildren(element('ol', items, 'reasons'));
+  }
+
+  /** What an accepted proof leaves open, for those who want to know. Empty while nothing was accepted. */
+  function learnMore(): string[] {
+    const { contracts, ownSeconds, wholeSeconds } = found;
+    const proved = own.state === 'proved', passed = whole.state === 'passed';
+    if (!contracts || !proved && !passed) return [];
+    return [
+      proved && 'Rattle calls the promises of a function its contract. A proof is about what the contracts say, so read yours twice: they may say too little.',
+      proved && contracts.functions.some(({ ends, neverPanics }) => !ends || !neverPanics) && 'A function that isn’t marked `#[total]` may still run forever, and without `#[never_panics]` it may panic.',
+      proved && contracts.hidden && 'Macros in this program may write more contracts, which aren’t in this list.',
+      passed ? 'The library’s own proofs were checked before, by this same prover. Now it has put them together with your code’s, and nothing in them was left unproved. So for every input, the program does nothing undefined, such as reading memory that isn’t its own. It can still run out of memory.'
+        : 'Your code uses library code that comes with Rattle, such as `println!`. This proof takes what that promises as true.',
+      'This is about the program as the compiler reads it, for a 64-bit PC with Linux. Run uses WebAssembly that another tool makes from your code, and no proof covers that tool.',
+      ownSeconds !== null && `Your code took ${ownSeconds} seconds${passed && wholeSeconds !== null ? `, and the library code ${wholeSeconds}` : ''}.`,
     ].filter((it): it is string => !!it);
-    $('proof-body').replaceChildren(proved, element('p', limits.join(' '), 'limits'));
   }
 
   function row(reason: Reason, more: (string | HTMLElement)[]) {
@@ -259,13 +274,13 @@ export function createProof(options: ProofOptions) {
   }
 
   const WHY: Record<'disk' | 'memory' | 'network' | '', [string, string]> = {
-    disk: ['There isn’t enough disk space', `The prover needs ${DISK_OWN} of free space, and ${DISK_WHOLE} with the final check. Make room, then try again.`],
+    disk: ['There isn’t enough disk space', `The prover needs ${DISK_OWN} of free space. Make room, then try again.`],
     memory: ['The prover ran out of memory', 'Close other tabs and apps, then try again. This says nothing about your program.'],
     network: ['The prover isn’t all on this device yet', 'The rest of it couldn’t be downloaded. Check your connection, then try again. It goes on where it stopped, and once it’s here, Prove needs no internet.'],
     '': ['The prover stopped working', 'This says nothing about your program. Close other tabs, then try again.'],
   };
 
-  /** Checks the program's own code, and says whether the final check can go on from there. */
+  /** Checks the program's own code, and says whether the library code can be checked after it. */
   async function proveOwn(current: AbortController, now: Text, contracts: Contracts): Promise<boolean> {
     own = { state: 'load', status: 'Getting the prover ready', detail: '' };
     render();
@@ -314,12 +329,20 @@ export function createProof(options: ProofOptions) {
     else {
       theorem = result.theorem;
       if (!promisesNothing(contracts)) {
-        list(contracts, result.times);
-        settle('proved', now, 'Contracts proved', 'Each of these holds for every input, not only for the ones you tried.');
+        list(contracts);
+        settle('proved', now, 'Your code is proved', 'It keeps each of these promises for every input, not only for the ones you tried.');
       } else if (options.guarded(now.text)) promisedNothing(now, contracts);
       else settle('nothing', now, 'No promises to prove', 'The prover found no step that could go wrong, such as an overflow. The program has no contracts, so it promises nothing about its answers.');
     }
+    if (theorem) void sizeLibrary();
     return !!theorem;
+  }
+
+  async function sizeLibrary() {
+    try {
+      librarySize = (await missing('whole')).length ? null : await toDownload('library');
+      render();
+    } catch (error) { console.error(error); }
   }
 
   function promisedNothing(now: Text, contracts: Contracts) {
@@ -330,24 +353,26 @@ export function createProof(options: ProofOptions) {
     if (!contracts.hidden) $('proof-body').replaceChildren(element('pre', ['fn half(n: u32) -> u32\n    ensures { result * 2 ≤ n }\n{\n    n / 2\n}']));
   }
 
-  const STANDS = 'What’s above still stands.';
-
-  /** The final check, on the theorem of the text that is shown. */
+  /** Checks the library code that the program uses, with the theorem of the text that is shown. */
   async function proveWhole(current: AbortController, contracts: Contracts) {
+    const proved = own.state === 'proved';
+    const stands = proved ? 'Your code is still proved.' : 'What’s above still stands.';
     document.body.style.setProperty('--loaded', '0');
-    say('load', 'Getting the final check ready');
+    say('load', 'Getting the library check ready');
     let result: (ProofResult & { late: boolean }) | null = null;
     let lacks: string[] = [];
     try {
       lacks = await missing('whole');
       if (!lacks.length) {
         const prover = await getProver();
+        // (the prover counts its first part too, which is here already)
+        const { own: { total: first } } = await prover.held();
         result = await limited(current, (signal) => prover.verify(theorem!, {
           signal,
-          onDownload: (done, total) => { if (running === current) say('load', 'Getting the library’s proofs', downloading(done, total)); },
+          onDownload: (done, total) => { if (running === current) say('load', 'Getting the library’s proofs', downloading(done - first, total - first)); },
           onStage(stage: ProofStage) {
             if (running !== current || stage !== 'verdict') return;
-            count((detail) => say('work', 'Checking the whole program', detail), 'Most programs take 10 to 60 seconds.', 'A change to the program ends it.');
+            count((detail) => say('work', 'Checking the library code', detail), 'Most programs take 10 to 60 seconds.', 'A change to your code ends it.');
           },
         }));
       }
@@ -358,40 +383,37 @@ export function createProof(options: ProofOptions) {
       $('whole-words').hidden = !text;
       $('whole-text').textContent = text.replaceAll('src/program/', '').trim();
     };
-    if (lacks.length) say('failed', 'This browser can’t do the final check', `It lacks ${lacks.join(', ')}. Use Chrome or Edge, version 137 or later. ${STANDS}`);
-    else if (!result) say('failed', 'The final check didn’t start', `Check your connection, then try again. ${STANDS}`);
+    if (lacks.length) say('failed', 'This browser can’t check the library code', `It lacks ${lacks.join(', ')}. Use Chrome or Edge, version 137 or later. ${stands}`);
+    else if (!result) say('failed', 'The library check didn’t start', `Check your connection, then try again. ${stands}`);
     else if (result.outcome === 'stopped') {
-      if (result.late) say('failed', 'The final check didn’t finish', `It was stopped after 8 minutes, which says nothing about your program. ${STANDS}`);
-      else if (stale) say('stopped', 'The final check was stopped', 'You changed the program, and it was about the text before that. Press the button to start again.');
-      else say('stopped', 'The final check was canceled', STANDS);
+      if (result.late) say('failed', 'The library check didn’t finish', `It was stopped after 8 minutes, which says nothing about your program. ${stands}`);
+      else if (stale) say('stopped', 'The library check was stopped', 'You changed your code, and this was about the text before that. Press Prove to start again.');
+      else say('stopped', 'The library check was canceled', stands);
     } else if (result.outcome === 'broke') {
       console.error(result.message);
       const why = {
         disk: `It needs ${DISK_WHOLE} of disk space in all. Make room, then try again.`,
         memory: 'It ran out of memory. Close other tabs and apps, then try again.',
         network: 'The library’s proofs aren’t all on this device yet, and the rest couldn’t be downloaded. Check your connection, then try again. It goes on where it stopped.',
-        axioms: 'The program rests on something that has no proof. The prover’s own words below say what.',
+        axioms: 'Something that it rests on has no proof. The prover’s own words below say what.',
         '': 'The prover stopped working. Close other tabs, then try again.',
       }[result.kind];
-      say('failed', 'The final check didn’t finish', `${why} The whole program isn’t proved. ${STANDS}`);
+      say('failed', 'The library check didn’t finish', `${why} ${stands}`);
       words(result.text || result.message);
     } else if (result.outcome === 'refused') {
-      if (DAMAGED.test(result.text)) say('failed', 'The final check didn’t finish', `${AGAIN} The whole program isn’t proved. ${STANDS}`);
-      else if (readRefusal(result.text).kind === 'limit') say('failed', 'The final check didn’t finish', `The program is too large for it, or uses something that it can’t do yet. The whole program isn’t proved. ${STANDS}`);
-      else say('refused', 'The whole program isn’t proved', `Something that it uses has no proof, or doesn’t fit with the rest. ${STANDS}`);
+      if (DAMAGED.test(result.text)) say('failed', 'The library check didn’t finish', `${AGAIN} ${stands}`);
+      else if (readRefusal(result.text).kind === 'limit') say('failed', 'The library check didn’t finish', `The program is too large for it, or uses something that it can’t do yet. ${stands}`);
+      else say('refused', proved ? 'Your code is proved, but the library code it uses isn’t' : 'The library code it uses isn’t proved', 'Some of that library code has no proof, or its proof doesn’t fit with your code.');
       words(result.text);
     } else {
-      const seconds = (found.wholeSeconds = Math.round((result.times.verdict ?? 0) / 1000));
-      $('whole-body').replaceChildren(element('p', [
-        promisesNothing(contracts) ? 'Your code promises nothing about its answers, so neither does this.' : 'The contracts above no longer rest on the library’s word.',
-        'This is about the program as the compiler reads it, for a 64-bit PC with Linux. Run uses WebAssembly that another tool makes from your code, and no proof covers that tool. A program can still run out of memory.',
-        `It took ${seconds} seconds.`,
-      ].join(' '), 'limits'));
-      say('passed', 'The final check passed', 'Your code and all of the standard library that it uses are proved together. For every input, the program does nothing undefined, such as reading memory that isn’t its own.');
+      found.wholeSeconds = Math.round((result.times.verdict ?? 0) / 1000);
+      say('passed', 'The library code is proved too', promisesNothing(contracts)
+        ? 'Your code and all the library code it uses were checked together. Your code promises nothing about its answers, so this doesn’t either.'
+        : 'Your code and all the library code it uses were checked together.');
     }
   }
 
-  /** `parts` is what the reader asked for. The final check always needs the program's own proofs first. */
+  /** `parts` is what the reader asked for. The library code is always checked after the program's own. */
   async function prove(parts: 'own' | 'both') {
     if (running) return;
     options.reveal();
@@ -414,12 +436,19 @@ export function createProof(options: ProofOptions) {
       return;
     }
 
+    const fromLibrary = document.activeElement === $('check-library');
     const current = (running = new AbortController());
     store.write(UNFINISHED, 'own');
+    if (fromLibrary) {
+      // That button goes away now, and a keyboard would lose its place.
+      render();
+      $('cancel-proof').focus();
+    }
     if ((goesOn || await proveOwn(current, now, contracts)) && parts === 'both' && running === current && !stale) {
       store.write(UNFINISHED, 'whole');
       checksWhole = true;
       await proveWhole(current, contracts);
+      if (running === current) await sizeLibrary();
     }
     if (running !== current) return;
     checksWhole = false;
@@ -427,22 +456,21 @@ export function createProof(options: ProofOptions) {
     const hadFocus = document.activeElement === $('cancel-proof');
     running = null;
     render();
-    if (hadFocus) $(parts === 'both' && two ? 'verify' : 'prove').focus();
+    if (hadFocus) $(fromLibrary && !$('library').hidden && !$('check-library').hidden ? 'check-library' : 'prove').focus();
   }
 
   function cancel() {
     running?.abort();
   }
 
-  $('prove').onclick = () => prove(two ? 'own' : 'both');
-  $('verify').onclick = () => prove('both');
-  const setting = $<HTMLInputElement>('two-buttons');
-  setting.checked = two;
+  $('prove').onclick = () => prove(always ? 'both' : 'own');
+  $('check-library').onclick = () => prove('both');
+  const setting = $<HTMLInputElement>('always-library');
+  setting.checked = always;
   setting.onchange = () => {
-    two = setting.checked;
-    store.write(BUTTONS, two ? 'two' : 'one');
-    if (own.state === 'idle') idle();
-    else render();
+    always = setting.checked;
+    if (always) store.write(LIBRARY, 'always');
+    else store.drop(LIBRARY);
   };
   $('cancel-proof').onclick = cancel;
   $('remove-prover').onclick = async () => {
@@ -473,8 +501,8 @@ export function createProof(options: ProofOptions) {
       const what = store.read(UNFINISHED);
       if (what === null) return;
       store.drop(UNFINISHED);
-      const hint = what === 'whole' && !two ? ' With two buttons, which you can turn on in Settings, you can check only your own code.' : '';
-      settle('failed', null, what === 'whole' ? 'The page closed during the final check' : 'The page closed during a proof', `The PC may have run out of memory. Close other tabs and apps, then try again. Your code is still here.${hint}`);
+      const hint = what !== 'whole' ? '' : always ? ' Checking only your code takes less memory. For that, turn off “Always check the library code too” in Settings.' : ' Checking only your code takes less memory.';
+      settle('failed', null, what === 'whole' ? 'The page closed during the library check' : 'The page closed during a proof', `The PC may have run out of memory. Close other tabs and apps, then try again. Your code is still here.${hint}`);
       options.reveal();
     },
   };

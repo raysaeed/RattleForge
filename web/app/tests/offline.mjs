@@ -90,7 +90,7 @@ async function run(page) {
   await page.waitForFunction(() => ['finished', 'crashed', 'errors', 'failed'].includes(document.body.dataset.state), null, { timeout: 30000 });
   return text(page, 'output');
 }
-/** Waits for the final check too, which goes on after the answer about the program's own code. */
+/** Waits until nothing is proved any more, the library code included. */
 const proofEnds = (page) => page.waitForFunction(() => !document.getElementById('prove').hidden, null, { timeout: 240000 });
 const whole = (page) => page.evaluate(() => document.body.dataset.whole);
 async function prove(page) {
@@ -99,9 +99,9 @@ async function prove(page) {
   return page.evaluate(() => document.body.dataset.proof);
 }
 const menu = async (page) => { await page.click('#more-button'); await page.waitForFunction(() => /\w/.test(document.getElementById('offline-prove').textContent)); };
-/** What the menu says of the prover: one row, or two where the final check has files of its own. */
-const rows = (page) => page.evaluate(() => [...document.querySelectorAll('#offline-prove, #offline-whole')].filter((one) => !one.hidden).map((one) => one.textContent).join(' | '));
-const untilRows = (page, wanted, timeout = 90000) => page.waitForFunction((source) => [...document.querySelectorAll('#offline-prove, #offline-whole')].filter((one) => !one.hidden)
+/** What the menu says of the prover: one row for Prove, and one for the check of the library code. */
+const rows = (page) => page.evaluate(() => [...document.querySelectorAll('#offline-prove, #offline-library')].filter((one) => !one.hidden).map((one) => one.textContent).join(' | '));
+const untilRows = (page, wanted, timeout = 90000) => page.waitForFunction((source) => [...document.querySelectorAll('#offline-prove, #offline-library')].filter((one) => !one.hidden)
   .every((one) => new RegExp(source).test(one.textContent)), wanted.source, { timeout });
 const close = (page) => page.keyboard.press('Escape');
 const HELLO = '#![dialect(Rust)]\n\nfn main() {\n    println!("written offline");\n}\n';
@@ -166,10 +166,13 @@ await part('use', async (it) => {
     await shot(page, 'menu-no-prover');
     await close(page);
   });
-  await check('the licenses open too, by either address', async () => {
-    for (const path of ['licenses.html', 'licenses']) {
-      await page.goto(it.home + path);
-      assert.equal(await page.locator('h1').textContent(), 'Licenses');
+  await check('the licenses and the privacy page open too, by either address', async () => {
+    for (const [name, heading] of [['licenses', 'Licenses'], ['privacy', 'Privacy']]) {
+      for (const path of [`${name}.html`, name]) {
+        await page.goto(it.home + path);
+        assert.equal(await page.locator('h1').first().textContent(), heading);
+        assert.notEqual(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgba(0, 0, 0, 0)', 'its style is there');
+      }
     }
   });
   await check('the browser itself starts anew without the site, and has the program', async () => {
@@ -199,7 +202,7 @@ await part('prove', async (it) => {
       assert.match(await text(page, 'offline-note'), /A proof is using the prover/);
     }
     await proofEnds(page);
-    assert.deepEqual([await page.evaluate(() => document.body.dataset.proof), await whole(page)], ['proved', 'passed'], await page.locator('#pane-proof').innerText());
+    assert.deepEqual([await page.evaluate(() => document.body.dataset.proof), await whole(page)], ['proved', 'none'], await page.locator('#pane-proof').innerText());
     if (!await page.locator('#more').isVisible()) await menu(page);
     await page.click('#remove-prover');
     await untilRows(page, /^Needs/);
@@ -212,15 +215,17 @@ await part('prove', async (it) => {
     await page.waitForFunction(() => [...document.querySelectorAll('#offline dd')].some((one) => Number(/^(\d+) of/.exec(one.textContent)?.[1]) > 30), null, { timeout: 60000 });
     await shot(page, 'menu-getting');
     await page.click('#stop-prover');
-    await untilRows(page, /is here$/);
+    await page.waitForFunction(() => /is here$/.test(document.getElementById('offline-prove').textContent));
     const said = await rows(page);
+    assert.match(said, /^\d+ of 141 MB is here \| Needs 149 MB first$/);
     const before = it.requests.filter(({ path }) => path.endsWith('.zst')).length;
     await page.click('#get-prover');
-    await untilRows(page, /^Works offline$/);
+    await untilRows(page, /^(Works offline|Needs 149 MB first)$/);
     assert(!await page.locator('#get-prover').isVisible());
+    assert(await page.locator('#get-library').isVisible(), 'the library code is a choice of its own');
     assert.equal(await page.evaluate(() => document.body.dataset.proof), 'idle');
     const all = it.requests.filter(({ path }) => path.endsWith('.zst')).length;
-    await shot(page, 'menu-ready');
+    await shot(page, 'menu-prove-ready');
     await close(page);
     await open(page, 'Split the bill');
     const size = await page.evaluate(async () => (await navigator.storage.estimate()).usage);
@@ -229,11 +234,41 @@ await part('prove', async (it) => {
   await it.off();
   await it.stop();
   page = await it.start();
-  await check('a right program is proved without the site, and passes the final check', async () => {
+  await check('a right program is proved without the site, and the library code needs its own files', async () => {
     assert.equal(await prove(page), 'proved', await page.locator('#pane-proof').innerText());
-    assert.equal(await whole(page), 'passed', await page.locator('#pane-proof').innerText());
+    assert.equal(await whole(page), 'none');
     assert.doesNotMatch(await page.locator('#pane-proof').innerText(), /couldn’t be downloaded|Check your connection/);
     await shot(page, 'proved-offline');
+    await page.click('#check-library');
+    await proofEnds(page);
+    assert.deepEqual([await page.evaluate(() => document.body.dataset.proof), await whole(page)], ['proved', 'failed']);
+    assert.match(await page.locator('#whole').innerText(), /The library’s proofs aren’t all on this device yet[^]*Your code is still proved/);
+    assert(await page.locator('#check-library').isVisible());
+    await shot(page, 'library-offline');
+  });
+  await it.on();
+  await check('the library code is made ready from the menu, on top of what is here', async () => {
+    const had = it.requests.filter(({ path }) => path.endsWith('.zst')).length;
+    await menu(page);
+    await page.click('#get-library');
+    await page.waitForFunction(() => Number(/^(\d+) of 149 MB$/.exec(document.getElementById('offline-library').textContent)?.[1]) > 20, null, { timeout: 60000 });
+    assert.equal(await text(page, 'offline-prove'), 'Works offline');
+    await untilRows(page, /^Works offline$/);
+    assert(!await page.locator('#get-library').isVisible());
+    await shot(page, 'menu-ready');
+    await close(page);
+    const size = await page.evaluate(async () => (await navigator.storage.estimate()).usage);
+    return `${it.requests.filter(({ path }) => path.endsWith('.zst')).length - had} pieces. ${(size / 1e9).toFixed(2)} GB of storage`;
+  });
+  await it.off();
+  await check('then that works without the site too', async () => {
+    await page.reload();
+    await isReady(page);
+    assert.equal(await prove(page), 'proved', await page.locator('#pane-proof').innerText());
+    await page.click('#check-library');
+    await proofEnds(page);
+    assert.equal(await whole(page), 'passed', await page.locator('#pane-proof').innerText());
+    await shot(page, 'library-proved-offline');
   });
   await check('a wrong one is refused', async () => {
     await open(page, 'Halfway');
@@ -427,7 +462,7 @@ await part('cleared', async (it) => {
   await check('everything cleared: it starts over, and the prover’s half-lost files do too', async () => {
     await menu(page);
     await page.click('#get-prover');
-    await untilRows(page, /^Works offline$/);
+    await untilRows(page, /^(Works offline|Needs 149 MB first)$/);
     // Only the long file goes, and the count of its pieces stays.
     await page.reload();
     await isReady(page);

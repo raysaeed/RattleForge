@@ -79,8 +79,8 @@ export function sayLimits(it: FunctionContract, { functions, facts, invariants }
   const other = functions.find((one) => one !== it);
   const clauses = [...it.needs, ...it.keeps].join(' ');
   return [
-    whole ? 'The program also passed the final check: its code and all of the standard library that it uses are proved together, as the compiler reads them.'
-      : 'This is about the contracts in the code, not the whole program. It takes the standard library’s own contracts as true.',
+    whole ? 'The library code that the program uses is proved too.'
+      : 'This trusts that Rattle’s library code does what it says.',
     !it.ends && (it.neverPanics ? 'The function may still run forever.' : 'The function may still panic or run forever.'),
     Object.keys(files).some((file) => file.startsWith('specs/')) && /\bspecs\./.test(clauses) && 'What `specs` says isn’t shown.',
     others === 1 && other ? `Also proved, but not shown: \`${other.name}\`.` : others > 0 && `Also proved, but not shown: ${others} more ${others === 1 ? 'promise' : 'promises'} in this program.`,
@@ -207,7 +207,7 @@ export async function draw(canvas: HTMLCanvasElement, { it, contracts, source, f
   const { lines, head } = readCode(source, it);
   const promise = sayPromise(it);
   const limits = sayLimits(it, contracts, files, whole);
-  const title = 'Contracts proved';
+  const title = 'This code is proved';
   const code = source.slice(it.from, it.to);
   await Promise.all([[`480 30px ${CODE}`, code], [`650 30px ${CODE}`, code + promise], [`450 30px ${TEXT}`, promise + limits + it.within], [`800 30px ${TITLE}`, `${title}RattleForge`]]
     .map(([font, text]) => document.fonts.load(font, text)));
@@ -386,7 +386,7 @@ export function createPicture(report: () => ProofReport) {
     canvas.width = small.width;
     canvas.height = small.height;
     canvas.getContext('2d')!.drawImage(small, 0, 0);
-    canvas.setAttribute('aria-label', `The picture: contracts proved, for the function ${it.name}. ${sayPromise(it)} ${sayLimits(it, subject.contracts, subject.files, subject.whole)}`.replaceAll('`', ''));
+    canvas.setAttribute('aria-label', `The picture: this code is proved, for the function ${it.name}. ${sayPromise(it)} ${sayLimits(it, subject.contracts, subject.files, subject.whole)}`.replaceAll('`', ''));
   }
 
   /** The file, small enough for X. */

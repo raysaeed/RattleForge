@@ -6,7 +6,7 @@
 //   CHROME=path/to/chrome node tests/chrome.mjs [SCREENSHOT_DIR]
 //
 // PART=use or PART=sizes runs only the first or the second half, so that both can run at once.
-// PAGE names another folder than dist/, such as the page of an extracted zip.
+// ONLY runs those checks whose name holds it. PAGE names another folder than dist/, such as the page of an extracted zip.
 
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
@@ -37,6 +37,7 @@ async function context(settings) {
 let part = 'use';
 async function check(name, job) {
   if (process.env.PART && process.env.PART !== part) return;
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
   try {
     const more = await job();
     passed++;
@@ -158,7 +159,7 @@ await check('mistakes show while typing, without running anything', async () => 
   assert.equal(await output(page), '');
   await shot(page, 'desktop-typing');
   await write(page, '#![dialect(Rust)]\n\nfn main() {\n    println!("ran");\n}\n');
-  await page.waitForFunction(() => document.getElementById('check').textContent === 'No mistakes found');
+  await page.waitForFunction(() => document.getElementById('check').textContent === 'Code compiles');
   assert.equal(await page.locator('.mistake-note').count(), 0);
   await page.waitForTimeout(400);
   assert.equal(await output(page), '', 'a check ran the program');
@@ -204,7 +205,7 @@ await check('mistakes inside contracts are left to Prove, and the page says so',
   await run(page);
   const said = await state(page);
   await page.click('#tab-mistakes');
-  assert.match(await page.locator('#no-mistakes').innerText(), /Only Prove reads the contracts/);
+  assert.match(await page.locator('#no-mistakes').innerText(), /Only Prove checks its promises/);
   await page.click('#unproved');
   assert.match(await page.locator('#unproved-note').innerText(), /Nothing here is proved yet/);
   await shot(page, 'desktop-not-proved');
@@ -395,6 +396,94 @@ for (const width of [390, 360, 800]) {
 }
 
 part = process.env.PART;
+await check('About, from the foot of the page and from the menu, also on a phone', async () => {
+  for (const viewport of [{ width: 1440, height: 860 }, { width: 1024, height: 560 }, { width: 390, height: 844 }, { width: 320, height: 568 }]) {
+    const { page } = await context({ viewport });
+    await page.goto(home);
+    await page.waitForFunction(() => document.body.dataset.state === 'ready');
+    const about = page.locator('#about-page');
+    assert.equal(await about.isVisible(), false);
+    await page.locator('footer button').click();
+    const text = await about.innerText();
+    for (const heading of ['What is this?', 'What does Prove do?', 'Is my code private?', 'Is it finished?', 'Who made it?']) assert(text.includes(heading), heading);
+    assert.match(text, /Ray Saeed, with Claude and Neon, and tested with Hermes\. It isn’t made or endorsed by Anthropic\./);
+    assert.equal(await about.locator('a').first().getAttribute('href'), 'https://raysaeed.com');
+    assert.match(text, /© 2026 Ray Saeed\. Open source under Apache 2\.0\./);
+    const foot0 = await page.locator('footer').innerText();
+    assert.equal(/© 2026 Ray Saeed/.test(foot0), viewport.width > 820, 'a phone has no room for it');
+    assert.match(foot0, /not made or endorsed by Anthropic\.\s+About\s+Privacy and disclaimer\s+Licenses/);
+    const box = await about.boundingBox();
+    assert(box.x >= 0 && box.y >= 0 && box.x + box.width <= viewport.width && box.y + box.height <= viewport.height, JSON.stringify(box));
+    await shot(page, `about-${viewport.width}`);
+    await about.getByRole('button', { name: 'Close' }).click();
+    assert.equal(await about.isVisible(), false);
+    await page.click('#more-button');
+    await page.click('#about-open');
+    assert.deepEqual([await about.isVisible(), await page.locator('#more').isVisible()], [true, false]);
+    await page.keyboard.press('Escape');
+    assert.equal(await about.isVisible(), false);
+    // The foot of a phone's page is low, and all of it has to fit above the edge and below the buttons.
+    const foot = await page.evaluate(() => { const range = document.createRange(); range.selectNodeContents(document.querySelector('footer')); const { top, bottom } = range.getBoundingClientRect(); return { top, bottom, run: document.getElementById('run').getBoundingClientRect().bottom, high: innerHeight }; });
+    assert(foot.bottom <= foot.high && (viewport.width > 820 || foot.top >= foot.run), JSON.stringify(foot));
+    await page.context().close();
+  }
+});
+await check('the privacy page, and no cookies', async () => {
+  for (const viewport of [{ width: 1440, height: 860 }, { width: 320, height: 568 }]) {
+    const { page } = await context({ viewport });
+    const answers = [];
+    page.on('response', (response) => answers.push(response));
+    await page.goto(home);
+    await page.waitForFunction(() => document.body.dataset.state === 'ready');
+    await page.click('#run');
+    await page.waitForFunction(() => document.body.dataset.state === 'finished');
+    await page.locator('footer a', { hasText: 'Privacy and disclaimer' }).click();
+    await page.waitForURL(/privacy/);
+    const text = await page.locator('main').innerText();
+    for (const words of ['RattleForge never sends them to us or anyone else.', 'RattleForge uses no cookies.', 'Cloudflare hosts this site.', 'Contact Ray at raysaeed.com.', 'No warranty', 'As far as the law allows, we are not liable for any loss or damage from using it.']) assert(text.includes(words), words);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.notEqual(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgba(0, 0, 0, 0)', 'its style is there');
+    await shot(page, `privacy-${viewport.width}`);
+    await page.locator('a', { hasText: 'Back to the editor' }).click();
+    await page.waitForFunction(() => document.body.dataset.state === 'ready');
+    assert.deepEqual(await page.context().cookies(), []);
+    for (const answer of answers) assert.equal((await answer.allHeaders())['set-cookie'], undefined);
+    await page.context().close();
+  }
+});
+await check('the files above the code are never cut: with one and with several, whatever the badge says, and with larger letters', async () => {
+  const wide = [320, 360, 390, 412, 430, 600, 821, 1024, 1440];
+  const HELLO = '#![dialect(Rust)]\n\nfn main() {\n    println!("Hello");\n}\n';
+  const texts = { good: HELLO, one: HELLO.replace('println!', 'printn!'), many: HELLO.replace('println!("Hello")', Array.from({ length: 12 }, (_, n) => `nothing${n}();`).join('\n    ')) };
+  const said = new Set();
+  for (const larger of [1, 1.3, 1.6]) for (const [state, text] of Object.entries(texts)) for (const files of [{}, { 'proofs/Lib.antt': '-- a' }, { 'proofs/Lib.antt': '-- a', 'proofs/Invariants.antt': '-- b', 'specs/Lib.antt': '-- c' }]) {
+    const { page } = await context({ viewport: { width: 390, height: 844 } });
+    await page.addInitScript(([it]) => { localStorage.setItem('rattleforge.program.it', it); localStorage.setItem('rattleforge.open', 'it'); }, [JSON.stringify({ name: 'It', text, stdin: '', files })]);
+    await page.goto(home);
+    await page.waitForFunction(() => document.body.dataset.state === 'ready' && document.getElementById('check').dataset.check !== 'none');
+    if (larger > 1) await page.addStyleTag({ content: `.card-head { zoom: ${larger}; }` });
+    for (const width of wide) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.waitForTimeout(50);
+      const now = await page.evaluate(() => {
+        const files = document.getElementById('files'), box = files.getBoundingClientRect(), first = files.firstElementChild.getBoundingClientRect();
+        const { scrollWidth, clientWidth, childElementCount } = files, check = document.getElementById('check'), head = files.parentElement;
+        return { cut: scrollWidth - clientWidth, one: childElementCount === 1, firstWhole: first.width <= box.width + 1, fades: files.style.getPropertyValue('--after') !== '0px', says: check.textContent, label: check.getAttribute('aria-label'), past: head.scrollWidth - head.clientWidth };
+      });
+      const where = `${state}, ${Object.keys(files).length} more files, letters ${larger}, ${width} wide: ${JSON.stringify(now)}`;
+      assert(now.firstWhole && (!now.one || now.cut <= 0), where);
+      assert.equal(now.fades, now.cut > 0, where);
+      assert(now.past <= 0, where);
+      assert.match(now.label, state === 'good' ? /^Code compiles$/ : /^\d+ mistakes?$/, where);
+      if (state !== 'good' && larger === 1 && now.cut > 0) assert.match(now.says, /^\d+/, where);
+      if (width === 1440 && larger === 1) assert.equal(now.says, now.label, where);
+      if (larger === 1) said.add(`${now.says || 'a dot'}`);
+      if (larger === 1 && width === 390) await shot(page, `files-${state}-${Object.keys(files).length}`);
+    }
+    await page.context().close();
+  }
+  return [...said].join(', ');
+});
 await check('nothing asked of another site, and no errors in the console', () => {
   assert.deepEqual(outside, []);
   assert.deepEqual([...new Set(problems)], []);
