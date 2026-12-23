@@ -1,0 +1,10 @@
+-- What Prove may know inside a loop. It forgets everything else that happened before the loop's next turn.
+
+from RattleGenerated.Prelude use ThisTarget, ◌≤◌
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.program.crate.given use main-given
+
+-- Each group in the loop has at least two people, so `split_bill` may be called.
+abbrev pub main {𝓁} : main-given {𝓁, _}
+main = record { loop-people = λ now. 2 ≤ now.people-iterator.start; }

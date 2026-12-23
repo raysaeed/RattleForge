@@ -14,7 +14,7 @@ const app = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const repo = resolve(app, '../..');
 const dist = join(app, 'dist');
 
-const tracked = execFileSync('git', ['ls-files', '-z', 'LICENSE', 'NOTICE', 'rattle', 'antt', 'tools/rattle-wasm'], {
+const tracked = execFileSync('git', ['ls-files', '-z', 'LICENSE', 'NOTICE', 'rattle', 'antt', 'tools/rattle-wasm', 'tools/prover-wasm/licenses'], {
   cwd: repo, encoding: 'utf8', maxBuffer: 1 << 28,
 }).split('\0');
 const isLicense = (path) => /(^|\/)(LICEN[CS]E|NOTICE|COPYING|COPYRIGHT|UNLICENSE)[^/]*$/i.test(path);
@@ -50,7 +50,8 @@ const sections = [
     ...files(/^tools\/rattle-wasm\/(LICENSE|NOTICE)$/),
     { name: 'tools/rattle-wasm/RATTLEFORGE-CHANGES.md', text: readFileSync(join(repo, 'tools/rattle-wasm/RATTLEFORGE-CHANGES.md'), 'utf8') },
   ] },
-  { title: 'AnTT', about: 'The language of Rattle’s contracts and proofs.', parts: files(/^antt\/(LICENSE|NOTICE\.md)$/) },
+  { title: 'AnTT', about: 'The language of Rattle’s contracts and proofs, and the prover that checks them. RattleForge changed it to run in a browser.', parts: files(/^antt\/(LICENSE|NOTICE\.md)$/) },
+  { title: 'Inside the prover', about: 'Rust’s standard library, and the packages that AnTT is built with.', parts: files(/^tools\/prover-wasm\/licenses\//) },
   { title: 'The editor, the lettering and the page’s own tools', about: 'Packages from npm.', parts: npm() },
   { title: 'Work that Rattle adapts', about: 'Rattle’s notice says what it took from each.', parts: files(/^rattle\/(compiler|library|logic|third_party)\//) },
   { title: 'Work that AnTT adapts', about: 'AnTT’s notice says what it took from each.', parts: files(/^antt\/third_party\//) },

@@ -1,0 +1,21 @@
+#![dialect(Rust)]
+
+// Run this, and both answers are right. Then press Prove. It finds a bug that
+// also hid in Java's binary search for years: the sum of two large numbers
+// doesn't fit.
+
+/// The number halfway between two others.
+#[never_panics]
+fn halfway(low: u32, high: u32) -> u32
+    requires { low ≤ high }
+    ensures { (low ≤ result) × (result ≤ high) }
+{
+    (low + high) / 2
+    // To fix it, write this instead:
+    // low + (high - low) / 2
+}
+
+fn main() {
+    println!("Halfway from 10 to 20 is {}", halfway(10, 20));
+    println!("Halfway from 0 to 999 is {}", halfway(0, 999));
+}

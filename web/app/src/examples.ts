@@ -1,9 +1,11 @@
 // Copyright 2026 RattleForge contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// All but the first are Rattle's own test programs, taken unchanged from rattle/ when the page is built.
+// All but the first two are Rattle's own test programs, taken unchanged from rattle/ when the page is built.
 
+import { proofs } from './example-proofs.ts';
 import contracts from './examples/contracts.rt?raw';
+import halfway from './examples/halfway.rt?raw';
 import hello from '../../../rattle/tests/programs/hello/src/main.rt?raw';
 import maze from '../../../rattle/tests/first_programs/maze/src/main.rt?raw';
 import life from '../../../rattle/tests/first_programs/life/src/main.rt?raw';
@@ -23,11 +25,14 @@ export interface Example {
   source: string;
   /** Has `requires` and `ensures`, which Rust doesn't. */
   contracts?: true;
+  /** Its specs and proofs, by path. Without any, the prover still tries the library's tactic. */
+  files?: Record<string, string>;
   stdin?: string;
 }
 
 export const examples: Example[] = [
-  { id: 'contracts', name: 'Split the bill', about: 'What functions need and promise', source: contracts, contracts: true },
+  { id: 'contracts', name: 'Split the bill', about: 'What functions need and promise', source: contracts, contracts: true, files: proofs.contracts },
+  { id: 'halfway', name: 'Halfway', about: 'Runs fine. Prove finds the bug', source: halfway, contracts: true },
   { id: 'maze', name: 'Maze', about: 'Finds the shortest way out', source: maze },
   { id: 'hello', name: 'Hello', about: 'Prints one line', source: hello },
   { id: 'life', name: 'Game of Life', about: 'A glider that comes back around', source: life },
@@ -43,9 +48,10 @@ export const examples: Example[] = [
     about: 'Reads input, prints its first line',
     source: head,
     contracts: true,
+    files: proofs.head,
     stdin: 'This line gets printed.\nThis one doesn’t.\n',
   },
-  { id: 'macros', name: 'Contracts and macros', about: 'Prints nothing, exits with 20', source: macros, contracts: true },
+  { id: 'macros', name: 'Contracts and macros', about: 'Prints nothing, exits with 20', source: macros, contracts: true, files: proofs.macros },
 ];
 
 export const starter = `#![dialect(Rust)]

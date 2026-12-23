@@ -1,7 +1,7 @@
 RATTLEFORGE ON YOUR WINDOWS PC
 
-This is a private test version. It finds mistakes in Rattle programs and runs them.
-It does not check proofs, so nothing in it is proved.
+Write Rattle programs, run them, and prove their contracts, all in your browser. This is a private
+test version.
 
 TO OPEN IT
 
@@ -14,6 +14,18 @@ TO OPEN IT
 
 Next time, only steps 3 and 4 are needed.
 
+TO TRY PROVE
+
+1. Press Prove. The first time, it gets the prover ready, which takes up to a minute. "Split the bill"
+   should end with "Contracts proved".
+2. Open Programs, choose "Halfway" and press Run, then Prove. It runs fine, and Prove finds its bug.
+3. Fix it as the comment in it says, and press Prove again.
+
+WHAT PROVED MEANS
+
+It means that the contracts in your own code hold for every input. It is not a proof of the whole
+program, and it takes the standard library's contracts as true.
+
 IF YOU HAD AN OLDER VERSION
 
 Close its small window first, or you would see the old version again. Your programs are kept, and you
@@ -21,6 +33,7 @@ can delete the old folder.
 
 GOOD TO KNOW
 
+- Prove needs Chrome or Edge 137 or later, about 2 GB of free memory, and 1.3 GB of free disk space.
 - Your code is saved in Chrome on this PC. It is not sent anywhere.
 - Only this PC can open the page, at http://localhost:8790/
 - If the page says that programs can't run here, it was opened by double-clicking a file in the
@@ -28,4 +41,5 @@ GOOD TO KNOW
 
 TO REMOVE IT
 
-Delete the folder. Nothing was installed.
+If you used Prove, open the page's menu at the top right and press "Remove the prover", which frees
+the 1.3 GB. Then delete the folder. Nothing was installed.

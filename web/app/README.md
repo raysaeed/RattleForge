@@ -1,31 +1,45 @@
 # The RattleForge page
 
-An editor that compiles and runs Rattle programs in the browser, with no server. It finds mistakes and runs programs. **It checks no proofs or contracts, and says so on the page.**
+An editor that compiles, runs and proves Rattle programs in the browser, with no server.
+
+**What "Contracts proved" means:** the prover accepted every contract and proof of exactly the text that is in the editor, and the types of its compiled code. It isn't a proof of the whole program: there is no verdict, and the standard library's contracts are taken as true. The page says so beside every result. It never says "proved" of a program that promises nothing, was edited since, timed out, broke off, or has an `extern` block, whose contracts the prover would take as axioms without a word.
 
 | Path | What it is |
 |---|---|
 | `src/main.ts` | The page: running, results, programs, menus |
 | `src/editor.ts` | CodeMirror 6, with each mistake shown on its line |
-| `src/rattle-language.ts` | Colors for Rattle. AnTT inside contracts gets a look of its own, because this version sets it aside |
+| `src/rattle-language.ts` | Colors for Rattle. AnTT inside contracts gets a look of its own, yellow until it is proved |
+| `src/proof.ts` | The Prove button and what it shows |
+| `src/prover.ts` | The one place that knows the prover, `../../tools/prover-wasm`. Nothing of it loads before the first proof |
+| `src/contracts.ts` | Reads what a program promises, for the list of what was proved. What it isn't sure of, it leaves out |
+| `src/refusal.ts` | Turns the prover's words into plain ones with a line. Its own words are always there too |
 | `src/engine.ts` | The one place that knows the compiler, `../../tools/browser-run` |
 | `src/store.ts` | The reader's programs, in the browser's own storage |
-| `src/examples.ts` | The examples: `src/examples/contracts.rt`, and test programs from `../../rattle`, unchanged |
-| `scripts/engine.mjs` | Copies the compiler into `public/engine`, and checks its hashes and that no file is over 25 MiB |
+| `src/examples.ts`, `src/example-proofs.ts` | The examples: two in `src/examples`, and test programs from `../../rattle`, whose proofs get the crate name `program` |
+| `scripts/engine.mjs` | Copies the compiler and the prover into `public/engine`, and checks its hashes and that no file is over 25 MiB |
 | `scripts/licenses.mjs` | Makes `licenses.html` from the license files themselves |
 | `scripts/windows.mjs`, `windows/` | Pack the page for a Windows PC |
 
 ## Building
 
-Node 22.18 or later. `tools/browser-run/build.sh` makes the compiler's files, which aren't in the repository.
+Node 22.18 or later. `tools/browser-run/build.sh` makes the compiler's files, and `tools/prover-wasm/pack.mjs` the prover's. Neither are in the repository.
 
 ```
 cd web/app
 npm ci --ignore-scripts
-ENGINE=path/to/browser-run/dist npm run build   # to dist/
+export ENGINE=path/to/browser-run/dist PROVER=path/to/prover-wasm/dist
+npm run build                                   # to dist/
 npm test                                        # colors, and every example against Rattle's own answers
-CHROME=path/to/chrome npm run test:chrome         # the built page in a real browser, with times
+CHROME=path/to/chrome npm run test:chrome       # the built page in a real browser, with times
+CHROME=path/to/chrome npm run test:proof        # proofs there, right and wrong ones, and what can go wrong
 npm run windows                                 # to release/RattleForge-windows.zip
-ENGINE=path/to/browser-run/dist npm run dev     # while working on it
+npm run dev                                     # while working on it
 ```
 
 `dist/` is plain files with relative addresses, so it works in any folder. Its server has to send `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, or no program runs. `public/_headers` does that on Cloudflare, `windows/serve.ps1` on Windows.
+
+## The prover in the page
+
+It downloads 139 MB once, in 38 pieces, and unpacks them to 1.25 GB on the page's own disk space (OPFS). Each proof has workers of its own, which end with it, so their memory is free again. One proof took 1.5 to 1.7 GB for all of Chromium.
+
+A program's crate is always called `program`. Its other files are `specs/Lib.antt`, `proofs/Invariants.antt` and `proofs/Lib.antt`. Without the last one, the prover tries the library's tactic on each goal.

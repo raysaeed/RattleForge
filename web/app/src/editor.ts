@@ -1,7 +1,9 @@
 // Copyright 2026 RattleForge contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { autocompletion, closeBrackets, closeBracketsKeymap, completeAnyWord } from '@codemirror/autocomplete';
+import {
+  autocompletion, closeBrackets, closeBracketsKeymap, completeAnyWord, type CompletionContext, type CompletionResult,
+} from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import {
   HighlightStyle, bracketMatching, indentOnInput, indentUnit, syntaxHighlighting,
@@ -13,7 +15,7 @@ import {
   highlightSpecialChars, keymap, lineNumbers, type DecorationSet,
 } from '@codemirror/view';
 import type { Mistake } from './engine.ts';
-import { rattle, rattleTags as tags } from './rattle-language.ts';
+import { antt, rattle, rattleTags as tags } from './rattle-language.ts';
 
 const colors = HighlightStyle.define(
   Object.entries(tags).map(([name, tag]) => ({ tag, class: `rt-${name}` })),
@@ -38,60 +40,88 @@ export function withCode(text: string): (string | HTMLElement)[] {
   });
 }
 
+/** Signs that contracts are written with and no keyboard has. */
+export const SYMBOLS: Record<string, string> = {
+  le: '≤', ge: '≥', eq: '≡', ne: '≢', and: '×', or: '⊎', to: '→', iff: '↔', not: '¬', fun: 'λ',
+  nat: 'ℕ', int: 'ℤ', true: '⊤', false: '⊥', hole: '◌', level: '𝓁', cons: '∷', open: '⦃', close: '⦄', mapsto: '↦',
+};
+
+function symbols(context: CompletionContext): CompletionResult | null {
+  const typed = context.matchBefore(/\\\w*/);
+  if (!typed) return null;
+  return {
+    from: typed.from,
+    options: Object.entries(SYMBOLS).map(([name, sign]) => ({ label: `\\${name}`, detail: sign, apply: sign })),
+    validFor: /^\\\w*$/,
+  };
+}
+
 /** Sits at the end of the line, so that no line moves while mistakes come and go during typing. */
-class MistakeNote extends WidgetType {
+class LineNote extends WidgetType {
   readonly text: string;
-  constructor(text: string) {
+  readonly kind: string;
+  constructor(text: string, kind: string) {
     super();
     this.text = text;
+    this.kind = kind;
   }
-  override eq(other: MistakeNote) {
-    return other.text === this.text;
+  override eq(other: LineNote) {
+    return other.text === this.text && other.kind === this.kind;
   }
   toDOM() {
     const note = document.createElement('span');
-    note.className = 'mistake-note';
+    note.className = `${this.kind}-note`;
     note.append(...withCode(this.text.split('\n')[0]));
     return note;
   }
 }
 
-const setMistakes = StateEffect.define<Mistake[]>();
+type Mark = Pick<Mistake, 'message' | 'line' | 'column' | 'length'>;
 
-const mistakeMarks = StateField.define<DecorationSet>({
-  create: () => Decoration.none,
-  update(marks, transaction) {
-    marks = marks.map(transaction.changes);
-    if (transaction.docChanged && marks.size) {
-      // What was said of a line no longer holds once the line is edited.
-      const { doc } = transaction.state;
-      const edited = new Set<number>();
-      transaction.changes.iterChangedRanges((_a, _b, from, to) => {
-        for (let n = doc.lineAt(from).number; n <= doc.lineAt(to).number; n++) edited.add(n);
-      });
-      marks = marks.update({ filter: (from) => !edited.has(doc.lineAt(from).number) });
-    }
-    for (const effect of transaction.effects) {
-      if (!effect.is(setMistakes)) continue;
-      const { doc } = transaction.state;
-      const ranges = effect.value.flatMap((mistake) => {
-        const { line, from, to } = place(doc, mistake);
-        return [
-          Decoration.line({ class: 'mistake-line' }).range(line.from),
-          ...(to > from ? [Decoration.mark({ class: 'mistake-text' }).range(from, to)] : []),
-          Decoration.widget({ widget: new MistakeNote(mistake.message), side: 1 }).range(line.to),
-        ];
-      });
-      marks = Decoration.set(ranges, true);
-    }
-    return marks;
-  },
-  provide: (field) => EditorView.decorations.from(field),
-});
+/** Marks on lines, each with a note: one kind for mistakes, and one for what the prover couldn't show. */
+function lineMarks(kind: 'mistake' | 'unproved') {
+  const set = StateEffect.define<Mark[]>();
+  const field = StateField.define<DecorationSet>({
+    create: () => Decoration.none,
+    update(marks, transaction) {
+      marks = marks.map(transaction.changes);
+      if (transaction.docChanged && marks.size) {
+        // What was said of a line no longer holds once the line is edited.
+        const { doc } = transaction.state;
+        const edited = new Set<number>();
+        transaction.changes.iterChangedRanges((_a, _b, from, to) => {
+          for (let n = doc.lineAt(from).number; n <= doc.lineAt(to).number; n++) edited.add(n);
+        });
+        marks = marks.update({ filter: (from) => !edited.has(doc.lineAt(from).number) });
+      }
+      for (const effect of transaction.effects) {
+        if (!effect.is(set)) continue;
+        const { doc } = transaction.state;
+        const ranges = effect.value.flatMap((mark) => {
+          const { line, from, to } = place(doc, mark);
+          return [
+            Decoration.line({ class: `${kind}-line` }).range(line.from),
+            ...(mark.length && to > from ? [Decoration.mark({ class: `${kind}-text` }).range(from, to)] : []),
+            Decoration.widget({ widget: new LineNote(mark.message, kind), side: 1 }).range(line.to),
+          ];
+        });
+        marks = Decoration.set(ranges, true);
+      }
+      return marks;
+    },
+    provide: (own) => EditorView.decorations.from(own),
+  });
+  return { set, field };
+}
+const mistakeMarks = lineMarks('mistake');
+const unprovedMarks = lineMarks('unproved');
+
+/** The path of the program itself. Its specs and proofs are other files. */
+export const MAIN = 'src/main.rt';
 
 export interface EditorOptions {
   parent: HTMLElement;
-  onChange: (text: string) => void;
+  onChange: (file: string, text: string) => void;
   onCursor: (line: number, column: number) => void;
   onRun: () => void;
   onStop: () => void;
@@ -113,25 +143,24 @@ export function createEditor(options: EditorOptions) {
     indentOnInput(),
     bracketMatching(),
     closeBrackets(),
-    // Words already in the text. Rattle's own completion would need the compiler.
-    autocompletion({ override: [completeAnyWord], icons: false }),
+    // Signs, and words already in the text. Rattle's own completion would need the compiler.
+    autocompletion({ override: [symbols, completeAnyWord], icons: false }),
     highlightActiveLine(),
     highlightActiveLineGutter(),
     highlightSelectionMatches(),
     search({ top: true }),
     keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, indentWithTab]),
-    rattle,
     syntaxHighlighting(colors),
-    mistakeMarks,
+    mistakeMarks.field,
+    unprovedMarks.field,
     matchMedia('(max-width: 760px)').matches ? EditorView.lineWrapping : [],
     EditorView.contentAttributes.of({
-      'aria-label': 'Rattle code. Press Escape, then Tab, to leave the editor.',
       autocapitalize: 'off',
       autocorrect: 'off',
       spellcheck: 'false',
     }),
     EditorView.updateListener.of((update) => {
-      if (update.docChanged) options.onChange(update.state.doc.toString());
+      if (update.docChanged) options.onChange(shown, update.state.doc.toString());
       if (update.docChanged || update.selectionSet) cursor(update.state);
     }),
   ];
@@ -142,20 +171,56 @@ export function createEditor(options: EditorOptions) {
     options.onCursor(line.number, Array.from(line.text.slice(0, head - line.from)).length + 1);
   }
 
+  const language = (file: string) => [
+    file === MAIN ? rattle : antt,
+    EditorView.contentAttributes.of({ 'aria-label': `${file === MAIN ? 'Rattle code' : 'AnTT proofs'}. Press Escape, then Tab, to leave the editor.` }),
+  ];
+  const create = (file: string, text: string) => EditorState.create({ doc: text, extensions: [extensions, language(file)] });
+
   const view = new EditorView({ parent: options.parent });
+  /** The files of the open program that aren't on screen, each with its undo history. */
+  const others = new Map<string, EditorState>();
+  let shown = MAIN;
+
+  function show(file: string) {
+    if (file === shown) return;
+    others.set(shown, view.state);
+    shown = file;
+    view.setState(others.get(file) ?? create(file, ''));
+    others.delete(file);
+    cursor(view.state);
+  }
+  function mark(file: string, effect: StateEffect<Mark[]>) {
+    if (file === shown) view.dispatch({ effects: effect });
+    else if (others.has(file)) others.set(file, others.get(file)!.update({ effects: effect }).state);
+  }
 
   return {
     view,
     /** Opens another program, with an undo history of its own. */
-    open(text: string) {
-      view.setState(EditorState.create({ doc: text, extensions }));
+    open(text: string, files: Record<string, string> = {}) {
+      others.clear();
+      for (const [file, content] of Object.entries(files)) others.set(file, create(file, content));
+      shown = MAIN;
+      view.setState(create(MAIN, text));
       cursor(view.state);
     },
-    text: () => view.state.doc.toString(),
-    showMistakes(mistakes: Mistake[]) {
-      view.dispatch({ effects: setMistakes.of(mistakes) });
+    show,
+    shown: () => shown,
+    /** Adds a file, or gives one other text that can be undone. */
+    write(file: string, text: string) {
+      show(file);
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
     },
-    goTo(mistake: Mistake) {
+    /** The program itself, whichever file is on screen. */
+    text: () => (shown === MAIN ? view.state : others.get(MAIN)!).doc.toString(),
+    showMistakes: (mistakes: Mistake[]) => mark(MAIN, mistakeMarks.set.of(mistakes)),
+    /** Marks what a proof lacks, by file. */
+    showUnproved(marks: (Mark & { file: string })[]) {
+      for (const file of [shown, ...others.keys()]) mark(file, unprovedMarks.set.of(marks.filter((one) => one.file === file)));
+    },
+    goTo(mistake: Pick<Mistake, 'line' | 'column' | 'length'>, file = MAIN) {
+      show(file);
       const { from } = place(view.state.doc, mistake);
       view.dispatch({ selection: { anchor: from }, effects: EditorView.scrollIntoView(from, { y: 'center' }) });
       view.focus();

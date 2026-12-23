@@ -1,8 +1,8 @@
 #![dialect(Rust)]
 
 // What makes Rattle different from Rust: a function can say what it needs
-// and what it promises. RattleForge runs this program, but it doesn't check
-// those promises yet.
+// and what it promises. Run tries the program once. Prove checks the promises
+// for every bill and every number of people.
 
 /// Every person pays the same, and nobody pays too much.
 fn split_bill(cents: u32, people: u32) -> u32

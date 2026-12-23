@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Colors for Rattle source. The keywords are those of rattle/compiler/syntax/src/keyword.rt, and the
-// clause words those of glance.rt beside it. Text inside a contract's braces is AnTT, which this version
-// never checks, so all of it gets tags of its own and the page can show it as set aside.
+// clause words those of glance.rt beside it. Text inside a contract's braces is AnTT, which only Prove
+// reads, so all of it gets tags of its own and the page can show what isn't proved yet.
 
 import { StreamLanguage, type StreamParser } from '@codemirror/language';
 import { Tag } from '@lezer/highlight';
@@ -246,3 +246,43 @@ function name(word: string, stream: Stream, state: State): string | null {
 }
 
 export const rattle = StreamLanguage.define(rattleParser);
+
+/** Colors for the files of proofs/ and specs/. AnTT's own words are those of antt/docs/primer.md. */
+const ANTT_WORDS = /^(?:abbrev|absurd|as|by|coe|data|elim|from|in|infix[lr]?|let|mod|mutual|open|package|pub|record|ruleset|unfold(?:able|ing)?|use|where)(?![\p{L}\p{N}_'-])/u;
+
+export const anttParser: StreamParser<{ comment: number }> = {
+  name: 'antt',
+  startState: () => ({ comment: 0 }),
+  copyState: (state) => ({ ...state }),
+  token(stream, state) {
+    if (state.comment || stream.match('{-')) {
+      state.comment ||= 1;
+      while (!stream.eol() && state.comment) {
+        if (stream.match('{-')) state.comment++;
+        else if (stream.match('-}')) state.comment--;
+        else stream.next();
+      }
+      return `${PREFIX}comment`;
+    }
+    if (stream.eatSpace()) return null;
+    if (stream.match(/^--(?=\s|$)/)) {
+      stream.skipToEnd();
+      return `${PREFIX}comment`;
+    }
+    if (stream.match(/^"(?:[^"\\]|\\.)*"?/)) return `${PREFIX}string`;
+    if (stream.match(ANTT_WORDS)) return `${PREFIX}keyword`;
+    if (stream.match(/^\d+(?![\p{L}_])/u)) return `${PREFIX}number`;
+    const word = stream.match(/^[^\s(){}⦃⦄;,"]+/u) as RegExpMatchArray | null;
+    if (!word) {
+      stream.next();
+      return null;
+    }
+    if (/^\p{Lu}[\p{L}\p{N}_.-]*$/u.test(word[0]) || /^[ℕℤ⊤⊥]$/.test(word[0])) return `${PREFIX}type`;
+    // A name that starts its line is being declared or defined.
+    return stream.column() === 0 && /^\p{L}/u.test(word[0]) ? `${PREFIX}function` : null;
+  },
+  languageData: { commentTokens: { line: '--', block: { open: '{-', close: '-}' } }, closeBrackets: { brackets: ['(', '[', '{', '"'] } },
+  tokenTable: rattleParser.tokenTable,
+};
+
+export const antt = StreamLanguage.define(anttParser);

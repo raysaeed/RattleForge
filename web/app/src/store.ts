@@ -11,6 +11,8 @@ export interface Program {
   name: string;
   text: string;
   stdin: string;
+  /** Its specs and proofs, by path, such as proofs/Invariants.antt. None of them is empty. */
+  files: Record<string, string>;
 }
 
 const PREFIX = 'rattleforge.program.';
@@ -41,7 +43,7 @@ export function write(key: string, value: string): void {
   }
 }
 
-function remove(key: string): void {
+export function drop(key: string): void {
   memory.delete(key);
   try {
     localStorage.removeItem(key);
@@ -53,19 +55,24 @@ function remove(key: string): void {
 function parse(id: string, saved: string | null): Program | null {
   if (saved === null) return null;
   try {
-    const { name, text, stdin } = JSON.parse(saved);
+    const { name, text, stdin, files } = JSON.parse(saved);
     if (typeof text !== 'string') return null;
-    return { id, name: String(name || 'Untitled'), text, stdin: typeof stdin === 'string' ? stdin : '' };
+    // Before Prove, no program had files of its own. An example that was changed then gets those that it has now.
+    const own = files && typeof files === 'object' ? withText(files) : original(id)?.files ?? {};
+    return { id, name: String(name || 'Untitled'), text, stdin: typeof stdin === 'string' ? stdin : '', files: own };
   } catch {
     return null;
   }
 }
 
+const withText = (files: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(files).filter((file): file is [string, string] => typeof file[1] === 'string' && file[1].trim() !== ''));
+
 export const isExample = (id: string) => id.startsWith(EXAMPLE);
 
 export function original(id: string): Program | null {
   const example = examples.find((one) => EXAMPLE + one.id === id);
-  return example ? { id, name: example.name, text: example.source, stdin: example.stdin ?? '' } : null;
+  return example ? { id, name: example.name, text: example.source, stdin: example.stdin ?? '', files: { ...example.files } } : null;
 }
 
 /** The reader's copy, or else the example as it came. */
@@ -73,17 +80,23 @@ export function load(id: string): Program | null {
   return parse(id, read(PREFIX + id)) ?? original(id);
 }
 
+export function sameFiles(a: Record<string, string>, b: Record<string, string>): boolean {
+  const names = Object.keys(a);
+  return names.length === Object.keys(b).length && names.every((name) => a[name] === b[name]);
+}
+
 export function save(program: Program): void {
   const { id, name, text, stdin } = program;
+  const files = withText(program.files);
   const first = original(id);
-  if (first && first.text === text && first.stdin === stdin) remove(PREFIX + id);
-  else write(PREFIX + id, JSON.stringify({ name, text, stdin }));
+  if (first && first.text === text && first.stdin === stdin && sameFiles(first.files, files)) drop(PREFIX + id);
+  else write(PREFIX + id, JSON.stringify({ name, text, stdin, files }));
 }
 
 export const isEdited = (id: string) => isExample(id) && read(PREFIX + id) !== null;
 
 export function forget(id: string): void {
-  remove(PREFIX + id);
+  drop(PREFIX + id);
 }
 
 /** The reader's own programs, by name. */
@@ -108,7 +121,7 @@ export function create(): Program {
   const names = new Set(own().map((program) => program.name));
   let name = 'My program';
   for (let n = 2; names.has(name); n++) name = `My program ${n}`;
-  const program = { id: crypto.randomUUID(), name, text: starter, stdin: '' };
+  const program = { id: crypto.randomUUID(), name, text: starter, stdin: '', files: {} };
   save(program);
   return program;
 }

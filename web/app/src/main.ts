@@ -1,8 +1,9 @@
 // Copyright 2026 RattleForge contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { createEditor, withCode } from './editor.ts';
+import { MAIN, SYMBOLS, createEditor, withCode } from './editor.ts';
 import { loadEngine, missingFeature, type Engine, type Mistake, type Result } from './engine.ts';
+import { createProof, nameOf } from './proof.ts';
 import * as store from './store.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -14,7 +15,7 @@ const TIME_LIMIT = 60_000;
 const OUTPUT_LIMIT = 1 << 20;
 
 type State = 'loading' | 'ready' | 'compile' | 'run' | 'errors' | 'finished' | 'crashed' | 'stopped' | 'failed' | 'unavailable';
-type Tab = 'output' | 'mistakes' | 'input';
+type Tab = 'output' | 'proof' | 'mistakes' | 'input';
 
 let program = store.lastOpen();
 let engine: Engine | null = null;
@@ -40,7 +41,7 @@ function ready() {
   show('ready', 'Press Run to see it go', matchMedia('(hover: none)').matches ? '' : keys);
 }
 
-const tabs: Tab[] = ['output', 'mistakes', 'input'];
+const tabs: Tab[] = ['output', 'proof', 'mistakes', 'input'];
 
 function openTab(tab: Tab) {
   for (const one of tabs) {
@@ -117,7 +118,7 @@ function setMistakes(mistakes: Mistake[] | null) {
   $('mistake-count').hidden = !count;
   $('mistake-count').textContent = String(count);
   $('no-mistakes').hidden = count > 0;
-  $('no-mistakes').textContent = mistakes === null ? 'Nothing checked yet.' : 'No mistakes found. Contracts and proofs aren’t checked.';
+  $('no-mistakes').textContent = mistakes === null ? 'Nothing checked yet.' : 'No mistakes found. Only Prove reads the contracts.';
   $('mistakes').replaceChildren(
     ...(mistakes ?? []).map((mistake) => {
       const item = document.createElement('li');
@@ -136,6 +137,7 @@ function setMistakes(mistakes: Mistake[] | null) {
       button.onclick = () => {
         view('code');
         editor.goTo(mistake);
+        listFiles();
       };
       item.append(button);
       return item;
@@ -333,7 +335,9 @@ function open(next: store.Program) {
   running = null;
   program = next;
   store.setLastOpen(program.id);
-  editor.open(program.text);
+  editor.open(program.text, program.files);
+  listFiles();
+  proof.reset();
   $<HTMLTextAreaElement>('stdin').value = program.stdin;
   sayInputSize();
   sayName();
@@ -426,16 +430,99 @@ function toast(text: string, onUndo: () => void) {
 
 const editor = createEditor({
   parent: $('code'),
-  onChange(text) {
-    program.text = text;
+  onChange(file, text) {
+    if (file === MAIN) {
+      program.text = text;
+      checkLater(600);
+    } else if (text.trim()) program.files[file] = text;
+    else delete program.files[file];
     saveSoon();
-    checkLater(600);
+    proof.changed();
   },
   onCursor(line, column) {
     $('cursor').textContent = `Line ${line}, column ${column}`;
   },
   onRun: run,
   onStop: stop,
+});
+
+// Specs and proofs
+
+const FILE_KINDS: Record<string, { about: string; start: string }> = {
+  'proofs/Invariants.antt': {
+    about: 'What holds each time a loop starts a turn. Most loops need one.',
+    start: 'from RattleGenerated.Prelude use ThisTarget\nmod invariants ⦃this_target : ThisTarget⦄ where\n\n-- Press Prove. If a loop needs an invariant, the Proof tab offers a start for it.\n',
+  },
+  'proofs/Lib.antt': {
+    about: 'Your own proofs of what the prover can’t show by itself.',
+    start: 'from RattleGenerated.Prelude use ThisTarget\nmod proofs ⦃this_target : ThisTarget⦄ where\n\n-- Tried on each step that you don\'t prove yourself.\npub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic\n',
+  },
+  'specs/Lib.antt': {
+    about: 'Words for your contracts. A contract calls them specs.NAME.',
+    start: 'from Prim.Native.Nat use ℕ, ◌*◌\n\n-- In a contract: ensures { result ≡ specs.double n }\nabbrev pub double : ℕ → ℕ\ndouble n = 2 * n\n',
+  },
+};
+
+function showFile(file: string) {
+  editor.show(file);
+  // A file that was emptied is gone once another one is on screen.
+  listFiles();
+}
+
+function listFiles() {
+  const shown = editor.shown();
+  const files = Object.keys(FILE_KINDS).filter((file) => file === shown || program.files[file]);
+  $('files').replaceChildren(...[MAIN, ...files].map((file) => {
+    const button = document.createElement('button');
+    button.textContent = nameOf(file);
+    button.setAttribute('aria-pressed', String(file === shown));
+    button.onclick = () => {
+      showFile(file);
+      editor.view.focus();
+    };
+    return button;
+  }));
+  const left = Object.entries(FILE_KINDS).filter(([file]) => !files.includes(file));
+  $('add-file').hidden = !left.length;
+  $('add-file').classList.toggle('short', files.length > 0);
+  $('file-kinds').replaceChildren(...left.map(([file, { about, start }]) => {
+    const item = document.createElement('li');
+    const button = document.createElement('button');
+    const name = document.createElement('strong');
+    name.textContent = nameOf(file);
+    const small = document.createElement('small');
+    small.textContent = about;
+    button.append(name, small);
+    button.onclick = () => {
+      $('new-file').hidePopover();
+      writeFile(file, start);
+    };
+    item.append(button);
+    return item;
+  }));
+}
+
+function writeFile(file: string, text: string) {
+  view('code');
+  editor.write(file, text);
+  listFiles();
+  editor.view.focus();
+}
+
+const proof = createProof({
+  current: () => ({ text: program.text, files: program.files }),
+  guarded: (source) => engine?.guarded(source) ?? false,
+  reveal() {
+    openTab('proof');
+    view('results');
+  },
+  goTo(reason) {
+    view('code');
+    editor.goTo({ line: reason.line ?? 1, column: reason.column ?? 1, length: reason.length ?? 0 }, reason.file);
+    listFiles();
+  },
+  mark: (reasons) => editor.showUnproved(reasons.map((reason) => ({ file: reason.file, message: reason.title, line: reason.line!, column: reason.column ?? 1, length: reason.length ?? 0 }))),
+  writeFile,
 });
 
 $('run').onclick = run;
@@ -518,7 +605,7 @@ $('toast').lastElementChild!.addEventListener('click', () => {
 for (const tab of tabs) {
   $(`tab-${tab}`).onclick = () => openTab(tab);
   $(`tab-${tab}`).onkeydown = (event) => {
-    const step = { ArrowLeft: 2, ArrowRight: 1 }[event.key];
+    const step = { ArrowLeft: tabs.length - 1, ArrowRight: 1 }[event.key];
     if (!step) return;
     const next = tabs[(tabs.indexOf(tab) + step) % tabs.length];
     openTab(next);
@@ -558,6 +645,7 @@ $('keys').replaceChildren(
   ...Object.entries({
     'Run': `${mod}+Enter`,
     'Stop': `${mod}+Shift+Enter`,
+    'Write ≤ ≡ × → in a contract': Object.keys(SYMBOLS).filter((name) => ['le', 'eq', 'and', 'to'].includes(name)).map((name) => `\\${name}`).join(' '),
     'Open a program': `${mod}+K`,
     'Find': `${mod}+F`,
     'Comment a line out': `${mod}+/`,
@@ -604,4 +692,5 @@ addEventListener('pagehide', saveNow);
 document.addEventListener('visibilitychange', () => document.hidden && saveNow());
 
 open(program);
+proof.checkLastTime();
 start();

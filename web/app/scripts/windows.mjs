@@ -18,5 +18,5 @@ for (const name of readdirSync(join(app, 'windows'))) {
   writeFileSync(join(folder, name), readFileSync(join(app, 'windows', name), 'utf8').replace(/\r?\n/g, '\r\n'));
 }
 cpSync(join(app, 'dist'), join(folder, 'page'), { recursive: true });
-execFileSync('zip', ['-q', '-r', '-X', 'RattleForge-windows.zip', 'RattleForge'], { cwd: release });
+execFileSync('zip', ['-q', '-r', '-X', '-n', '.zst:.gz:.woff2', 'RattleForge-windows.zip', 'RattleForge'], { cwd: release });
 console.log('release/RattleForge-windows.zip');
