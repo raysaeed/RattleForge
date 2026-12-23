@@ -142,7 +142,30 @@ export async function loadProver({ base }) {
     return text === VERIFIED ? finish({ outcome: "accepted" }) : finish({ outcome: "broke", kind: "axioms", message: "the verdict rests on axioms", text });
   }
 
-  return { download: manifest.compressed, disk: manifest.bytes, prove, verify };
+  /**
+   * Gets all that `prove` needs, and with `whole` what `verify` does too, so that later ones need no network. Proves
+   * nothing. Resolves as `prove` does, with `ready` in place of `accepted` and `refused`.
+   */
+  async function prepare({ whole, ...options } = {}) {
+    const { finish, ready } = record();
+    return await ready(whole ? manifest.parts.whole : manifest.parts.own, { ...quiet, ...options }) ?? finish({ outcome: "ready" });
+  }
+
+  /** How much of the download is on this device, for `prove` and for `verify` too, each as { done, total } in bytes. */
+  async function held() {
+    let pieces = 0;
+    try {
+      const root = await navigator.storage.getDirectory(), file = async (name) => (await root.getFileHandle(name)).getFile();
+      const [pack, count] = await Promise.all([file(`prover-${manifest.id}`), file(`prover-${manifest.id}.count`)]);
+      pieces = new DataView(await count.arrayBuffer()).getUint32(0);
+      if (pack.size < Math.min(pieces * manifest.piece, manifest.bytes)) pieces = 0;
+    } catch { /* (nothing yet) */ }
+    const size = (n) => manifest.chunks.slice(0, n).reduce((sum, it) => sum + it.compressed, 0);
+    const of = (until) => ({ done: size(Math.min(pieces, until)), total: size(until) });
+    return { own: of(manifest.parts.own), whole: of(manifest.parts.whole) };
+  }
+
+  return { download: manifest.compressed, disk: manifest.bytes, prepare, held, prove, verify };
 }
 
 /** Frees the disk space. Fails if a proof runs. */

@@ -13,7 +13,7 @@ const say = (type, more = {}, transfer = []) => self.postMessage({ type, ...more
 const hex = (buffer) => Array.from(new Uint8Array(buffer), (it) => it.toString(16).padStart(2, "0")).join("");
 
 /** Downloads those of the first `until` pieces that aren't there yet. */
-async function install({ base, until, manifest: { id, piece, chunks } }) {
+async function install({ base, until, manifest: { id, piece, chunks, bytes: whole } }) {
   const root = await navigator.storage.getDirectory();
   for await (const name of root.keys()) {
     // (an older version's files, unless another tab still reads them)
@@ -23,6 +23,9 @@ async function install({ base, until, manifest: { id, piece, chunks } }) {
   try {
     const seen = new Uint8Array(4), number = new DataView(seen.buffer);
     let there = count.read(seen, { at: 0 }) === 4 ? number.getUint32(0) : 0;
+    // (the long file may be gone or cut although its count is there, where something cleared part of the disk space)
+    const { size: found } = await (await root.getFileHandle(`prover-${id}`, { create: true })).getFile();
+    if (found < Math.min(there * piece, whole)) there = 0;
     if (there >= until) return;
     const size = (n) => chunks.slice(0, n).reduce((sum, it) => sum + it.compressed, 0);
     const compressed = size(until);
