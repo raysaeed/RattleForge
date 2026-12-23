@@ -199,14 +199,12 @@ await part('ways', async (first, context) => {
   });
   await check('what lesson 5 says of a promise that says too little', async () => {
     await go(page, 5);
-    await page.click('#lesson-again');
     await prove(page);
     assert.equal(await own(page), 'proved');
     assert.equal(await said(page), plain(lessons[4].steps[0].say), 'that isn’t what the lesson asks for');
   });
   await check('nobody passes lesson 2 without its promise', async () => {
     await go(page, 2);
-    await page.click('#lesson-again');
     await write(page, lessons[1].start.replace('result ≤ price', '0 ≤ result'));
     await prove(page);
     assert.equal(await own(page), 'proved');
