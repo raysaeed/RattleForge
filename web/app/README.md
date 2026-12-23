@@ -22,7 +22,7 @@ Prove does the first. Then "Check the library code too" offers the second, which
 | `src/link.ts` | A program inside a link: how it is written, and how a link that anyone may have written is read |
 | `src/file.ts` | A program in a file: Save to a file, Open a file, and how a file that anyone may have written is read |
 | `src/report.ts` | What "Report a bug" in About writes into a new issue: the version, the browser and the system, and never the reader's code. Only the real site has that link |
-| `src/progress.ts` | The bar of a download, with its megabytes counting up |
+| `src/progress.ts` | The glowing bar of a wait: a download with its megabytes counting up, or work with no known end |
 | `src/share.ts` | The Share button, its message, and what the page says of a link that doesn't open |
 | `src/lessons.ts` | What the five lessons say, their programs, and what ends each step |
 | `src/lesson-panel.ts`, `src/lessons.css` | Shows them above the code, and keeps the reader's place |

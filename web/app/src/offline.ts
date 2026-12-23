@@ -125,6 +125,7 @@ export function createOffline({ ready, save }: { ready: Promise<unknown>; save: 
     $('stop-prover').hidden = false;
     $('stop-prover').focus();
     say(row, 'Starting…');
+    progress.work();
     void persist();
     let problem = '';
     try {
@@ -140,7 +141,7 @@ export function createOffline({ ready, save }: { ready: Promise<unknown>; save: 
         signal: current.signal,
         onDownload(done, total) {
           if (done < total) progress.show(done - first, total - first);
-          else progress.hide();
+          else progress.work();
           const words = done < total ? 'Downloading' : 'Getting it ready';
           if ($(row).textContent !== words) say(row, words);
         },

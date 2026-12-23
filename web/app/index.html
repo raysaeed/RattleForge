@@ -71,7 +71,7 @@
       <button id="check" data-check="none"></button>
     </div>
     <div id="code"></div>
-    <div class="card-foot"><span id="cursor"></span><span id="saved"></span><button id="keep" class="ghost" hidden>Save</button></div>
+    <div class="card-foot"><div id="compiler-wait" hidden>Compiler<div id="compiler-progress-too" hidden></div></div><span id="cursor"></span><span id="saved"></span><button id="keep" class="ghost" hidden>Save</button></div>
   </section>
 
   <div id="divider" role="separator" tabindex="0" aria-label="Width of the code" aria-orientation="vertical" aria-valuemin="30" aria-valuemax="72"><i></i></div>
@@ -92,6 +92,7 @@
         <span class="tile big" aria-hidden="true"><svg viewBox="0 0 20 30"><use href="#rattle"/></svg></span>
         <div>
           <p id="status" role="status"></p>
+          <div id="compiler-progress" hidden></div>
           <p id="detail"></p>
           <button id="retry" class="go" hidden>Try again</button>
         </div>

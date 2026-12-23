@@ -244,18 +244,25 @@ symbol .s5 { fill-opacity: clamp(var(--floor, 1), (var(--loaded, 1) - .8) * 5, 1
 }
 #output [data-stream='stderr'] { color: var(--pink); }
 
-/* The bar of a download, with its count (progress.ts). The light that passes over it only says that it's still at work. */
+/* The bar of a download, with its count (progress.ts). It glows, so that nobody misses what they're waiting for. The light
+   that passes over it only says that it's still at work. */
 .progress { display: flex; align-items: center; gap: 12px; width: 100%; max-width: 420px; margin: 8px 0; }
-.bar { flex: 1; min-width: 60px; height: 10px; border-radius: 99px; background: light-dark(rgb(70 40 140 / .14), rgb(255 255 255 / .14)); overflow: hidden; }
-.bar i { position: relative; display: block; height: 100%; border-radius: 99px; background: var(--go); overflow: hidden; }
+.bar { flex: 1; min-width: 60px; height: 11px; border-radius: 99px; background: light-dark(rgb(70 40 140 / .14), rgb(255 255 255 / .14)); }
+.bar i { position: relative; display: block; height: 100%; border-radius: 99px; background: var(--go); box-shadow: 0 0 10px 1px rgb(236 58 144 / .75), 0 0 26px 3px rgb(140 85 246 / .6); overflow: hidden; }
 .bar i::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgb(255 255 255 / .45), transparent); animation: pass 1.6s ease-in-out infinite; }
+/* With no end in sight, a light goes to and fro. */
+.works .bar i { width: 35%; animation: fro 1.3s ease-in-out infinite alternate; }
+.works .count { display: none; }
+@keyframes fro { to { transform: translateX(calc(65% / .35)); } }
 @keyframes pass { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 .count { flex: none; font-weight: 650; font-size: 14px; font-variant-numeric: tabular-nums; }
 .spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#compiler-progress { width: min(360px, 100%); margin: 14px auto 10px; }
+#compiler-wait { display: none; }
 #offline-progress { max-width: none; margin: 12px 0 0; }
 #proof-state > div, #whole-state > div { min-width: 0; }
 [data-proof='load'] #proof-state > div { width: min(360px, 100%); }
-[data-whole='load'] #whole-state > div { flex: 1; }
+[data-proof='work'] #proof-state > div, [data-whole='load'] #whole-state > div, [data-whole='work'] #whole-state > div { flex: 1; }
 
 /* The proof */
 
@@ -543,6 +550,11 @@ footer button { padding: 0; line-height: inherit; text-decoration: underline; }
   .tabs button { padding: 0 11px; }
   #new-file { left: 12px; top: 66px; }
   textarea { font-size: 16px; }
+  /* The results are on the other card, and Run can't be pressed yet, so this says why. */
+  #compiler-wait:not([hidden]) { display: flex; align-items: center; gap: 12px; flex: 1; }
+  #compiler-wait:not([hidden]) ~ :is(#cursor, #saved) { display: none; }
+  #compiler-progress-too { flex: 1; max-width: none; margin: 0; }
+  #compiler-progress-too .count { font-size: 13px; }
   /* The menu has it, at the top. */
   footer, #site-again { display: none; }
   #site { display: block; margin-bottom: 24px; }
@@ -588,4 +600,5 @@ footer button { padding: 0; line-height: inherit; text-decoration: underline; }
 
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation: none !important; transition: none !important; }
+  .works .bar i { width: 100%; opacity: .5; }
 }

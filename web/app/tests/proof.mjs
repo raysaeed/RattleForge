@@ -78,6 +78,7 @@ async function prove(page) {
   // The seal, the title and the color of the contracts have to agree.
   assert.equal(await page.locator('#seal-text').textContent(), now === 'proved' ? 'Your code is proved' : now === 'open' ? 'Not proved' : 'Not proved yet');
   if (await page.locator('#prove').isVisible()) await looks(page, now, await whole(page));
+  assert.equal(await page.locator('#proof-progress').isVisible(), false);
   return now;
 }
 async function writeFile(page, name, text) {
@@ -100,6 +101,7 @@ async function checkLibrary(page, button = '#check-library') {
   const now = await whole(page), own = await proof(page);
   assert.equal(await seal(page), own === 'proved' ? (now === 'passed' ? 'Code and library proved' : 'Your code is proved') : now === 'passed' ? 'Checked' : own === 'open' ? 'Not proved' : 'Not proved yet');
   await looks(page, own, now);
+  assert.equal(await page.locator('#whole-progress').isVisible(), false);
   return now;
 }
 /** Both parts, one after the other. */
@@ -200,6 +202,8 @@ await part('right', async (page) => {
     await page.waitForFunction(() => document.body.dataset.state === 'finished');
     assert.match(await page.locator('#output').textContent(), /2 people pay 42\.25 each/);
     assert.equal(await proof(page), 'work');
+    // How long it takes can't be known, so the bar says only that it's at work.
+    assert.deepEqual(await page.evaluate(() => { const bar = document.querySelector('#proof-progress .bar'); return [bar.checkVisibility() || document.getElementById('pane-proof').hidden, bar.parentElement.hidden, bar.getAttribute('aria-valuenow'), bar.nextElementSibling.textContent]; }), [true, false, null, '']);
     const began = Date.now();
     await page.waitForFunction(() => document.body.dataset.proof === 'proved', null, { timeout: 90000 });
     assert.deepEqual(requests.slice(before).filter((path) => path.includes('prover-wasm/dist')), []);
@@ -342,7 +346,7 @@ const watchBar = (page, id) => page.evaluate((it) => {
   const place = document.getElementById(it);
   window.barStop = false;
   const look = () => {
-    if (place.checkVisibility()) {
+    if (place.checkVisibility() && !place.classList.contains('works')) {
       const [, count, total] = /^(\d+) of (\d+) MB$/.exec(place.querySelector('.count').textContent);
       seen.push({ count: +count, total: +total, wide: parseFloat(place.querySelector('i').style.width), arrived: +place.querySelector('.bar').getAttribute('aria-valuenow'), spoken: place.querySelector('.spoken').textContent });
     }
@@ -379,7 +383,7 @@ await part('trouble', async (page, context) => {
     await page.waitForTimeout(300);
     await watchBar(page, 'proof-progress');
     await page.click('#prove');
-    await page.waitForFunction(() => document.getElementById('proof-progress').hidden && /The download is done\. Now it’s being made ready\./.test(document.getElementById('proof-detail').textContent), null, { timeout: 60000, polling: 'raf' });
+    await page.waitForFunction(() => document.getElementById('proof-progress').classList.contains('works') && /The download is done\. Now it’s being made ready\./.test(document.getElementById('proof-detail').textContent), null, { timeout: 60000, polling: 'raf' });
     await working(page);
     const after = await stopBar(page);
     // It starts from the pieces that were kept, not from nothing. (Each is about 4 MB.)
@@ -410,6 +414,7 @@ await part('trouble', async (page, context) => {
     await page.waitForFunction(() => parseInt(document.querySelector('#proof-progress .count').textContent) > 40);
     assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#proof-progress i'), '::after').animationName), 'none');
     await working(page);
+    assert.deepEqual(await page.evaluate(() => { const fill = document.querySelector('#proof-progress i'), { animationName } = getComputedStyle(fill); return [animationName, fill.offsetWidth === fill.parentElement.offsetWidth]; }), ['none', true], 'one still light');
     const bar = await stopBar(page);
     await context.unroute(/\.zst$/);
     await page.emulateMedia({ reducedMotion: null });

@@ -3,6 +3,7 @@
 
 // The bar of a download, with its megabytes counting up beside it. Both only ever show what has arrived. They move there
 // smoothly, or at once for those who asked for less motion. A download that goes on from kept files starts from those.
+// While something works for as long as it takes, a light goes to and fro in the bar instead, and nothing is counted.
 
 /** How long it takes to catch up with what has arrived, roughly, in milliseconds. */
 const EASE = 160;
@@ -10,6 +11,7 @@ const MB = 1e6;
 
 export interface Progress {
   show: (done: number, total: number) => void;
+  work: () => void;
   hide: () => void;
 }
 
@@ -21,7 +23,6 @@ export function createProgress(place: HTMLElement): Progress {
   const spoken = document.createElement('span');
   bar.className = 'bar';
   bar.setAttribute('role', 'progressbar');
-  bar.setAttribute('aria-label', 'Download');
   bar.append(fill);
   count.className = 'count';
   count.setAttribute('aria-hidden', 'true');
@@ -36,21 +37,29 @@ export function createProgress(place: HTMLElement): Progress {
 
   function paint() {
     fill.style.width = `${(shown / all) * 100}%`;
-    // (rounded down, so that it never says that all is here before it is)
-    const text = `${Math.floor(shown / MB)} of ${Math.round(all / MB)} MB`;
+    // (rounded down, so that it never says that all is here before it is; a small download counts in tenths)
+    const text = all < 10 * MB ? `${(Math.floor(shown / MB * 10) / 10).toFixed(1)} of ${(all / MB).toFixed(1)} MB` : `${Math.floor(shown / MB)} of ${Math.round(all / MB)} MB`;
     if (count.textContent !== text) count.textContent = text;
   }
   function step(now: number) {
     shown += (arrived - shown) * (1 - Math.exp(-(now - last) / EASE));
     last = now;
-    if (arrived - shown < MB / 4) shown = arrived;
+    if (arrived - shown < Math.min(MB / 4, all / 300)) shown = arrived;
     paint();
     frame = shown < arrived ? requestAnimationFrame(step) : 0;
   }
 
+  function rest() {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    spoken.textContent = '';
+  }
+
   return {
     show(done, total) {
-      const first = place.hidden;
+      const first = place.hidden || place.classList.contains('works');
+      place.classList.remove('works');
+      bar.setAttribute('aria-label', 'Download');
       arrived = Math.min(Math.max(0, done), total);
       all = total;
       if (first || calm.matches || arrived < shown) shown = arrived;
@@ -69,12 +78,20 @@ export function createProgress(place: HTMLElement): Progress {
         frame = requestAnimationFrame(step);
       }
     },
+    work() {
+      if (!place.hidden && place.classList.contains('works')) return;
+      rest();
+      place.classList.add('works');
+      place.hidden = false;
+      bar.setAttribute('aria-label', 'At work');
+      bar.removeAttribute('aria-valuenow');
+      fill.style.width = '';
+      count.textContent = '';
+    },
     hide() {
       if (place.hidden) return;
-      cancelAnimationFrame(frame);
-      frame = 0;
+      rest();
       place.hidden = true;
-      spoken.textContent = '';
     },
   };
 }

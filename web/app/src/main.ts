@@ -13,6 +13,7 @@ import { ENOUGH_MEMORY, createProof, nameOf } from './proof.ts';
 import { createFiles } from './file.ts';
 import { createShare } from './share.ts';
 import { createPicture } from './picture.ts';
+import { createProgress } from './progress.ts';
 import { reportAddress } from './report.ts';
 import * as store from './store.ts';
 import { byTouch } from './touch.ts';
@@ -343,6 +344,17 @@ function stop() {
 
 // The compiler
 
+// On a phone the code is what shows first, so the line under it has a bar too.
+const compiler = [createProgress($('compiler-progress')), createProgress($('compiler-progress-too'))];
+function waitForCompiler(done: number, total: number) {
+  $('compiler-wait').hidden = false;
+  for (const bar of compiler) if (done < total) bar.show(done, total); else bar.work();
+}
+function compilerCame() {
+  $('compiler-wait').hidden = true;
+  for (const bar of compiler) bar.hide();
+}
+
 async function start() {
   $('retry').hidden = true;
   const missing = missingFeature();
@@ -352,18 +364,21 @@ async function start() {
   }
   document.body.style.setProperty('--loaded', '0');
   show('loading', 'Getting the compiler ready');
-  const megabytes = (bytes: number) => (bytes / 1e6).toFixed(1);
+  waitForCompiler(0, 0);
   let over = false;
   try {
     engine = await loadEngine((done, total) => {
       if (over) return; // (one file failed, and the others still come in)
       document.body.style.setProperty('--loaded', String(total ? done / total : 0));
-      $('detail').textContent = done < total ? `${megabytes(done)} of ${megabytes(total)} MB` : 'Almost there.';
+      waitForCompiler(done, total);
+      $('detail').textContent = total && done >= total ? 'Almost there.' : '';
     });
+    compilerCame();
     ready();
     checkLater(0);
   } catch (error) {
     over = true;
+    compilerCame();
     console.error(error);
     if (error instanceof WebAssembly.CompileError) {
       show('unavailable', 'This browser is too old to run programs', 'Use a current Chrome or Edge. You can still read and edit code here.');

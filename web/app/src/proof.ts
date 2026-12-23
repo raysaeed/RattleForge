@@ -102,8 +102,11 @@ export function createProof(options: ProofOptions) {
   const bars = { own: createProgress($('proof-progress')), library: createProgress($('whole-progress')) };
 
   function render() {
-    if (own.state !== 'load') bars.own.hide();
-    if (whole.state !== 'load') bars.library.hide();
+    // (a download shows its own bar: see downloading)
+    for (const [bar, { state }] of [[bars.own, own], [bars.library, whole]] as const) {
+      if (state === 'work') bar.work();
+      else if (state !== 'load') bar.hide();
+    }
     const { dataset } = document.body;
     dataset.proof = stale ? 'stale' : own.state;
     // (what still runs shows that it does)
@@ -272,11 +275,11 @@ export function createProof(options: ProofOptions) {
     clock = window.setInterval(tick, 1000);
   }
 
-  /** Shows how far a download is, and gives what to say of it. Once all is here, the bar would only look stuck. */
+  /** Shows how far a download is, and gives what to say of it. */
   function downloading(part: 'own' | 'library', done: number, total: number): string {
     document.body.style.setProperty('--loaded', String(done / total));
     if (done < total) bars[part].show(done, total);
-    else bars[part].hide();
+    else bars[part].work();
     return done < total ? `It takes ${SPACE[part]} of space, and is only needed the first time.` : 'The download is done. Now it’s being made ready.';
   }
 
@@ -306,6 +309,7 @@ export function createProof(options: ProofOptions) {
   async function proveOwn(current: AbortController, now: Text, contracts: Contracts): Promise<boolean> {
     own = { state: 'load', status: 'Getting the prover ready', detail: '' };
     render();
+    bars.own.work();
     document.body.style.setProperty('--loaded', '0');
     let result: (ProofResult & { late: boolean }) | null = null;
     let problem = '';
@@ -395,6 +399,7 @@ export function createProof(options: ProofOptions) {
     const stands = proved ? 'Your code is still proved.' : 'What’s above still stands.';
     document.body.style.setProperty('--loaded', '0');
     say('load', 'Getting the library check ready');
+    bars.library.work();
     let result: (ProofResult & { late: boolean }) | null = null;
     let lacks: string[] = [];
     let short = '';

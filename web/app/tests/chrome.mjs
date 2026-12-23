@@ -324,15 +324,40 @@ await check('first load at 50 Mbit/s, and the first run', async () => {
   await session.send('Network.emulateNetworkConditions', { offline: false, latency: 20, downloadThroughput: 50e6 / 8, uploadThroughput: 10e6 / 8 });
   const began = Date.now();
   await slow.page.goto(home);
-  await slow.page.waitForFunction(() => /^[2-5]\.\d of 7\.5 MB$/.test(document.getElementById('detail').textContent));
+  await slow.page.waitForFunction(() => /^[2-5]\.\d of 7\.5 MB$/.test(document.querySelector('#compiler-progress .count').textContent));
+  const { wide, count, arrived, glow } = await slow.page.evaluate(() => {
+    const place = document.getElementById('compiler-progress'), fill = place.querySelector('i');
+    return { wide: parseFloat(fill.style.width), count: parseFloat(place.querySelector('.count').textContent), arrived: +place.querySelector('.bar').getAttribute('aria-valuenow'), glow: getComputedStyle(fill).boxShadow };
+  });
+  assert(Math.abs(wide - count / 7.5 * 100) < 2 && wide <= arrived + 1.01, `the bar, its count and what has arrived agree: ${[wide, count, arrived]}`);
+  assert.notEqual(glow, 'none');
+  assert.equal(await slow.page.locator('#compiler-wait').isVisible(), false, 'that one is for phones');
   await shot(slow.page, 'desktop-loading');
   await slow.page.waitForFunction(() => document.body.dataset.state === 'ready');
+  assert.equal(await slow.page.locator('.progress:visible').count(), 0, 'gone once it is here');
   const took = Date.now() - began;
   const ran = Date.now();
   await run(slow.page);
   const first = Date.now() - ran;
   await slow.made.close();
   return `ready in ${took} ms, and the first run took ${first} ms`;
+});
+await check('a phone says what it waits for under the code too', async () => {
+  for (const [width, height] of [[390, 844], [320, 568]]) {
+    const slow = await context({ viewport: { width, height }, hasTouch: true, isMobile: true });
+    const session = await slow.made.newCDPSession(slow.page);
+    await session.send('Network.enable');
+    await session.send('Network.emulateNetworkConditions', { offline: false, latency: 20, downloadThroughput: 2e6, uploadThroughput: 1e6 });
+    await slow.page.goto(home);
+    await slow.page.waitForFunction(() => /^[2-5]\.\d of 7\.5 MB$/.test(document.querySelector('#compiler-progress-too .count').textContent));
+    assert.match(await slow.page.locator('.card-foot').innerText(), /^Compiler\s+[2-6]\.\d of 7\.5 MB/);
+    const place = await slow.page.locator('#compiler-wait').boundingBox(), bar = await slow.page.locator('#compiler-progress-too .bar').boundingBox();
+    assert(place.x >= 0 && place.x + place.width <= width && bar.width >= 60, JSON.stringify([place, bar]));
+    await shot(slow.page, `phone-loading-${width}`);
+    await slow.page.waitForFunction(() => document.body.dataset.state === 'ready');
+    assert.match(await slow.page.locator('.card-foot').innerText(), /^Line 1, column 1\s+Saved on this device$/);
+    await slow.made.close();
+  }
 });
 
 await check('contracts and macros, on a light page', async () => {
