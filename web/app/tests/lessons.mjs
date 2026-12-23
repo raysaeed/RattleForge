@@ -6,7 +6,8 @@
 //
 //   CHROME=path/to/chrome node tests/lessons.mjs [SCREENSHOT_DIR]
 //
-// PART=do does the lessons, which takes about 2 GB, and PART=around tests what is around them. Both can run at once.
+// PART=do does the lessons as they are meant, PART=ways does them in other ways, and PART=around tests what is around
+// them. They can run at once. The first two take about 2 GB each.
 
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -81,6 +82,9 @@ async function prove(page) {
   return (Date.now() - began) / 1000;
 }
 const go = async (page, number) => { await page.locator('#lesson-list button').nth(number - 1).click(); };
+
+// One of the reader's own.
+const PROGRAM = { name: 'Mine', text: '#![dialect(Rust)]\n\nfn main() {\n    println!("mine");\n}\n', stdin: '', files: {} };
 
 await part('do', async (page) => {
   const times = [];
@@ -173,8 +177,17 @@ await part('do', async (page) => {
     assert(!await page.locator('#lesson').isVisible());
     assert(!await page.locator('#lessons-start').isVisible());
   });
+});
+
+await part('ways', async (first, context) => {
+  await first.close();
+  const [, , , forgotten] = lessons;
+  const page = await visit(context, { saved: {
+    'rattleforge.open': 'lesson-prove',
+    'rattleforge.program.lesson-forgotten': JSON.stringify({ ...PROGRAM, name: forgotten.name, text: forgotten.steps[1].write.edit(forgotten.start) }),
+    'rattleforge.lessons': JSON.stringify({ at: { 'lesson-forgotten': 3 }, done: ['lesson-forgotten'], from: '' }),
+  } });
   await check('what lesson 4 says to try at its end', async () => {
-    await open(page, 'Lessons');
     await go(page, 4);
     assert.equal(await said(page), plain(lessons[3].end), 'a lesson that was done shows its end');
     await page.locator('.cm-line', { hasText: 'println!' }).click();
@@ -211,7 +224,6 @@ await part('do', async (page) => {
   });
 });
 
-const PROGRAM = { name: 'Mine', text: '#![dialect(Rust)]\n\nfn main() {\n    println!("mine");\n}\n', stdin: '', files: {} };
 await part('around', async (first, context) => {
   await first.close();
   await check('whoever used the page before gets the program that was open', async () => {
