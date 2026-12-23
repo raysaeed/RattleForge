@@ -194,7 +194,8 @@ export function createLessons(options: LessonOptions) {
   };
   $('lesson-again').onclick = again;
   $('lesson-leave').onclick = leave;
-  $('lessons-start').onclick = () => begin(nextOne());
+  const start = () => begin(nextOne());
+  $('lessons-start').onclick = start;
   $('lesson-list').replaceChildren(...lessons.map(({ id }, index) => {
     const button = document.createElement('button');
     button.textContent = String(index + 1);
@@ -204,6 +205,8 @@ export function createLessons(options: LessonOptions) {
 
   return {
     update,
+    /** Opens the first lesson that isn't done. */
+    start,
     /** Another program was opened. */
     opened(id: string, text: string) {
       current = id;
@@ -225,6 +228,6 @@ export function createLessons(options: LessonOptions) {
     /** What stands under a lesson's name. */
     about: (id: string) => (lessons.some((one) => one.id === id) ? `Lesson ${lessons.findIndex((one) => one.id === id) + 1} of ${lessons.length}` : null),
     /** The row in the list of programs. */
-    row: () => ({ name: 'Lessons', about: progress.done.length ? `${progress.done.length} of ${lessons.length} done` : 'Make a promise, prove it, break it, fix it', open: () => begin(nextOne()) }),
+    row: () => ({ name: 'Lessons', about: progress.done.length ? `${progress.done.length} of ${lessons.length} done` : 'Make a promise, prove it, break it, fix it', open: start }),
   };
 }

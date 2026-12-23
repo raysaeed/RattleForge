@@ -90,9 +90,8 @@ await part('do', async (page) => {
   const times = [];
   await check('a new reader sees Halfway, and a way to the lessons', async () => {
     assert.equal(await title(page), 'Halfway');
-    assert.equal(await page.locator('#lessons-start').innerText(), 'New here? Five lessons');
     await shot(page, '1-first-view');
-    await page.click('#lessons-start');
+    await page.click('#welcome-lessons');
     assert.equal(await title(page), lessons[0].name);
     assert.equal(await page.locator('#about').innerText(), 'Lesson 1 of 5');
     await shot(page, '2-lesson-1');
@@ -380,7 +379,7 @@ await part('around', async (first, context) => {
   });
 });
 
-await check('no errors in the console', () => assert.deepEqual([...new Set(problems)].filter((text) => !/no library proofs/.test(text)), []));
+await check('no errors in the console', () => assert.deepEqual([...new Set(problems)], []));
 console.log(`${passed} passed, ${failed} failed`);
 server.close();
 process.exit(failed ? 1 : 0);

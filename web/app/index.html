@@ -15,6 +15,7 @@
 <script src="./theme.js"></script>
 <link rel="stylesheet" href="/src/style.css">
 <link rel="stylesheet" href="/src/lessons.css">
+<link rel="stylesheet" href="/src/welcome.css">
 </head>
 <body data-view="code">
 <div id="glow" aria-hidden="true"></div>
@@ -85,6 +86,18 @@
     </div>
 
     <div role="tabpanel" id="pane-output" aria-labelledby="tab-output">
+      <section id="welcome" aria-labelledby="welcome-title" hidden>
+        <span class="tile big" aria-hidden="true"><svg viewBox="0 0 20 30"><use href="#rattle"/></svg></span>
+        <h2 id="welcome-title">Welcome to RattleForge</h2>
+        <p>Write Rust-like code, and prove that it keeps its promises for every input<span>, not only the ones you test</span>.</p>
+        <p class="about">Rattle is Anthropic’s language, and still a research preview. RattleForge is free<span> and independent. It runs in your browser</span>, and your code stays on your device.</p>
+        <div class="acts">
+          <button id="welcome-prove" class="go"></button>
+          <button id="welcome-lessons" class="go second">Start the lessons</button>
+        </div>
+        <p id="welcome-note" class="note"></p>
+        <button id="welcome-close" class="quiet" aria-label="Close the welcome"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </section>
       <div id="state">
         <span class="tile big" aria-hidden="true"><svg viewBox="0 0 20 30"><use href="#rattle"/></svg></span>
         <div>
@@ -263,6 +276,7 @@
   <symbol id="i-whole" viewBox="0 0 20 20"><path d="M10 2.500 16.500 5v5c0 3.800-2.700 6.300-6.500 7.500C6.200 16.300 3.500 13.800 3.500 10V5z"/><path d="m7.200 9.900 2 2 3.700-4.100"/></symbol>
   <symbol id="i-search" viewBox="0 0 20 20"><circle cx="9" cy="9" r="5.500"/><path d="m13.200 13.200 3.800 3.800"/></symbol>
   <symbol id="i-share" viewBox="0 0 20 20"><path d="M10 12.500V3M6.500 6.200 10 2.800l3.500 3.400M6 9.500H4.500v7.500h11V9.500H14"/></symbol>
+  <symbol id="i-close" viewBox="0 0 20 20"><path d="m5.500 5.500 9 9M14.500 5.500l-9 9"/></symbol>
   <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></symbol>
 </svg>
 <noscript><p class="noscript">RattleForge needs JavaScript, because the compiler runs in this page.</p></noscript>

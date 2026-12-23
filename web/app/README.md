@@ -23,6 +23,7 @@ By default Prove does both, one after the other. A setting gives each a button.
 | `src/share.ts` | The Share button, its message, and what the page says of a link that doesn't open |
 | `src/lessons.ts` | What the five lessons say, their programs, and what ends each step |
 | `src/lesson-panel.ts`, `src/lessons.css` | Shows them above the code, and keeps the reader's place |
+| `src/welcome.ts`, `src/welcome.css` | What a newcomer reads first, until the first Run or Prove |
 | `src/engine.ts` | The one place that knows the compiler, `../../tools/browser-run` |
 | `src/offline.ts`, `sw.js` | What works with no internet, newer versions, and installing |
 | `src/store.ts` | The reader's programs, in the browser's own storage |
@@ -49,6 +50,7 @@ CHROME=path/to/chrome npm run test:proof        # proofs there, right and wrong 
 CHROME=path/to/chrome npm run test:share        # links to programs, also long, damaged and nasty ones
 CHROME=path/to/chrome npm run test:picture     # the picture of a proof: when it may be had, what it says, its size
 CHROME=path/to/chrome npm run test:lessons      # every step of every lesson, with the page's own Run and Prove
+CHROME=path/to/chrome npm run test:welcome      # the first visit, at every size, and that nobody else sees its welcome
 CHROME=path/to/chrome npm run test:offline      # with the site gone, and from one version to the next
 npm run windows                                 # to release/RattleForge-windows.zip
 npm run preview -- FOLDER                       # what the branch rattleforge-preview holds
@@ -67,7 +69,7 @@ A link leads to the address that the page was opened at. For a copy that people 
 
 ## The first visit, and the lessons
 
-Who has never used the page sees the first of `src/examples.ts`, Halfway, with a link to the lessons. Everyone else gets the program that was open last. A lesson's program has an id that starts with `lesson-`. Its changed copy is kept beside the reader's programs, and never shows among them. `rattleforge.lessons` holds the step of each lesson, which are done, and the program to go back to.
+Who has never used the page sees the first of `src/examples.ts`, Halfway, and a welcome where the output will be, or above the code on a phone. It says what the page is, and leads to the bug or to the lessons. The first Run, Prove or lesson ends it, and so does opening another program or coming back later: a first visit is one without `rattleforge.open`. Who comes by a share link sees the shared program, and the welcome offers to prove that one. Everyone else gets the program that was open last. A lesson's program has an id that starts with `lesson-`. Its changed copy is kept beside the reader's programs, and never shows among them. `rattleforge.lessons` holds the step of each lesson, which are done, and the program to go back to.
 
 A step ends only when Run or Prove gave the wanted answer for the text in the editor, with the promise that the lesson is about still in it. Where Prove can't work, a reader can press "Read the answer" for what it says elsewhere. `tests/lessons.mjs` compares those words with what Prove really says.
 

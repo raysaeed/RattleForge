@@ -138,5 +138,7 @@ export function create(): Program {
 }
 
 export const lastOpen = () => load(read(OPEN) ?? '') ?? original(EXAMPLE + examples[0].id)!;
+/** Nobody opened a program in this browser yet. Opening the first one ends that. */
+export const isFirstVisit = () => read(OPEN) === null;
 export const setLastOpen = (id: string) => write(OPEN, id);
 export const exampleIds = () => examples.map((example) => ({ ...example, id: EXAMPLE + example.id }));

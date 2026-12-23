@@ -351,6 +351,8 @@ await check('contracts and macros, on a light page', async () => {
 await check('"Not proved" is in sight at every size', async () => {
   const sizes = [[320, 568], [360, 740], [390, 844], [600, 900], [820, 1100], [821, 600], [1024, 640], [1440, 900], [2560, 1400]];
   const any = await context();
+  // The welcome of a first visit has its own test (welcome.mjs).
+  await any.page.addInitScript(() => localStorage.setItem('rattleforge.open', 'example-halfway'));
   await any.page.goto(home);
   await any.page.waitForFunction(() => document.body.dataset.state === 'ready');
   for (const [width, height] of sizes) {

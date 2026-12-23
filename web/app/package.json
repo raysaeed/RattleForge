@@ -19,6 +19,7 @@
     "test:share": "node tests/share.mjs",
     "test:picture": "node tests/picture.mjs",
     "test:lessons": "node tests/lessons.mjs",
+    "test:welcome": "node tests/welcome.mjs",
     "test:offline": "node tests/offline.mjs"
   },
   "dependencies": {

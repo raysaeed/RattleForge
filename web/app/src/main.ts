@@ -9,6 +9,7 @@ import { createProof, nameOf } from './proof.ts';
 import { createShare } from './share.ts';
 import { createPicture } from './picture.ts';
 import * as store from './store.ts';
+import { createWelcome } from './welcome.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -228,6 +229,7 @@ async function check() {
 
 async function run() {
   if (!engine || running) return;
+  welcome.close();
   stopCheck();
   const current = (running = new AbortController());
   clearResults();
@@ -377,6 +379,7 @@ function open(next: store.Program, fromLink = false) {
   if (engine) ready();
   checkLater(0);
   lessons.opened(program.id, program.text);
+  welcome.opened(program.id, visiting);
 }
 
 /** The last word gets the color, as in the headings of raysaeed.com. */
@@ -548,6 +551,7 @@ const proof = createProof({
   onReport(report) {
     picture(report);
     lessons.update();
+    if (report.own.state !== 'idle') welcome.close();
   },
   current: () => ({ text: program.text, files: program.files }),
   guarded: (source) => engine?.guarded(source) ?? false,
@@ -574,6 +578,9 @@ const lessons = createLessons({
   },
   report: () => proof.report(),
 });
+
+// (before the first program is opened, which is what makes this a later visit)
+const welcome = createWelcome({ first: store.isFirstVisit(), startLessons: lessons.start });
 
 const share = createShare({
   current: () => program,
