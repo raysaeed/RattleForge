@@ -10,7 +10,7 @@ import { withCode } from './editor.ts';
 import { hint, isDone, lessons, type Lesson, type Seen, type Step } from './lessons.ts';
 import type { ProofReport } from './proof-report.ts';
 import { ENOUGH_MEMORY } from './proof.ts';
-import { missing, toDownload } from './prover.ts';
+import { SPACE, missing, toDownload } from './prover.ts';
 import * as store from './store.ts';
 import { byTouch } from './touch.ts';
 
@@ -130,7 +130,7 @@ export function createLessons(options: LessonOptions) {
     if (stuck) return stuck;
     if (now.proof === 'load') return 'The prover is on its way. Meanwhile, you can press Run. Leave the code as it is, so that the answer fits it.';
     if (cannot) return cannot;
-    if (proves && download && now.proof !== 'work') return `The first time, Prove downloads ${Math.round(download / 1e6)} MB and keeps it on this device. You can read and Run meanwhile.`;
+    if (proves && download && now.proof !== 'work') return `The first time, Prove downloads ${Math.round(download / 1e6)} MB and takes ${SPACE.own} of space. You can read and Run meanwhile.`;
     if (!one && (whole.state === 'load' || whole.state === 'work')) return 'The library code is still being checked. You don’t have to wait for that.';
     return (writing && one?.note) || '';
   }
@@ -140,7 +140,7 @@ export function createLessons(options: LessonOptions) {
     try {
       const lacks = await missing();
       const { deviceMemory: memory } = navigator as { deviceMemory?: number };
-      cannot = lacks.length ? 'Prove doesn’t work in this browser. You can still do the lessons here and read what it would say. To prove for real, use a current Chrome or Edge on a computer.'
+      cannot = lacks.length ? 'Prove doesn’t work in this browser. You can still do the lessons here and read what it would say. To prove for real, use a current Chrome or Edge, on a computer or a phone with enough memory.'
         : memory !== undefined && memory < ENOUGH_MEMORY ? `Prove may not work on this device, which has about ${memory} GB of memory. You can still do the lessons here and read what it would say.` : '';
       download = lacks.length ? 0 : await toDownload('own');
     } catch {

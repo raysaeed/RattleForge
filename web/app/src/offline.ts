@@ -5,7 +5,7 @@
 // version at a time. The prover keeps its own, and only once somebody asked for it, as they are large.
 
 import { createProgress } from './progress.ts';
-import { PRIVATE, PROVER_CHANGED, getProver, heldParts, isProving, lacksRoom, missing, type Held } from './prover.ts';
+import { PRIVATE, PROVER_CHANGED, SPACE, getProver, heldParts, isProving, lacksRoom, missing, type Held } from './prover.ts';
 import * as store from './store.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -94,9 +94,9 @@ export function createOffline({ ready, save }: { ready: Promise<unknown>; save: 
       const able = !(await missing('whole')).length;
       const { own, library } = await heldParts();
       if (getting) return;
-      sayHeld('offline-prove', own);
+      sayHeld('offline-prove', own, SPACE.own);
       $('offline-library-name').hidden = $('offline-library').hidden = !library.total;
-      if (able) sayHeld('offline-library', library);
+      if (able) sayHeld('offline-library', library, SPACE.library);
       else say('offline-library', 'Not in this browser');
       const ready = own.done === own.total;
       if (ready) store.write(HELD, PACKS);
@@ -107,8 +107,8 @@ export function createOffline({ ready, save }: { ready: Promise<unknown>; save: 
       say('offline-prove', 'Needs internet first');
     }
   }
-  function sayHeld(id: string, { done, total }: Held) {
-    if (done < total) say(id, done ? `${megabytes(done)} of ${megabytes(total)} MB is here` : `Needs ${megabytes(total)} MB first`);
+  function sayHeld(id: string, { done, total }: Held, space: string) {
+    if (done < total) say(id, done ? `${megabytes(done)} of ${megabytes(total)} MB is here` : `Needs ${megabytes(total)} MB, takes ${space}`);
     else if (kept === 'yes') say(id, 'Works offline', true);
     else say(id, 'Once the page is saved too');
   }

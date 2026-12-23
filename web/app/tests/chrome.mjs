@@ -9,7 +9,7 @@
 // ONLY runs those checks whose name holds it. PAGE names another folder than dist/, such as the page of an extracted zip.
 
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { open, serve, write } from './browser.mjs';
@@ -259,10 +259,10 @@ await check('the keyboard alone', async () => {
   await page.waitForFunction(() => document.body.dataset.state === 'ready');
   const at = () => page.evaluate(() => document.activeElement.id || document.activeElement.className || document.activeElement.tagName);
   const path = [];
-  for (let n = 0; n < 9; n++) { await page.keyboard.press('Tab'); path.push(await at()); }
-  assert.equal(path[8], 'run');
+  for (let n = 0; n < 10; n++) { await page.keyboard.press('Tab'); path.push(await at()); }
+  assert.equal(path[9], 'run');
   for (let n = 0; n < 6 && !/cm-|check/.test(path.at(-1)); n++) { await page.keyboard.press('Tab'); path.push(await at()); }
-  assert.deepEqual(path.slice(0, 8), ['programs-button', 'pill help-link', 'pill help-link', 'unproved', 'more-button', 'lessons-start', 'share-button', 'prove']);
+  assert.deepEqual(path.slice(0, 9), ['programs-button', 'pill help-link', 'pill help-link', 'unproved', 'more-button', 'lessons-start', 'share-button', 'save-button', 'prove']);
   if (path.at(-1) === 'check') { await page.keyboard.press('Tab'); path.push(await at()); }
   assert.match(path.at(-1), /cm-/);
   await page.keyboard.press('Control+Enter');
@@ -361,7 +361,7 @@ await check('"Not proved" is in sight at every size', async () => {
     const wrong = await any.page.evaluate(() => {
       const found = [];
       if (document.documentElement.scrollWidth > innerWidth) found.push('scrolls sideways');
-      for (const id of ['unproved', 'share-button', 'prove', 'run', 'programs-button', 'more-button', 'code']) {
+      for (const id of ['unproved', 'share-button', 'save-button', 'prove', 'run', 'programs-button', 'more-button', 'code']) {
         const box = document.getElementById(id).getBoundingClientRect();
         const x = box.left + box.width / 2;
         const y = box.top + box.height / 2;
@@ -385,7 +385,7 @@ for (const width of [390, 360, 800]) {
     await shot(narrow.page, `narrow-${width}`);
     const wide = await narrow.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert(wide <= 0, `the page is ${wide} pixels too wide`);
-    const small = await narrow.page.evaluate(() => [...document.querySelectorAll('header button, #dock button, #run, #prove, #share-button')].filter((one) => one.checkVisibility() && one.getBoundingClientRect().height < 40).map((one) => one.id));
+    const small = await narrow.page.evaluate(() => [...document.querySelectorAll('header button, #dock button, #run, #prove, #share-button, #save-button')].filter((one) => one.checkVisibility() && one.getBoundingClientRect().height < 40).map((one) => one.id));
     assert.deepEqual(small, []);
     await run(narrow.page);
     await narrow.page.waitForTimeout(300);
@@ -422,6 +422,7 @@ await check('About, from the foot of the page and from the menu, also on a phone
     assert.equal(await about.locator('a').first().getAttribute('href'), 'https://raysaeed.com');
     const follow = about.locator('a', { hasText: 'Follow me on X' });
     assert.deepEqual(await follow.evaluate((it) => [it.href, it.target, it.rel]), ['https://x.com/RaySaeedTech', '_blank', 'noopener noreferrer']);
+    assert(text.includes(`Version ${JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version} (beta)`), 'the version of package.json');
     assert.match(text, /© 2026 Ray Saeed\. Open source under Apache 2\.0\./);
     if (!phone) assert.match(await page.locator('footer').innerText(), /© 2026 Ray Saeed[^]*not made or endorsed by Anthropic\.\s+About\s+Privacy and disclaimer\s+Licenses/);
     const box = await about.boundingBox();
@@ -461,7 +462,7 @@ await check('How to use, from the bar and from the menu, leads to the lessons', 
     const text = await how.innerText();
     // What it says of the download has to be so, and the same as the rest of the page says.
     const { own } = await page.evaluate(async () => (await (await import(new URL('engine/prover-wasm/page.mjs', location.href).href)).loadProver({ base: new URL('engine/prover-wasm/dist/', location.href).href })).held());
-    assert(text.includes(`Prove downloads ${Math.round(own.total / 1e6)} MB`), text);
+    assert(text.includes(`Prove downloads ${Math.round(own.total / 1e6)} MB and takes 1.3 GB of space.`), text);
     const box = await how.boundingBox();
     assert(box.x >= 0 && box.y >= 0 && box.x + box.width <= viewport.width && box.y + box.height <= viewport.height, JSON.stringify(box));
     assert(await how.evaluate((it) => it.scrollWidth <= it.clientWidth), 'it scrolls sideways');
@@ -613,7 +614,7 @@ await check('the privacy page, and no cookies', async () => {
     await page.context().close();
   }
 });
-await check('after a run, Prove is the bright button, where it has something to check', async () => {
+await check('Prove is as much of a button as Run, and stands out after a run where it has something to check', async () => {
   const color = (page, id) => page.evaluate((it) => getComputedStyle(document.getElementById(it)).backgroundImage !== 'none', id);
   const next = (page) => page.evaluate(() => document.body.dataset.next === 'prove');
   for (const [name, options] of Object.entries({ dark: {}, light: {}, phone: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } })) {
@@ -622,12 +623,30 @@ await check('after a run, Prove is the bright button, where it has something to 
     if (name === 'light') await page.addInitScript(() => localStorage.setItem('rattleforge.look', 'light'));
     await page.goto(home);
     await page.waitForFunction(() => document.body.dataset.state === 'ready');
-    assert.deepEqual([await color(page, 'run'), await color(page, 'prove')], [true, false]);
+    assert.deepEqual([await color(page, 'run'), await color(page, 'prove'), await color(page, 'share-button')], [true, true, false]);
+    const looks = await page.evaluate(() => ['run', 'prove'].map((id) => { const it = document.getElementById(id); const { fontSize, fontWeight } = getComputedStyle(it); const { width, height } = it.getBoundingClientRect(); return { fontSize, fontWeight, width: Math.round(width), height }; }));
+    if (name !== 'phone') assert.deepEqual(looks[1], looks[0], 'the same size and weight');
+    else assert.deepEqual([looks[1].fontSize, looks[1].fontWeight, looks[1].height >= 44], [looks[0].fontSize, looks[0].fontWeight, true]);
+    // Its letters against both ends of its colors, gold first and green once something is proved (WCAG asks for 4.5).
+    const contrast = await page.evaluate(() => {
+      const canvas = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true });
+      const light = (color) => {
+        canvas.fillStyle = color;
+        canvas.fillRect(0, 0, 1, 1);
+        const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].map((one) => (one / 255 <= 0.04045 ? one / 255 / 12.92 : ((one / 255 + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const before = document.body.dataset.proof;
+      const looks = [before, 'proved'].map((state) => { document.body.dataset.proof = state; const { color, backgroundImage } = getComputedStyle(document.getElementById('prove')); return { color, backgroundImage }; });
+      document.body.dataset.proof = before;
+      return looks.flatMap(({ color, backgroundImage }) => backgroundImage.match(/(?:rgb|color)\([^)]+\)/g).map((end) => { const [low, high] = [light(color), light(end)].sort((a, b) => a - b); return (high + 0.05) / (low + 0.05); }));
+    });
+    assert(contrast.length === 4 && Math.min(...contrast) > 4.5, String(contrast));
     const before = await page.locator('#prove').boundingBox();
     await run(page);
     await page.waitForFunction(() => document.body.dataset.next === 'prove');
     await page.waitForTimeout(250);
-    assert.deepEqual([await color(page, 'run'), await color(page, 'prove')], [false, true]);
+    assert.deepEqual([await color(page, 'run'), await color(page, 'prove')], [false, true], 'the only filled one');
     assert.deepEqual(await page.locator('#prove').boundingBox(), before, 'nothing moves');
     await shot(page, `next-prove-${name}`);
     if (name !== 'dark') { await page.context().close(); continue; }

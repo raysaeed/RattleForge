@@ -410,6 +410,7 @@ if (process.env.PART !== 'proof') {
     await check(`${width} pixels wide`, async () => {
       const page = await visit(await link(HELLO, { stdin: '1' }), { viewport: { width, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
       await titled(page, 'From a friend');
+      await page.click('#welcome-close');
       const fits = (id) => page.evaluate((one) => {
         const box = document.getElementById(one).getBoundingClientRect();
         return document.documentElement.scrollWidth <= innerWidth && box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;

@@ -98,8 +98,8 @@ export async function heldParts(): Promise<{ own: Held; library: Held }> {
   return { own, library: { done: whole.done - own.done, total: whole.total - own.total } };
 }
 
-/** What each part takes on the disk, in bytes. */
-const DISK = { own: 1.3e9, library: 1.9e9 };
+/** What each part takes on the disk, in bytes: 1.28 GB measured, and 3.10 GB with both. */
+const DISK = { own: 1.3e9, library: 1.83e9 };
 const gigabytes = (bytes: number) => (bytes < 0.95e9 ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`);
 
 /**
@@ -134,6 +134,8 @@ export async function lacksRoom(part: 'own' | 'library'): Promise<string> {
   if (room >= needs && await takes(needs)) return '';
   return `${part === 'own' ? 'Prove' : 'The library check'} needs ${gigabytes(needs)}${done || part === 'library' ? ' more' : ''} of disk space, and this browser has ${room < needs ? `room for about ${gigabytes(room)}` : 'less than that'}. ${PRIVATE}`;
 }
+/** The same for the reader. Wherever the size of a download stands, this comes right after it. */
+export const SPACE = { own: gigabytes(DISK.own), library: gigabytes(DISK.library) };
 export const PRIVATE = 'Private windows often have too little.';
 
 /** A proof reads the file that a download writes, so only one of them can have it. */

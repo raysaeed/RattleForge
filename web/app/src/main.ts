@@ -39,6 +39,7 @@ let settled: Promise<unknown> = Promise.resolve();
 // Results
 
 function show(state: State, status: string, detail = '') {
+  if (state === 'unavailable') welcome.close(); // (this comes first)
   document.body.dataset.state = state;
   if ($('status').textContent !== status) $('status').textContent = status;
   $('detail').textContent = detail;
@@ -266,7 +267,7 @@ async function check() {
 }
 
 /**
- * After a run that went well, Prove is the next thing to press, so it takes the color from Run. Not where the page knows
+ * After a run that went well, Prove is the next thing to press, so it gets a ring, and Run steps back. Not where the page knows
  * the answer already, where nothing is promised, or where this device can't prove.
  */
 async function pointToProve() {
@@ -688,7 +689,19 @@ const lessons = createLessons({
 });
 
 // (before the first program is opened, which is what makes this a later visit)
-const welcome = createWelcome({ first: store.isFirstVisit(), startLessons: lessons.start });
+const welcome = createWelcome({
+  first: store.isFirstVisit(),
+  async run() {
+    const { id } = program;
+    view('results');
+    await started;
+    if (program.id !== id) return;
+    void run();
+    // (a keyboard goes on from here, and Run gets it back at the end)
+    if (!$('stop').hidden) $('stop').focus();
+  },
+  startLessons: lessons.start,
+});
 
 const share = createShare({
   current: () => program,
@@ -903,4 +916,5 @@ document.addEventListener('visibilitychange', () => document.hidden && saveNow()
 open(program);
 proof.checkLastTime();
 share.start();
-createOffline({ ready: start(), save: saveNow });
+const started = start();
+createOffline({ ready: started, save: saveNow });

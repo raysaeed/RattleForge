@@ -33,6 +33,11 @@
   --lime-tint: light-dark(rgb(150 200 0 / .16), rgb(196 242 60 / .1));
 
   --go: linear-gradient(95deg, #ec3a90, #8350f2);
+  --gold: linear-gradient(95deg, #ffdf4a, #ff9a3c);
+  --gold-glow: rgb(255 175 50 / .3);
+  --proved: linear-gradient(95deg, light-dark(#4f7d00, #c9f53a), light-dark(#00727c, #22cfc0));
+  --on-proved: light-dark(#fff, #0a2018);
+  --proved-glow: light-dark(rgb(20 115 80 / .32), rgb(90 220 140 / .28));
   --tile: linear-gradient(135deg, #ff4fa3, #8b5cf6 52%, #3ddcff);
   --warm: linear-gradient(95deg, light-dark(#d61f78, #ff5fa8), light-dark(#d1530a, #ff9d3f) 55%, light-dark(#a06a00, #ffd84d));
 
@@ -120,17 +125,26 @@ body:not([data-proof='proved'], [data-whole='passed']) #unproved .done, :is([dat
 .go:active:enabled { transform: none; }
 .go kbd { font: 500 13px var(--text-font); padding: 2px 8px; border-radius: 99px; background: rgb(20 8 50 / .3); }
 .go:disabled { background: var(--chip-hover); color: var(--soft); box-shadow: none; cursor: default; }
-#run, #stop { min-width: 164px; }
+#run, #stop, #prove, #cancel-proof { min-width: 172px; }
 #top { gap: 12px; }
 .second { background: var(--chip); color: var(--ink); border: 1px solid var(--line); box-shadow: none; padding: 0 22px; }
 .second .i { color: var(--lime); }
 .second:hover:enabled { background: var(--chip-hover); box-shadow: none; }
 #cancel-proof .i { color: var(--soft); }
-#share-button .i { color: var(--cyan); }
-#prove, #cancel-proof { min-width: 122px; }
+#share-button .i, #save-button .i { color: var(--cyan); }
 /* After a run that went well, Prove is next (main.ts). Run keeps its place and its outline. */
-[data-next='prove'] #prove { border-color: transparent; background: var(--go) border-box; color: #fff; box-shadow: 0 8px 26px rgb(236 58 144 / .36), inset 0 1px 0 rgb(255 255 255 / .28); }
-[data-next='prove'] #prove .i { color: #fff; }
+/* As much of a button as Run. It's gold until the code is proved, then green with two checks: the second one is
+   faint until the library code is checked too. */
+#prove { background: var(--gold); color: #2b1500; box-shadow: 0 8px 26px var(--gold-glow), inset 0 1px 0 rgb(255 255 255 / .4); }
+#prove:hover:enabled { box-shadow: 0 12px 32px var(--gold-glow), inset 0 1px 0 rgb(255 255 255 / .4); }
+#prove .checks { display: none; width: 28px; margin-right: -2px; stroke-width: 2.4; }
+[data-proof='proved'] #prove { background: var(--proved); color: var(--on-proved); box-shadow: 0 8px 26px var(--proved-glow), inset 0 1px 0 rgb(255 255 255 / .3); }
+[data-proof='proved'] #prove:hover:enabled { box-shadow: 0 12px 32px var(--proved-glow), inset 0 1px 0 rgb(255 255 255 / .3); }
+[data-proof='proved'] #prove .i { display: none; }
+[data-proof='proved'] #prove .checks { display: block; }
+body:not([data-whole='passed']) #prove .checks path + path { opacity: .38; }
+/* After a run it's the next thing to press: Run steps back, and a ring stands around Prove. */
+[data-next='prove'] #prove { box-shadow: 0 0 0 3px var(--ground), 0 0 0 5px light-dark(#e08a00, #ffd84d), 0 8px 30px var(--gold-glow); }
 [data-next='prove'] #run { background: light-dark(#fff, #2a2145); color: var(--ink); box-shadow: inset 0 0 0 2px var(--pink); }
 [data-next='prove'] #run .i { color: var(--pink); }
 [data-next='prove'] #run kbd { background: var(--chip-hover); color: var(--soft); }
@@ -360,9 +374,9 @@ footer button { padding: 0; line-height: inherit; text-decoration: underline; }
 #share-too-long .go { margin-top: 14px; min-height: 46px; padding: 0 20px; font-size: 15px; }
 #more > h2 + .row { margin-top: 0; }
 #more > .row + p { margin: 12px 0 26px; font-size: 14px; color: var(--soft); }
-#link-trouble, #remove-file, #about-page, #how-page { inset: 0; margin: auto; height: fit-content; }
-#about-page, #how-page { width: min(480px, calc(100vw - 24px)); }
-:is(#about-page, #how-page) > .quiet { float: right; display: grid; place-items: center; width: 40px; height: 40px; margin: -6px -8px 0 0; padding: 0; }
+#link-trouble, #remove-file, #welcome, #about-page, #how-page { inset: 0; margin: auto; height: fit-content; }
+#welcome, #about-page, #how-page { width: min(480px, calc(100vw - 24px)); }
+:is(#welcome, #about-page, #how-page) > .quiet { float: right; display: grid; place-items: center; width: 40px; height: 40px; margin: -6px -8px 0 0; padding: 0; }
 #about-page a { color: var(--ink); font-weight: 600; }
 #about-page * + h3 { margin-top: 16px; }
 :is(#about-page, #how-page) h3 { font-size: 16px; margin-bottom: 3px; }
@@ -491,8 +505,10 @@ footer button { padding: 0; line-height: inherit; text-decoration: underline; }
 }
 
 @media (max-width: 1100px) {
-  #share-button { width: 50px; padding: 0; }
-  #share-button span { display: none; }
+  #share-button, #save-button { width: 50px; padding: 0; flex: none; }
+  #share-button span, #save-button span { display: none; }
+  /* (a long name goes on in a second line, so that the buttons keep their room) */
+  #title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
 }
 
 /* A phone, or a narrow window: one card at a time, and the buttons within a thumb's reach. */
@@ -522,8 +538,8 @@ footer button { padding: 0; line-height: inherit; text-decoration: underline; }
   #run, #stop { position: fixed; z-index: 3; right: 10px; bottom: 10px; min-width: 156px; min-height: 54px; }
   .go kbd { display: none; }
   .second { min-height: 44px; padding: 0 16px; font-size: 15px; }
-  #prove, #cancel-proof { min-width: 0; }
-  #share-button { width: 44px; }
+  #prove, #cancel-proof { min-width: 0; min-height: 46px; padding: 0 18px; font-size: 16px; }
+  #share-button, #save-button { width: 44px; }
   .tabs button { padding: 0 11px; }
   #new-file { left: 12px; top: 66px; }
   textarea { font-size: 16px; }
@@ -537,7 +553,7 @@ footer button { padding: 0; line-height: inherit; text-decoration: underline; }
   #more > h2 + .row .ghost { min-height: 42px; }
   [popover] { inset: 66px 12px auto; width: auto; max-height: calc(100dvh - 80px); padding: 16px; }
   #programs, #share { width: auto; left: 12px; right: 12px; top: 66px; }
-  #link-trouble, #remove-file, #about-page, #how-page { inset: 66px 12px auto; width: auto; margin: 0; }
+  #link-trouble, #remove-file, #welcome, #about-page, #how-page { inset: 66px 12px auto; width: auto; margin: 0; }
   #programs ul { grid-template-columns: minmax(0, 1fr); }
   .search { flex-wrap: wrap; }
   #new-program { width: 100%; }
@@ -546,10 +562,21 @@ footer button { padding: 0; line-height: inherit; text-decoration: underline; }
 @media (max-width: 430px) {
   .pill { padding: 0 12px; gap: 7px; }
   .pill .i.small { display: none; }
+  #top { gap: 8px; }
+  #title { font-size: 23px; }
+  #prove, #cancel-proof { padding: 0 14px; gap: 7px; }
   .round { padding: 0; }
 }
 @media (max-width: 380px) {
   .pill:not(.round) .i { display: none; }
+  #top { gap: 7px; padding-inline: 12px; }
+  #title { font-size: 21px; }
+  #prove, #cancel-proof { padding: 0 12px; gap: 6px; }
+  #prove .checks { width: 26px; margin: 0 -4px; }
+}
+@media (max-width: 350px) {
+  header { gap: 6px; }
+  .pill:not(.round) { padding: 0 9px; }
 }
 @media (max-height: 640px) and (min-width: 821px) {
   #about { display: none; }

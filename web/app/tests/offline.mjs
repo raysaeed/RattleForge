@@ -161,7 +161,7 @@ await part('use', async (it) => {
     assert.match(await page.locator('#pane-proof').innerText(), /The prover isn’t all on this device yet\s+The rest of it couldn’t be downloaded/);
     await shot(page, 'offline-no-prover');
     await menu(page);
-    await untilRows(page, /^Needs \d+ MB first$/);
+    await untilRows(page, /^Needs \d+ MB, takes 1\.[38] GB$/);
     assert(await page.locator('#get-prover').isVisible());
     await shot(page, 'menu-no-prover');
     await close(page);
@@ -220,10 +220,10 @@ await part('prove', async (it) => {
     await page.waitForFunction(() => /is here$/.test(document.getElementById('offline-prove').textContent));
     assert.equal(await page.locator('#offline-progress').isVisible(), false);
     const said = await rows(page);
-    assert.match(said, /^\d+ of 141 MB is here \| Needs 149 MB first$/);
+    assert.match(said, /^\d+ of 141 MB is here \| Needs 149 MB, takes 1\.8 GB$/);
     const before = it.requests.filter(({ path }) => path.endsWith('.zst')).length;
     await page.click('#get-prover');
-    await untilRows(page, /^(Works offline|Needs 149 MB first)$/);
+    await untilRows(page, /^(Works offline|Needs 149 MB, takes 1\.8 GB)$/);
     assert(!await page.locator('#get-prover').isVisible());
     assert(await page.locator('#get-library').isVisible(), 'the library code is a choice of its own');
     assert.equal(await page.evaluate(() => document.body.dataset.proof), 'idle');
@@ -465,7 +465,7 @@ await part('cleared', async (it) => {
   await check('everything cleared: it starts over, and the prover’s half-lost files do too', async () => {
     await menu(page);
     await page.click('#get-prover');
-    await untilRows(page, /^(Works offline|Needs 149 MB first)$/);
+    await untilRows(page, /^(Works offline|Needs 149 MB, takes 1\.8 GB)$/);
     // Only the long file goes, and the count of its pieces stays.
     await page.reload();
     await isReady(page);

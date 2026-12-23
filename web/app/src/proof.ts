@@ -10,9 +10,9 @@
 
 import { promisesNothing, readContracts, type Contracts } from './contracts.ts';
 import { MAIN, withCode } from './editor.ts';
-import { createProgress, type Progress } from './progress.ts';
+import { createProgress } from './progress.ts';
 import type { ProofReport } from './proof-report.ts';
-import { PRIVATE, getProver, lacksRoom, missing, removeProver, toDownload, type ProofResult, type ProofStage } from './prover.ts';
+import { PRIVATE, SPACE, getProver, lacksRoom, missing, removeProver, toDownload, type ProofResult, type ProofStage } from './prover.ts';
 import { readRefusal, startInvariants, type Reason } from './refusal.ts';
 import * as store from './store.ts';
 
@@ -21,7 +21,7 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 /** A proof that takes longer is stopped. */
 const TIME_LIMIT = 8 * 60_000;
 /** What a proof takes, in the words of the page. */
-const [MEMORY, DISK_OWN, DISK_LIBRARY] = ['2 GB', '1.3 GB', '1.9 GB'];
+const MEMORY = '2 GB';
 /** Chrome gives the PC's memory in whole powers of two, and an 8 GB PC as 8. */
 export const ENOUGH_MEMORY = 8;
 /** Set while a proof runs, to what runs. If it is still there when the page opens, the browser closed the page then. */
@@ -99,11 +99,11 @@ export function createProof(options: ProofOptions) {
     $(`${id}-detail`).hidden = !detail;
   }
 
-  const bars = { own: createProgress($('proof-progress')), whole: createProgress($('whole-progress')) };
+  const bars = { own: createProgress($('proof-progress')), library: createProgress($('whole-progress')) };
 
   function render() {
     if (own.state !== 'load') bars.own.hide();
-    if (whole.state !== 'load') bars.whole.hide();
+    if (whole.state !== 'load') bars.library.hide();
     const { dataset } = document.body;
     dataset.proof = stale ? 'stale' : own.state;
     // (what still runs shows that it does)
@@ -117,7 +117,7 @@ export function createProof(options: ProofOptions) {
     // The library code can only be checked with the proof that was just made. A refusal is final, so that isn't asked twice.
     $('library').hidden = !!running || stale || !theorem || whole.state === 'passed' || whole.state === 'refused';
     $('check-library').hidden = librarySize === null;
-    $('library-note').textContent = librarySize === null ? 'To check that too, use a current Chrome or Edge.' : librarySize ? `Downloads ${megabytes(librarySize)} MB the first time.` : '';
+    $('library-note').textContent = librarySize === null ? 'To check that too, use a current Chrome or Edge.' : librarySize ? `Downloads ${megabytes(librarySize)} MB the first time and takes ${SPACE.library} of space.` : '';
     const more = stale ? [] : learnMore();
     $('proof-more').hidden = !more.length;
     $('proof-limits').replaceChildren(...more.map((text) => element('p', text)));
@@ -126,6 +126,9 @@ export function createProof(options: ProofOptions) {
     $('seal-text').innerHTML = proved ? seal(passed ? 'Code and library' : 'Your code is', 'proved') : passed ? 'Checked' : dataset.proof === 'open' ? 'Not proved' : 'Not proved<span class="wide"> yet</span>';
     $('seal-title').textContent = proved ? (passed ? 'Your code and the library code it uses are proved' : 'Your code is proved')
       : passed ? 'Checked, but this code promises nothing' : 'Nothing here is proved yet';
+    // The button shows this with its color and its checks (style.css).
+    $('prove').setAttribute('aria-label', `Prove. ${proved ? `Your code is proved, and the library code ${passed ? 'is checked' : 'isn’t checked'}`
+      : passed ? 'Checked, but this code promises nothing' : stale ? 'Your code changed since the last proof' : 'Your code isn’t proved yet'}`);
     options.onReport?.(report());
   }
 
@@ -270,11 +273,11 @@ export function createProof(options: ProofOptions) {
   }
 
   /** Shows how far a download is, and gives what to say of it. Once all is here, the bar would only look stuck. */
-  function downloading(bar: Progress, done: number, total: number): string {
+  function downloading(part: 'own' | 'library', done: number, total: number): string {
     document.body.style.setProperty('--loaded', String(done / total));
-    if (done < total) bar.show(done, total);
-    else bar.hide();
-    return done < total ? 'This is only needed the first time.' : 'The download is done. Now it’s being made ready.';
+    if (done < total) bars[part].show(done, total);
+    else bars[part].hide();
+    return done < total ? `It takes ${SPACE[part]} of space, and is only needed the first time.` : 'The download is done. Now it’s being made ready.';
   }
 
   /** Runs one part of the work, and stops it if it takes too long. */
@@ -293,7 +296,7 @@ export function createProof(options: ProofOptions) {
   }
 
   const WHY: Record<'disk' | 'memory' | 'network' | '', [string, string]> = {
-    disk: ['There isn’t enough disk space', `Prove needs ${DISK_OWN} of free space. ${PRIVATE} Make room, then try again.`],
+    disk: ['There isn’t enough disk space', `Prove needs ${SPACE.own} of free space. ${PRIVATE} Make room, then try again.`],
     memory: ['The prover ran out of memory', 'Close other tabs and apps, then try again. This says nothing about your program.'],
     network: ['The prover isn’t all on this device yet', 'The rest of it couldn’t be downloaded. Check your connection, then try again. It goes on where it stopped, and once it’s here, Prove needs no internet.'],
     '': ['The prover stopped working', 'This says nothing about your program. Close other tabs, then try again.'],
@@ -311,14 +314,14 @@ export function createProof(options: ProofOptions) {
       const short = lacks.length || warned.has('own') ? '' : await lacksRoom('own');
       if (running !== current) return false;
       if (short) return tooLittleRoom(short);
-      if (lacks.length) problem = `It lacks ${lacks.join(', ')}. Use Chrome or Edge, version 137 or later, on a computer.`;
+      if (lacks.length) problem = `It lacks ${lacks.join(', ')}. Use Chrome or Edge, version 137 or later, on a computer or a phone with enough memory.`;
       else {
         const prover = await getProver();
         result = await limited(current, (signal) => prover.prove({ [MAIN]: now.text, ...now.files }, {
           signal,
           onDownload(done, total) {
             if (running !== current) return;
-            const detail = downloading(bars.own, done, total);
+            const detail = downloading('own', done, total);
             if (detail === own.detail) return;
             own = { state: 'load', status: done < total ? 'Downloading the prover' : 'Getting the prover ready', detail };
             render();
@@ -406,7 +409,7 @@ export function createProof(options: ProofOptions) {
           signal,
           onDownload(done, total) {
             if (running !== current) return;
-            const detail = downloading(bars.whole, done - first, total - first);
+            const detail = downloading('library', done - first, total - first);
             if (detail !== whole.detail) say('load', done < total ? 'Downloading the library’s proofs' : 'Getting the library check ready', detail);
           },
           onStage(stage: ProofStage) {
@@ -434,7 +437,7 @@ export function createProof(options: ProofOptions) {
     } else if (result.outcome === 'broke') {
       console.error(result.message);
       const why = {
-        disk: `It needs ${DISK_LIBRARY} more disk space. ${PRIVATE} Make room, then try again.`,
+        disk: `It needs ${SPACE.library} more disk space. ${PRIVATE} Make room, then try again.`,
         memory: 'It ran out of memory. Close other tabs and apps, then try again.',
         network: 'The library’s proofs aren’t all on this device yet, and the rest couldn’t be downloaded. Check your connection, then try again. It goes on where it stopped.',
         axioms: 'Something that it rests on has no proof. The prover’s own words below say what.',
@@ -481,8 +484,8 @@ export function createProof(options: ProofOptions) {
     const fromLibrary = document.activeElement === $('check-library');
     const current = (running = new AbortController());
     store.write(UNFINISHED, 'own');
-    if (fromLibrary) {
-      // That button goes away now, and a keyboard would lose its place.
+    if (fromLibrary || document.activeElement === $('prove')) {
+      // The button that was pressed goes away now, and a keyboard would lose its place.
       render();
       $('cancel-proof').focus();
     }

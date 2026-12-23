@@ -37,7 +37,7 @@ async function check(name, job) {
   }
 }
 /** A browser that was never here, unless `saved` says so. `seen` is whether the welcome showed in any frame so far. */
-async function visit({ size = [1440, 860], look = 'dark', saved = {}, init, address = home, state = 'ready', profile, ...settings } = {}, job) {
+async function visit({ size = [1440, 860], look = 'dark', saved = {}, init, address = home, state = 'ready', slow, profile, ...settings } = {}, job) {
   const viewport = { width: size[0], height: size[1] };
   // The prover needs more room than a private window gets, so its test names a profile on the disk.
   const context = profile ? await chromium.launchPersistentContext(profile, { ...executable, viewport }) : await browser.newContext({ viewport, ...settings });
@@ -53,6 +53,7 @@ async function visit({ size = [1440, 860], look = 'dark', saved = {}, init, addr
     look();
   }, { 'rattleforge.look': look, ...saved });
   if (init) await page.addInitScript(init);
+  if (slow) await context.route(/engine\/.*\.wasm/, async (route) => { await new Promise((resolve) => setTimeout(resolve, 1500)); await route.continue(); });
   await page.goto(address);
   await page.waitForFunction((wanted) => document.body.dataset.state === wanted, state);
   try { return await job(page, context); } finally { await context.close(); }
@@ -61,15 +62,16 @@ const shot = (page, name) => shots && page.screenshot({ path: join(shots, `${nam
 const shows = (page, id = 'welcome') => page.locator(`#${id}`).isVisible();
 const title = (page) => page.locator('#title').textContent();
 const note = (page) => page.locator('#welcome-note').innerText();
-const sized = (page) => page.waitForFunction(() => /\d MB\.$/.test(document.getElementById('welcome-note').textContent));
+const sized = (page) => page.waitForFunction(() => /\d MB the first time and takes 1\.3 GB of space\.$/.test(document.getElementById('welcome-note').textContent));
 const at = (page) => page.evaluate(() => document.activeElement.id);
 const packs = () => requests.filter((path) => path.endsWith('.zst'));
 const WORDS = [
   'Welcome to RattleForge',
   'RattleForge lets you use Rattle, Anthropic’s new programming language, right in your browser. It works on Windows, Mac and your phone. Proofs work best on a computer.',
   'It’s free, your code stays private on your device, and it works offline once it’s set up.',
-  'Try the example', 'Start the lessons', 'The first proof downloads 141 MB.',
+  'Try the example', 'Start the lessons', 'Prove downloads 141 MB the first time and takes 1.3 GB of space.',
 ];
+const TABLET = { size: [768, 1024], hasTouch: true };
 const PHONE = { size: [390, 844], hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
 const link = home + await toLink({ name: 'From a friend', text: '#![dialect(Rust)]\n\nfn main() {\n    println!("shared");\n}\n', stdin: '', files: {} });
 
@@ -81,11 +83,59 @@ if (process.env.PART !== 'proof') {
     assert.deepEqual(words.split(/\n+/), WORDS);
     assert.match(await page.locator('footer').innerText(), /not made or endorsed by Anthropic/);
     assert.equal(await title(page), 'Halfway');
-    assert(!await shows(page, 'lessons-start'), 'one way to the lessons is enough');
-    assert(!await shows(page, 'welcome-close'));
+    assert.equal(await page.locator('#status').innerText(), 'Press Run to see it go', 'the page behind it is as always');
     assert.deepEqual(packs(), [], 'nothing of the prover comes before it is asked for');
     await shot(page, 'desktop-dark');
     return note(page);
+  }));
+  await check('it closes with the x, with Escape and with a press beside it, for good', async () => {
+    for (const settings of [{}, TABLET, PHONE]) for (const way of ['x', 'Escape', 'beside']) {
+      await visit(settings, async (page) => {
+        assert(await shows(page));
+        assert.equal(await at(page), 'welcome', 'a screen reader begins there');
+        if (way === 'x') await page.click('#welcome-close');
+        else if (way === 'Escape') await page.keyboard.press('Escape');
+        else await page.mouse.click(settings.size ? settings.size[0] / 2 : 300, (settings.size?.[1] ?? 860) - 60);
+        await page.waitForFunction(() => !document.getElementById('welcome').matches(':popover-open'));
+        if (way !== 'beside') await page.waitForFunction(() => document.activeElement.id === 'run');
+        assert.equal(await title(page), 'Halfway');
+        assert(await shows(page, 'lessons-start'));
+        await page.reload();
+        await page.waitForFunction(() => document.body.dataset.state === 'ready');
+        assert.equal(await page.evaluate(() => window.seen), false);
+      });
+    }
+    assert.deepEqual(packs(), []);
+  });
+  await check('Try the example runs it, downloads nothing, and leads to Prove', async () => {
+    for (const settings of [{}, PHONE]) await visit(settings, async (page) => {
+      await page.click('#welcome-run');
+      assert(!await shows(page));
+      await page.waitForFunction(() => document.body.dataset.next === 'prove');
+      assert.equal(await page.locator('#output').textContent(), 'Halfway from 10 to 20 is 15\nHalfway from 0 to 999 is 499\n');
+      assert(await shows(page, 'output') && await shows(page, 'prove'));
+      assert.equal(await page.evaluate(() => document.body.dataset.proof), 'idle');
+      await page.waitForTimeout(500);
+      assert.deepEqual(packs(), [], 'nothing of the prover');
+      await shot(page, settings.size ? 'phone-tried' : 'desktop-tried');
+    });
+  });
+  await check('Try the example, pressed by keyboard before the compiler is there', () => visit({ state: 'loading', slow: true }, async (page) => {
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    assert.equal(await at(page), 'welcome-run');
+    await page.keyboard.press('Enter');
+    assert(!await shows(page));
+    await page.waitForFunction(() => document.body.dataset.state === 'finished', null, { timeout: 20000 });
+    assert.equal(await at(page), 'run');
+  }));
+  await check('a link that doesn’t open is told of first', () => visit({ address: link.slice(0, -30) }, async (page) => {
+    await page.waitForFunction(() => document.getElementById('link-trouble').matches(':popover-open'));
+    assert(!await shows(page));
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.getElementById('welcome').matches(':popover-open'));
+    await page.click('#welcome-close');
+    assert(!await shows(page));
   }));
   await check('light', () => visit({ look: 'light' }, async (page) => { await sized(page); await shot(page, 'desktop-light'); }));
   await check('Run ends it, and so does a reload', () => visit({}, async (page) => {
@@ -110,12 +160,9 @@ if (process.env.PART !== 'proof') {
   });
   await check('the lessons start from it, by keyboard', () => visit({}, async (page) => {
     await sized(page);
-    await page.focus('#tab-output');
     const path = [];
     for (let n = 0; n < 3; n++) { await page.keyboard.press('Tab'); path.push(await at(page)); }
-    const from = path.indexOf('welcome-prove');
-    assert.deepEqual(path.slice(from, from + 2), ['welcome-prove', 'welcome-lessons']);
-    await page.focus('#welcome-lessons');
+    assert.deepEqual(path, ['welcome-close', 'welcome-run', 'welcome-lessons']);
     await page.keyboard.press('Enter');
     assert.equal(await title(page), lessons[0].name);
     assert.equal(await at(page), 'lesson');
@@ -133,13 +180,15 @@ if (process.env.PART !== 'proof') {
       await visit({ ...settings, address: link }, async (page) => {
         await page.waitForFunction(() => document.getElementById('title').textContent === 'From a friend');
         await sized(page);
-        assert.equal(await note(page), 'The first proof downloads 141 MB.');
-        assert.equal(await page.locator('#welcome-prove').innerText(), 'Prove this program');
+        assert.equal(await note(page), 'Prove downloads 141 MB the first time and takes 1.3 GB of space.');
+        assert.equal(await page.locator('#welcome-run').innerText(), 'Run this program');
         assert(!await shows(page, 'welcome-lessons'), 'the lessons would take its place');
         await shot(page, settings.size ? 'phone-shared' : 'desktop-shared');
-        await page.click('#run');
+        assert.equal(await page.locator('#output').textContent(), '', 'it doesn’t start by itself');
+        await page.click('#welcome-run');
         await page.waitForFunction(() => document.body.dataset.state === 'finished');
         assert.equal(await page.locator('#output').textContent(), 'shared\n');
+        assert.deepEqual(packs(), []);
         assert.equal(await title(page), 'From a friend');
         assert(!await shows(page));
       });
@@ -149,35 +198,13 @@ if (process.env.PART !== 'proof') {
       assert.equal(await page.evaluate(() => window.seen), false, 'who was here before');
     });
   });
-  await check('on a phone it stands above the code, and closes', async () => {
-    for (const look of ['dark', 'light']) {
-      await visit({ ...PHONE, look }, async (page) => {
-        await sized(page);
-        assert.deepEqual((await page.locator('#welcome').innerText()).split(/\n+/), WORDS);
-        const [box, code] = await Promise.all(['#welcome', '#code'].map((id) => page.locator(id).boundingBox()));
-        assert(box.y + box.height <= code.y);
-        await shot(page, `phone-${look}`);
-        await page.click('#show-results');
-        assert(!await shows(page), 'the results have the page to themselves');
-        await page.click('#show-code');
-        // A keyboard on the screen leaves about this much.
-        await page.setViewportSize({ width: 390, height: 480 });
-        assert(!await shows(page));
-        await page.setViewportSize({ width: 390, height: 844 });
-        await page.click('#welcome-close');
-        assert(!await shows(page));
-        assert.equal(await at(page), 'run');
-        assert(await shows(page, 'lessons-start'));
-      });
-    }
+  await check('on a phone', async () => {
+    for (const look of ['dark', 'light']) await visit({ ...PHONE, look }, async (page) => {
+      await sized(page);
+      assert.deepEqual((await page.locator('#welcome').innerText()).split(/\n+/), WORDS);
+      await shot(page, `phone-${look}`);
+    });
   });
-  await check('a window that changes its width', () => visit({}, async (page) => {
-    for (const [width, parent] of [[700, 'MAIN'], [1200, 'DIV'], [800, 'MAIN']]) {
-      await page.setViewportSize({ width, height: 860 });
-      await page.waitForFunction((tag) => document.getElementById('welcome').parentElement.tagName === tag, parent);
-      assert(await shows(page), `${width}`);
-    }
-  }));
   await check('every size', async () => {
     const sizes = [[320, 568], [360, 640], [390, 664], [390, 844], [600, 900], [820, 1100], [821, 700], [844, 390], [1024, 640], [1440, 900], [2560, 1400]];
     for (const address of [home, link]) {
@@ -191,20 +218,21 @@ if (process.env.PART !== 'proof') {
             if (document.documentElement.scrollWidth > innerWidth) found.push('scrolls sideways');
             if (document.querySelector('footer').checkVisibility() !== innerWidth > 820) found.push('the foot of the page');
             for (const one of document.querySelectorAll('#welcome :is(h2, p)')) if (!one.checkVisibility()) found.push(`no ${one.textContent}`);
-            for (const id of ['prove', 'run', 'welcome-prove', 'welcome-lessons', 'welcome-note']) {
-              const it = document.getElementById(id);
-              if (!it.checkVisibility()) continue;
-              it.scrollIntoView({ block: 'nearest' }); // (a very low window scrolls inside the card)
-              const box = it.getBoundingClientRect();
-              if (box.left < 0 || box.right > innerWidth || !it.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))) found.push(`${id} is covered`);
-              if (it.scrollWidth > it.clientWidth + 1) found.push(`${id} is cut`);
-            }
             const welcome = document.getElementById('welcome');
             if (!welcome.checkVisibility()) found.push('no welcome');
-            if (welcome.scrollHeight > welcome.clientHeight + 1) found.push('the welcome is cut');
-            const code = document.getElementById('code').clientHeight;
-            // (on the smallest phone a glimpse of the code has to do, until the welcome is closed)
-            if (code < (innerHeight < 600 ? 45 : 100)) found.push(`code is ${code} high`);
+            const place = welcome.getBoundingClientRect();
+            if (place.left < 0 || place.top < 0 || place.right > innerWidth || place.bottom > innerHeight) found.push('the welcome goes over the edge');
+            if (welcome.scrollWidth > welcome.clientWidth) found.push('the welcome scrolls sideways');
+            // (only a phone on its side has to scroll it)
+            if (innerHeight > 500 && welcome.scrollHeight > welcome.clientHeight + 1) found.push(`the welcome is cut by ${welcome.scrollHeight - welcome.clientHeight}`);
+            for (const id of ['welcome-close', 'welcome-run', 'welcome-lessons', 'welcome-note']) {
+              const it = document.getElementById(id);
+              if (!it.checkVisibility()) continue;
+              it.scrollIntoView({ block: 'nearest' });
+              const box = it.getBoundingClientRect();
+              if (!it.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))) found.push(`${id} is covered`);
+              if (it.scrollWidth > it.clientWidth + 1) found.push(`${id} is cut`);
+            }
             return found;
           });
           assert.deepEqual(wrong, [], `${width} by ${height}`);
@@ -213,13 +241,13 @@ if (process.env.PART !== 'proof') {
     }
     return `${sizes.length} sizes, with the example and with a shared program`;
   });
-  await check('where Prove doesn’t work, it leads to the lessons', async () => {
+  await check('where Prove doesn’t work, it says so, and the rest works', async () => {
     for (const [init, words] of [
       [() => { WebAssembly.validate = () => false; }, /Prove doesn’t work in this browser/],
       [() => { Object.defineProperty(Navigator.prototype, 'deviceMemory', { get: () => 4 }); }, /about 4 GB of memory/],
     ]) {
       await visit({ ...PHONE, init }, async (page) => {
-        await page.waitForFunction(() => document.getElementById('welcome-prove').hidden);
+        await page.waitForFunction(() => /^Prove (doesn|may)/.test(document.getElementById('welcome-note').textContent));
         assert.match(await note(page), words);
         await shot(page, `phone-${String(words).includes('GB') ? 'small-memory' : 'cannot-prove'}`);
         await page.click('#welcome-lessons');
@@ -243,7 +271,9 @@ if (process.env.PART !== 'proof') {
     await page.waitForFunction(() => document.getElementById('offline-run').textContent === 'Works offline', null, { timeout: 20000 });
     await context.setOffline(true);
     const before = problems.length;
-    await page.click('#welcome-prove');
+    await page.click('#welcome-run');
+    await page.waitForFunction(() => document.body.dataset.state === 'finished');
+    await page.click('#prove');
     await page.waitForFunction(() => document.body.dataset.proof === 'failed');
     assert.match(await page.locator('#proof-status').textContent(), /isn’t all on this device yet/);
     assert(!await shows(page));
@@ -259,13 +289,14 @@ if (process.env.PART !== 'proof') {
 
 if (process.env.PART !== 'page') {
   const profile = mkdtempSync(join(tmpdir(), 'rattleforge-'));
-  await check('Try the example finds the bug, by keyboard, and downloads what it said', () => visit({ profile }, async (page) => {
+  await check('Prove after it finds the bug, by keyboard, and downloads what the welcome said', () => visit({ profile }, async (page) => {
     await sized(page);
     const said = Number((await note(page)).match(/(\d+) MB/)[1]);
-    await page.focus('#welcome-prove');
+    await page.click('#welcome-run');
+    await page.waitForFunction(() => document.body.dataset.next === 'prove');
+    await page.focus('#prove');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => /of \d+ MB/.test(document.querySelector('#proof-progress .count').textContent));
-    assert(!await shows(page));
     assert.equal(await at(page), 'cancel-proof');
     const total = Number((await page.locator('#proof-progress .count').textContent()).match(/of (\d+) MB/)[1]);
     assert.equal(total, said);

@@ -49,7 +49,7 @@ main:has(#lesson:not([hidden])) { grid-template-rows: auto minmax(0, 1fr); }
 @media (max-width: 560px) {
   .title:has(#lessons-start:not([hidden])) #about { display: none; }
   /* The lesson's name needs the room. */
-  body:has(#lesson:not([hidden])) #share-button { display: none; }
+  body:has(#lesson:not([hidden])) :is(#share-button, #save-button) { display: none; }
   body:has(#lesson:not([hidden])) #title { font-size: 23px; }
 }
 /* On a small phone, or with a keyboard on the screen, the code needs what room there is. */

@@ -26,8 +26,8 @@ fn halfway(low: u32, high: u32) -> u32
 This is the heart of the first program that you see in RattleForge. It runs and gives the right answers, but **Prove** refuses it: the sum of two large numbers doesn't fit. Write `low + (high - low) / 2` and it is accepted.
 
 - **Run** compiles the program and runs it, in the page.
-- **Prove** checks that your code keeps its promises for every input. The first time, it downloads the prover, about 141 MB.
-- **Check the library code too** is a button that comes after a proof. Prove trusts the library code that comes with Rattle, and this checks that as well. It needs another 149 MB, once.
+- **Prove** checks that your code keeps its promises for every input. The first time, it downloads the prover, about 141 MB, which takes 1.3 GB of space.
+- **Check the library code too** is a button that comes after a proof. Prove trusts the library code that comes with Rattle, and this checks that as well. It needs another 149 MB, once, which takes 1.8 GB of space.
 - **Lessons** go from a first promise to an exact one, in five short steps.
 - **Share** puts the whole program into a link. Anyone with the link can see the code.
 - **Offline** it still works, once it is set up.
@@ -49,13 +49,14 @@ Neither of the two covers these:
 
 ## Browsers
 
-Running and proving need a computer with a recent browser. Proving needs Chrome or Edge 137 or later, about 2 GB of free memory and 1.3 GB of free disk space. The library check takes up to 2.4 GB of memory and 1.9 GB more disk space.
+Running and proving need a recent browser, on a computer or a phone with enough memory. Proving needs Chrome or Edge 137 or later, about 2 GB of free memory and 1.3 GB of free disk space. The library check takes up to 2.4 GB of memory and 1.8 GB more disk space.
 
 | Where | What was tried |
 |---|---|
 | Chromium 158 on Linux | The page's automated tests: running, proving, the library check, sharing, lessons and offline use |
 | Edge 159 on Windows 11 | A test page with two recorded proofs: it accepted the right one and refused the wrong one. An earlier version of the editor page, without Prove, also opened on Windows |
-| Prove with typed code on Windows; macOS, phones, Firefox and Safari | Not tried |
+| An Android phone | Running, and proving the Halfway example with the bug and without it, on the preview site |
+| Prove with typed code on Windows; macOS, iPhones, Firefox and Safari | Not tried |
 
 ## How it works
 

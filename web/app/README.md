@@ -25,7 +25,7 @@ Prove does the first. Then "Check the library code too" offers the second, which
 | `src/share.ts` | The Share button, its message, and what the page says of a link that doesn't open |
 | `src/lessons.ts` | What the five lessons say, their programs, and what ends each step |
 | `src/lesson-panel.ts`, `src/lessons.css` | Shows them above the code, and keeps the reader's place |
-| `src/welcome.ts`, `src/welcome.css` | What a newcomer reads first, until the first Run or Prove |
+| `src/welcome.ts`, `src/welcome.css` | What a newcomer reads first, in a popup |
 | `src/engine.ts` | The one place that knows the compiler, `../../tools/browser-run` |
 | `src/offline.ts`, `sw.js` | What works with no internet, newer versions, and installing |
 | `src/touch.ts` | Whether this is a phone or a tablet, where keyboard shortcuts are of no use |
@@ -77,11 +77,11 @@ A link leads to the address that the page was opened at. For a copy that people 
 
 ## Programs in files
 
-"Save to a file" in the menu downloads the program that is open, with its name, code, specs, invariants, proofs and input, as JSON that a person can read. What was proved isn't in it. "Open a file" makes it one of the reader's programs, under a name that is still free, so it changes no other. It neither runs nor is proved until they press the button. Files can be up to 10 MB, and a plain `.rt` file opens too. Nothing of this leaves the device.
+"Save to a file", beside Share and in the menu, downloads the program that is open, with its name, code, specs, invariants, proofs and input, as JSON that a person can read. What was proved isn't in it. "Open a file" makes it one of the reader's programs, under a name that is still free, so it changes no other. It neither runs nor is proved until they press the button. Files can be up to 10 MB, and a plain `.rt` file opens too. Nothing of this leaves the device.
 
 ## The first visit, and the lessons
 
-Who has never used the page sees the first of `src/examples.ts`, Halfway, and a welcome where the output will be, or above the code on a phone. It says what the page is, and leads to the example's proof or to the lessons. The first Run, Prove or lesson ends it, and so does opening another program or coming back later: a first visit is one without `rattleforge.open`. Who comes by a share link sees the shared program, and the welcome offers to prove that one. Everyone else gets the program that was open last. A lesson's program has an id that starts with `lesson-`. Its changed copy is kept beside the reader's programs, and never shows among them. `rattleforge.lessons` holds the step of each lesson, which are done, and the program to go back to.
+Who has never used the page sees the first of `src/examples.ts`, Halfway, and a welcome in a popup over it. It says what the page is, and offers to run the example or to start the lessons. Neither downloads the prover: only Prove, the library check and their buttons in Settings do that. The welcome is gone for good once it's closed, in whatever way, and never shows on a later visit: a first visit is one without `rattleforge.open`. Who comes by a share link sees the shared program, and the welcome offers to run that one. Everyone else gets the program that was open last. A lesson's program has an id that starts with `lesson-`. Its changed copy is kept beside the reader's programs, and never shows among them. `rattleforge.lessons` holds the step of each lesson, which are done, and the program to go back to.
 
 A step ends only when Run or Prove gave the wanted answer for the text in the editor, with the promise that the lesson is about still in it. Where Prove can't work, a reader can press "Read the answer" for what it says elsewhere. `tests/lessons.mjs` compares those words with what Prove really says.
 

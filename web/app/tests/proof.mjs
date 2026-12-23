@@ -60,12 +60,24 @@ const proof = (page) => page.evaluate(() => document.body.dataset.proof);
 const said = (page) => page.locator('#proof-status').textContent();
 const pane = (page) => page.locator('#pane-proof').innerText();
 const working = (page) => page.waitForFunction(() => document.body.dataset.proof === 'work', null, { timeout: 90000 });
+/** The button is gold until the code is proved, then green with two checks, the second one faint until the library is checked. */
+async function looks(page, own, library) {
+  const [label, checks, second, green] = await page.evaluate(() => {
+    const it = document.getElementById('prove'), [, last] = it.querySelectorAll('.checks path');
+    return [it.getAttribute('aria-label'), it.querySelector('.checks').checkVisibility(), Number(getComputedStyle(last).opacity), !getComputedStyle(it).backgroundImage.includes('255, 223, 74')];
+  });
+  const proved = own === 'proved';
+  assert.deepEqual([green, checks, second === 1], [proved, proved, library === 'passed'], `${own}, ${library}`);
+  assert.equal(label, `Prove. ${proved ? `Your code is proved, and the library code ${library === 'passed' ? 'is' : 'isn’t'} checked`
+    : library === 'passed' ? 'Checked, but this code promises nothing' : own === 'stale' ? 'Your code changed since the last proof' : 'Your code isn’t proved yet'}`);
+}
 async function prove(page) {
   await page.click('#prove');
   await page.waitForFunction(() => !['load', 'work'].includes(document.body.dataset.proof), null, { timeout: 150000 });
   const now = await proof(page);
   // The seal, the title and the color of the contracts have to agree.
   assert.equal(await page.locator('#seal-text').textContent(), now === 'proved' ? 'Your code is proved' : now === 'open' ? 'Not proved' : 'Not proved yet');
+  if (await page.locator('#prove').isVisible()) await looks(page, now, await whole(page));
   return now;
 }
 async function writeFile(page, name, text) {
@@ -87,6 +99,7 @@ async function checkLibrary(page, button = '#check-library') {
   await page.waitForFunction(() => !document.getElementById('prove').hidden, null, { timeout: 240000 });
   const now = await whole(page), own = await proof(page);
   assert.equal(await seal(page), own === 'proved' ? (now === 'passed' ? 'Code and library proved' : 'Your code is proved') : now === 'passed' ? 'Checked' : own === 'open' ? 'Not proved' : 'Not proved yet');
+  await looks(page, own, now);
   return now;
 }
 /** Both parts, one after the other. */
@@ -117,7 +130,7 @@ await part('right', async (page) => {
     assert.equal(await whole(page), 'none');
     const only = later();
     assert(!requests.some((path) => only.has(path.split('/').at(-1))), 'the library’s proofs weren’t downloaded');
-    await page.waitForFunction(() => /^Downloads 149 MB the first time/.test(document.getElementById('library-note').textContent));
+    await page.waitForFunction(() => /^Downloads 149 MB the first time and takes 1\.8 GB of space\.$/.test(document.getElementById('library-note').textContent));
     await shot(page, 'proved');
     await page.click('#proof-more summary');
     const text = await pane(page);
@@ -146,12 +159,14 @@ await part('right', async (page) => {
     await page.keyboard.press('End');
     await page.keyboard.type(' + 1');
     assert.equal(await proof(page), 'stale');
+    await looks(page, 'stale', 'none');
     assert.equal(await page.locator('#seal-text').textContent(), 'Not proved yet');
     assert.equal(await offered(page), false, 'the library goes with a proof of this text only');
     assert.equal(await page.locator('#proof-more').isVisible(), false);
     await shot(page, 'edited');
     for (let n = 0; n < 8 && await proof(page) === 'stale'; n++) await page.keyboard.press('Control+z');
     assert.equal(await proof(page), 'proved');
+    await looks(page, 'proved', 'none');
     assert.match(await page.locator('#proof-detail').textContent(), /for every input/);
     assert.equal(await offered(page), true);
   });
@@ -354,7 +369,7 @@ await part('trouble', async (page, context) => {
     await watchBar(page, 'proof-progress');
     await page.click('#prove');
     await page.waitForFunction(() => / of \d+ MB/.test(document.querySelector('#proof-progress .count').textContent) && Number(getComputedStyle(document.body).getPropertyValue('--loaded')) > 0.3);
-    assert.match(await pane(page), /Downloading the prover\s+\d+ of 141 MB\s+(?:25 percent downloaded\s+)?This is only needed the first time/);
+    assert.match(await pane(page), /Downloading the prover\s+\d+ of 141 MB\s+(?:25 percent downloaded\s+)?It takes 1\.3 GB of space, and is only needed the first time/);
     await shot(page, 'loading');
     await page.click('#cancel-proof');
     assert.equal(await said(page), 'Canceled');
@@ -573,7 +588,7 @@ await part('library', async (page, context) => {
     assert.equal(await page.evaluate(() => document.activeElement.id), 'cancel-proof', 'a keyboard keeps its place');
     assert.equal(await proof(page), 'proved', 'its own result stays');
     assert.equal(await seal(page), 'Your code is proved');
-    await page.waitForFunction(() => /^\d+ of 149 MB$/.test(document.querySelector('#whole-progress .count').textContent) && /This is only/.test(document.getElementById('whole-detail').textContent), null, { timeout: 30000 });
+    await page.waitForFunction(() => /^\d+ of 149 MB$/.test(document.querySelector('#whole-progress .count').textContent) && /^It takes 1\.8 GB of space, and is only needed the first time\.$/.test(document.getElementById('whole-detail').textContent), null, { timeout: 30000 });
     await page.waitForFunction(() => parseInt(document.querySelector('#whole-progress .count').textContent) > 70);
     await shot(page, 'library-loading');
     await page.waitForFunction(() => document.body.dataset.whole === 'work', null, { timeout: 150000 });
@@ -614,8 +629,10 @@ await part('library', async (page, context) => {
     await page.keyboard.press('End');
     await page.keyboard.type(' + 1');
     assert.deepEqual([await proof(page), await whole(page), await seal(page)], ['stale', 'stale', 'Not proved yet']);
+    await looks(page, 'stale', 'stale');
     for (let n = 0; n < 8 && await proof(page) === 'stale'; n++) await page.keyboard.press('Control+z');
     assert.deepEqual([await proof(page), await whole(page), await seal(page)], ['proved', 'passed', 'Code and library proved']);
+    await looks(page, 'proved', 'passed');
   });
   await check('a cancel leaves the first result, and the button to go on', async () => {
     assert.equal(await prove(page), 'proved');

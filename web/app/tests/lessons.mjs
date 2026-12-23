@@ -118,7 +118,7 @@ await part('do', async (page) => {
   });
   await check('lesson 2 tells of the download first, and Run works during it', async () => {
     await page.click('#lesson-next');
-    await page.waitForFunction(() => /downloads 141 MB/.test(document.getElementById('lesson-note').textContent));
+    await page.waitForFunction(() => /downloads 141 MB and takes 1\.3 GB of space\./.test(document.getElementById('lesson-note').textContent));
     const note = await noted(page);
     assert.deepEqual(requests.filter((path) => path.endsWith('.zst')), []);
     await shot(page, '4-lesson-2-before');
