@@ -7,7 +7,8 @@
 // The part is `#share1=`, then [name, text, input, files] as JSON, compressed, in base64, then a `z`:
 // - `-` stands for `/`, and there is no `_`: Reddit's editor puts a backslash before each one, which breaks the link.
 // - The `z` keeps `-` and `+` off the end, where an app may take them for the sentence around the link.
-// - The compression is zlib's, whose checksum tells a link that was cut off or changed.
+// - The compression is gzip's, whose checksum (CRC-32) tells a link that was cut off or changed. zlib's own is weaker:
+//   one wrong letter in some 250,000 gave another program that it took for right.
 
 import type { Program } from './store.ts';
 
@@ -59,7 +60,7 @@ async function through(bytes: Uint8Array<ArrayBuffer>, change: CompressionStream
 export async function toLink({ name, text, stdin, files }: Shared, longest = LONGEST): Promise<string | null> {
   const bytes = new TextEncoder().encode(JSON.stringify([name, text, stdin, files]));
   if (bytes.length > LARGEST) return null;
-  const packed = await through(bytes, new CompressionStream('deflate'));
+  const packed = await through(bytes, new CompressionStream('gzip'));
   // One at a time, as a call with this many arguments could run out of stack.
   const letters = Array.from(packed, (byte) => String.fromCharCode(byte)).join('');
   const link = `#share1=${btoa(letters).replaceAll('/', '-').replace(/=+$/, '')}${END}`;
@@ -80,7 +81,7 @@ export async function fromLink(hash: string): Promise<Shared> {
   let found: unknown;
   try {
     const letters = atob(body.slice(0, -END.length).replaceAll('-', '/'));
-    const bytes = await through(Uint8Array.from(letters, (letter) => letter.charCodeAt(0)), new DecompressionStream('deflate'), LARGEST);
+    const bytes = await through(Uint8Array.from(letters, (letter) => letter.charCodeAt(0)), new DecompressionStream('gzip'), LARGEST);
     found = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   } catch (error) {
     throw error instanceof LinkError ? error : new LinkError('damaged');

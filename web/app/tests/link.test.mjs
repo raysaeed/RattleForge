@@ -6,11 +6,12 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
-import { deflateSync } from 'node:zlib';
+import { isDeepStrictEqual } from 'node:util';
+import { gzipSync } from 'node:zlib';
 import { LONGEST, fromLink, isLink, toLink } from '../src/link.ts';
 
 const program = (changes = {}) => ({ name: 'Mine', text: 'fn main() {}\n', stdin: '', files: {}, ...changes });
-const write = (value) => `#share1=${deflateSync(typeof value === 'string' ? value : JSON.stringify(value)).toString('base64').replaceAll('/', '-').replace(/=+$/, '')}z`;
+const write = (value) => `#share1=${gzipSync(typeof value === 'string' ? value : JSON.stringify(value)).toString('base64').replaceAll('/', '-').replace(/=+$/, '')}z`;
 const refused = (link, kind) => assert.rejects(fromLink(link), (error) => error.kind === kind);
 
 test('a program comes back whole', async () => {
@@ -31,7 +32,14 @@ test('what apps do to a link', async () => {
   for (const same of [link.replaceAll('+', '%2B'), `${link}.`, `${link})`, `${link}_`, `${link}%20and%20more`]) assert.equal((await fromLink(same)).name, 'Mine');
   for (let end = '#share1='.length; end < link.length; end += 7) await refused(link.slice(0, end), 'damaged');
   await refused(`${link.slice(0, 200)}…${link.slice(-20)}`, 'damaged');
-  for (let at = 10; at < link.length - 1; at += 5) await refused(link.slice(0, at) + (link[at] === 'A' ? 'B' : 'A') + link.slice(at + 1), 'damaged');
+  // Some bits stand for nothing, such as those that fill up the last letter. With only such a one changed, the link
+  // still has the very same program. Any other change is refused.
+  const whole = await fromLink(link);
+  for (let at = 10; at < link.length - 1; at++) {
+    const found = await fromLink(link.slice(0, at) + (link[at] === 'A' ? 'B' : 'A') + link.slice(at + 1)).catch((error) => error);
+    if (found.kind) assert.equal(found.kind, 'damaged');
+    else assert.deepEqual(found, whole);
+  }
 });
 
 test('links that nobody made with the button', async () => {
