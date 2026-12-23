@@ -136,7 +136,7 @@ await part('use', async (it) => {
   });
   await it.off();
   await check('the same page runs programs once the site is gone', async () => {
-    assert.match(await run(page), /people pay/);
+    assert.match(await run(page), /Halfway from 10 to 20/);
   });
   await check('it opens without the site, with its isolation, and edits and runs', async () => {
     await page.reload();
@@ -183,6 +183,7 @@ await part('prove', async (it) => {
   let page = await it.start();
   await isKept(page);
   await check('a proof that starts while Prove is made ready, and the other way round', async () => {
+    await open(page, 'Split the bill');
     await menu(page);
     await page.click('#get-prover');
     await page.waitForFunction(() => [...document.querySelectorAll('#offline dd')].some((one) => /^\d+ of/.test(one.textContent)), null, { timeout: 60000 });
@@ -405,7 +406,7 @@ await part('cleared', async (it) => {
     await isReady(page);
     await page.waitForFunction(() => document.getElementById('offline-run').textContent === 'Some files are gone');
     assert.equal(await builds(page), 'one one');
-    assert.match(await run(page), /people pay/);
+    assert.match(await run(page), /Halfway from 10 to 20/);
     it.use(one);
     await page.reload();
     await isKept(page);
@@ -432,6 +433,7 @@ await part('cleared', async (it) => {
     await menu(page);
     await untilRows(page, /^Needs/);
     await close(page);
+    await open(page, 'Split the bill');
     assert.equal(await prove(page), 'proved', await page.locator('#pane-proof').innerText());
     const session = await it.context.newCDPSession(page);
     await session.send('Storage.clearDataForOrigin', { origin: it.home.slice(0, -1), storageTypes: 'all' });
