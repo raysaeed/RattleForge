@@ -1,3 +1,33 @@
+RattleForge
+Copyright 2026 RattleForge contributors
+
+RattleForge is an independent project. It is not made, endorsed or supported by Anthropic. It is a changed
+copy of Rattle (https://github.com/anthropics/rattle) at commit 3237c1496bb7566637d2bacf51c67d8c984d4e56, with
+a web page and tools of its own in web and tools. RATTLEFORGE-CHANGES.md lists the files of Rattle that were
+changed or added to. All of it is under the Apache License, Version 2.0 (see LICENSE), except where a folder's
+own license or notice says otherwise.
+
+Others' work that RattleForge added
+
+  tools/rattle-wasm
+    A changed copy of rattle-wasm (https://github.com/mikamika06/rattle-wasm), Copyright 2026 the rattle-wasm
+    authors, Apache License 2.0. Its LICENSE, NOTICE and RATTLEFORGE-CHANGES.md are in that folder.
+  web/antt-test/vendor/browser_wasi_shim
+    @bjorn3/browser_wasi_shim 0.4.2, unchanged, MIT or Apache License 2.0. Its licenses are in that folder.
+  web/antt-test/antt.wasm.gz
+    AnTT, compiled. It has parts of Rust's standard library and of the Rust packages whose licenses are in
+    tools/prover-wasm/licenses. antt/NOTICE.md has AnTT's own notices.
+  tools/wasm64/std.patch
+    Changes to Rust's standard library, MIT or Apache License 2.0. See
+    tools/prover-wasm/licenses/rust-standard-library.
+  web/app
+    The built page has packages from npm, fonts among them, which web/app/package.json names. Its Licenses page
+    has the full text of each license.
+
+Rattle's own notice follows, unchanged.
+
+--------------------------------------------------------------------------------
+
 Rattle
 Copyright 2026 Anthropic PBC
 
