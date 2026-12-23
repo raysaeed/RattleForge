@@ -20,7 +20,10 @@ PLAN.md planned about 12 large calls between the two halves, since 141 small one
 | `prove.mjs` | Runs steps of that list with the modules, in Node 24 or in Chromium |
 | `native.py RATTLE LAYOUT EMIT` | Runs the same list with the native compiler, and records each proof task |
 | `compare.mjs` | Compares the recorded tasks of both, byte for byte |
-| `step.mjs` | One step: what a page would call |
+| `step.mjs` | One step |
+| `pack.mjs` | Packs the modules, the logic and the checked library for a page, in pieces under 25 MB |
+| `page.mjs`, `page-worker.mjs` | What a page calls to prove a program. `../../web/app` does |
+| `licenses/` | Those of the packages in `antt.wasm`, and of Rust's standard library |
 | `programs/` | A small program with contracts, and three wrong versions of it |
 
 ```sh
@@ -33,6 +36,14 @@ node --stack-size=1900000 tools/prover-wasm/prove.mjs --work work --layout lay -
 node tools/prover-wasm/prove.mjs --work work --layout lay --made made --mode chrome --chrome /path/to/chrome \
   --step split.theorem --step split.typing --memory 1500M
 ```
+
+For a page, `page.mjs` needs `zstddec` 0.3.4 from npm beside it, as `zstddec.mjs`; `web/app/scripts/engine.mjs` puts it there.
+
+```sh
+node tools/prover-wasm/pack.mjs --work work --layout lay --made made --program split --out dist
+```
+
+**A foreign function's contract is an axiom.** `theorem` accepts a program that relies on an `extern` block and says nothing of it, since upstream leaves that to the verdict. Whoever calls `page.mjs` has to look for one.
 
 ## Results, 22 December 2026
 
@@ -64,4 +75,4 @@ In Chromium 158 on Linux, 4 cores and 16 GB, with a stack of about 1 MB as in an
 - A page trusts the ready-made library results that it downloads. AnTT checks their build and checksum, not their proofs again.
 - A program needs a `proofs/` folder with a default tactic, as natively; the examples have one.
 - **Not run:** Windows, Chrome and Edge themselves, and `build.sh` from start to finish. Its parts were run one by one.
-- **To download:** the three modules are 6.3, 18.4 and 0.01 MB with gzip. The library results that a program needs are 1.14 GB, and 132 MB with zstd (level 9).
+- **To download:** the three modules are 6.3, 18.4 and 0.01 MB with gzip. The library results that a program needs are 1.14 GB, and 132 MB with zstd (level 9). `pack.mjs` gets all of it, modules included, to 139 MB.

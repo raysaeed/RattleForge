@@ -1,0 +1,108 @@
+// Copyright 2026 RattleForge contributors
+// SPDX-License-Identifier: Apache-2.0
+//
+// The worker of page.mjs. It does one job and is then ended, so all of its memory is free again.
+//
+// The logic and the checked library are one long file on the page's own disk space (OPFS), `prover-ID`. Beside it,
+// `prover-ID.count` holds how many pieces of it are there. AnTT reads from it straight into its own memory.
+
+import { Files } from "../wasm64/host64.mjs";
+import { step } from "./step.mjs";
+
+const say = (type, more = {}, transfer = []) => self.postMessage({ type, ...more }, transfer);
+const hex = (buffer) => Array.from(new Uint8Array(buffer), (it) => it.toString(16).padStart(2, "0")).join("");
+
+/** Downloads the pieces that aren't there yet. */
+async function install({ base, manifest: { id, piece, chunks, compressed } }) {
+  const root = await navigator.storage.getDirectory();
+  for await (const name of root.keys()) {
+    // (an older version's files, unless another tab still reads them)
+    if (name.startsWith("prover-") && !name.startsWith(`prover-${id}`)) await root.removeEntry(name).catch(() => {});
+  }
+  const count = await (await root.getFileHandle(`prover-${id}.count`, { create: true })).createSyncAccessHandle();
+  try {
+    const seen = new Uint8Array(4), number = new DataView(seen.buffer);
+    let there = count.read(seen, { at: 0 }) === 4 ? number.getUint32(0) : 0;
+    if (there >= chunks.length) return;
+    const size = (n) => chunks.slice(0, n).reduce((sum, it) => sum + it.compressed, 0);
+    let done = size(there);
+    say("download", { done, total: compressed });
+
+    const { ZSTDDecoder } = await import("./zstddec.mjs");
+    const decoder = new ZSTDDecoder();
+    await decoder.init();
+    const file = await (await root.getFileHandle(`prover-${id}`, { create: true })).createSyncAccessHandle();
+    try {
+      const get = async ({ name, compressed: length }) => {
+        const response = await fetch(new URL(name, base));
+        if (!response.ok) throw new Error(`can't load ${name}: ${response.status}`);
+        const bytes = new Uint8Array(length);
+        let at = 0;
+        for (const reader = response.body.getReader(); ;) {
+          const part = await reader.read();
+          if (part.done) break;
+          if (at + part.value.length > length) throw new Error(`${name} is longer than it should be`);
+          bytes.set(part.value, at);
+          at += part.value.length;
+          done += part.value.length;
+          say("download", { done, total: compressed });
+        }
+        if (at !== length) throw new Error(`${name} came incomplete`);
+        return bytes;
+      };
+      // One piece is on its way while the one before is unpacked.
+      let next = get(chunks[there]);
+      while (there < chunks.length) {
+        const packed = await next, it = chunks[there];
+        next = there + 1 < chunks.length ? get(chunks[there + 1]) : null;
+        next?.catch(() => {}); // (it is told when its turn comes)
+        const bytes = decoder.decode(packed, it.bytes);
+        if (bytes.length !== it.bytes || hex(await crypto.subtle.digest("SHA-256", bytes)) !== it.sha256) throw new Error(`${it.name} is damaged`);
+        if (file.write(bytes, { at: there * piece }) !== bytes.length) throw new DOMException("the disk is full", "QuotaExceededError");
+        file.flush();
+        number.setUint32(0, ++there);
+        count.write(seen, { at: 0 });
+        count.flush();
+      }
+    } finally { file.close(); }
+  } finally { count.close(); }
+}
+
+/** Compiles the three modules. The page keeps them, so that the next proof starts sooner. */
+async function compile({ manifest: { id, files } }) {
+  const file = await (await (await navigator.storage.getDirectory()).getFileHandle(`prover-${id}`)).getFile();
+  const module = ([start, size]) => WebAssembly.compileStreaming(new Response(file.slice(start, start + size), { headers: { "content-type": "application/wasm" } }));
+  const [compiler, glue, antt] = await Promise.all(["compiler.wasm", "glue.wasm", "antt.wasm"].map((name) => module(files[name])));
+  return { compiler, glue, antt };
+}
+
+/** Runs one step of the compiler over the page's files and `program`, a list of [path, bytes]. */
+async function prove({ manifest: { id, files: library }, modules, args, program, output, settings }) {
+  const handle = await (await navigator.storage.getDirectory()).getFileHandle(`prover-${id}`);
+  // (more than one tab may read it)
+  const pack = await handle.createSyncAccessHandle({ mode: "read-only" });
+  const files = new Files();
+  files.mkdirs("made");
+  for (const [name, [start, size]] of Object.entries(library)) {
+    const readInto = (to, from) => { if (pack.read(to, { at: start + from }) !== to.length) throw new Error(`${name} is cut short`); };
+    files.put(name, { size, readInto, read(from, count) { const to = new Uint8Array(count); readInto(to, from); return to; } });
+  }
+  for (const [name, bytes] of program) files.put(name, bytes);
+  const { status, reason, text, ms, compilerBytes, anttBytes } = await step(modules, { args, files, anttEnv: settings });
+  pack.close();
+  const made = output && status === 0 && reason === "returned" ? files.read(output)?.slice() : undefined;
+  return { status, reason, text, ms, compilerBytes, anttBytes, made };
+}
+
+self.onmessage = async ({ data }) => {
+  try {
+    if (data.job === "install") {
+      // Two tabs don't write at once. The second finds that nothing is left to do.
+      await navigator.locks.request("rattleforge-prover", () => install(data));
+      say("done", { modules: await compile(data) });
+    } else {
+      const result = await prove(data);
+      say("done", result, result.made ? [result.made.buffer] : []);
+    }
+  } catch (error) { say("broke", { name: error?.name ?? "", message: String(error?.message ?? error) }); }
+};
