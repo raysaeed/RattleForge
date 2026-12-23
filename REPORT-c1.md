@@ -144,7 +144,8 @@ not fixed: its default budget is 1 GiB.
 
 `tools/wasm64` builds the same replay tool for a 64-bit memory, which may have 16 GiB in Chrome and Edge 133 and later.
 This build needs 137 or later, for its exception handling and for `WebAssembly.promising`.
-Tested in Node 24.24 and in Chromium 158 on Linux. **Not run** on Windows, nor in Edge.
+Tested in Node 24.24 and in Chromium 158 on Linux, and since then in Edge on Windows. Section 7 has that, and the final
+verdict, which this section could not run yet.
 
 ### The library, checked on our side (Node, deep stack, one thread)
 
@@ -171,7 +172,7 @@ The logic also passes **in Chromium**: 195 s and 162 s, with 3.1 GB for all of C
 | shape: `contracts`, `crate.typing` | 1.0 s, 0.8 s | 3.3 s, 2.7 s | (the same run) | **match** |
 | `Rattle.heap.contracts` | 2.5 s | 20.3 s | not measured this way | **match** |
 | app of shape and app of vec: `contracts` | 2.3 s, 2.2 s | 8.1 s, 6.0 s | 1.7 GB | **match** |
-| The final verdict (`Program`), all five programs | 3 to 6 s | | | **not run**: it needs the two proofs that are not finished |
+| The final verdict (`Program`), all five programs | 3 to 6 s | | | not run here: see section 7 |
 
 What lowered it, measured on `Rattle.cat.contracts`:
 
@@ -199,8 +200,7 @@ Natively, with the library checked, hello's verdict takes 280 MB and 1.0 s with 
   249 MB, which is at stop rule 4's limit. The checker is 73 MB, or 18.5 MB gzipped. Each check also reads the whole of every library file it uses once, to look for damage.
 - **Soundness.** `test-soundness64.mjs`: a wrong proof, a missing result, another build's result and a changed result
   (5 places) are all refused.
-- **The final verdict.** It ties a program's proof to the library's proofs. For that, somebody has to check the
-  library's own proofs with this module, on a machine with more memory than 15 GB. That was not done here.
+- **The final verdict.** It ties a program's proof to the library's proofs. Section 7 has both.
 - **Recorded proofs.** These checks were recorded by the compiler on Linux. A page can't make them from source yet.
   That is Phase 3 of PLAN.md, for the browser and for a desktop app alike.
 
@@ -211,7 +211,7 @@ Natively, with the library checked, hello's verdict takes 280 MB and 1.0 s with 
 | Linux build: replay of all 39 recorded checks | **39 of 39 match** |
 | `test-soundness.mjs`, Linux and 32-bit wasm | **3 of 3 passed** |
 | Tests of `antt-appendvec`, `antt-values`, `antt-judge` on Linux | **148 passed**, 0 failed |
-| `tools/wasm64/build.sh`, start to finish | **not run**: its steps were run by hand, and `std.patch` gives the same library |
+| `tools/wasm64/build.sh`, start to finish | **passed**, 7 to 8 min on 4 cores (section 7) |
 | Tests of `antt-elab` itself | **not run**: compiling them ran out of memory here |
 
 ### Stop rule 5 stays as it is
@@ -219,3 +219,101 @@ Natively, with the library checked, hello's verdict takes 280 MB and 1.0 s with 
 The library is checked by the very module that the page runs, only in Node. So the build id is the same, and nothing is
 bypassed. What a user gives up: AnTT in their browser checks their own program, but not the library again. For the
 library they trust our run, unless they repeat it with these scripts.
+
+---
+
+## 7. The final verdict in the browser, and a Windows PC (2026-12-23, 4 cores, 15 GB)
+
+The final whole-program verdict (`Program`) of all five programs passes **in Chromium** 158 on Linux, and equals the
+native result. It needs the library's own proofs checked ahead of time, by the same module. That now works too, on a
+machine with 16 GB.
+
+### Once, on our side: the library (Node, deep stack, one thread each)
+
+| Check | Time | Address space | Result |
+|---|---:|---:|---|
+| `Rattle.core.crate.items` | 1766 s | 14,692 MiB of 16,384 | **match** |
+| `Rattle.std.crate.items` | 1544 s | 15,295 MiB of 16,384 | **match** |
+| `alloc`, `heap`, `os`, `access`, `global`: `crate.items` | 11 to 226 s | 4.6 to 7.8 GiB | **match** |
+| The logic, and all contracts | 20 to 368 s | 6.0 to 9.7 GiB | **match** |
+
+- The two largest took 8.7 to 9.8 GB of real memory each (measured on a first complete run, with the module as it was
+  before the stack change below). Here they ran at the same time, with 12 GB of swap.
+- They pass with `--memory 8100M --stack 1024M`. With a budget of 6G a table is too small, and with 11G the 16 GiB
+  address space is.
+- They need a deep stack inside the module: 1 GiB is set aside, as on Linux, instead of 64 MiB. It lies at the start of
+  the memory, so running past its end still traps.
+- No larger machine and no Kaggle run is needed. Each new build of the module needs the library checked again.
+
+### In the user's browser: the final verdict
+
+Chromium, one worker, budget 1500M. Memory is that of all of Chromium's processes. One row was run at a time.
+
+| Program | Time | Memory | Fresh stacks | Result |
+|---|---:|---:|---:|---|
+| hello | 22.1 s | 2.4 GB | 625 | **match** |
+| counter | 13.8 s | 2.2 GB, with the next | 112 | **match** |
+| cat | 10.9 s | 2.2 GB | 100 | **match** |
+| app of shape | 15.1 s | 2.2 GB, with the next | 115 | **match** |
+| app of vec | 12.0 s | 2.2 GB | 35 | **match** |
+
+- **Smaller budgets** change little: hello takes 2.4 GB with 1000M and with 700M.
+- **An 8 GB PC** should have room for it, since the test page below took 1.9 GB on one. The final verdict itself is
+  **not run** on Windows.
+- **Download:** the library with its own proofs, 249 MB packed (measured on the first run's files).
+- **Refusals:** with one bit of the library's core proofs flipped, hello's verdict is refused ("an interface is
+  damaged"). With another crate's proofs in their place, it is refused too.
+- **What it says, and what not.** The check ties the program's proofs to the library's own proofs, and to the code as
+  the compiler reads it, for x86-64. It assumes no axiom here. It doesn't cover the step after that: the machine code
+  comes from a compiler build that is itself unproved here, and the WebAssembly that a page runs comes from
+  `rattle-wasm`, which has no proof. These tasks were also recorded on Linux: `tools/prover-wasm` can't make a verdict
+  from source yet.
+
+### What was in the way: the call stack, not the memory
+
+A page's engine gives a call about 1 MB of stack, and a page can't ask for more. Hello's verdict needs about twice that
+(in Node: it fails with 1600 KB and passes with 2200 KB), so in Chromium it stopped with an error, never an acceptance.
+
+Now a check that nests deep goes on with a fresh stack when it has used up its share of one: `wasm_stack.rs`, called in
+`check` of the judge and of the refiner. The host makes the stack with JavaScript Promise Integration, and waits.
+
+- **What it changes:** where the frames lie. The same function runs once, with the same arguments, and its result or its
+  panic comes back. No rule, limit or comparison of AnTT is touched. If a fresh stack fails, the whole run ends there.
+- **When it is on:** only with `ANTT_WASM_SEGMENT`, such as 600K, and only in the 64-bit build. Other builds call
+  straight through.
+- **How it was tried:** `test-soundness64.mjs` passes as before, and with a share of 8K, where the demo's checks go
+  through 37,656 fresh stacks. `Rattle.os.contracts` passes in Chromium with 32K, through 7,387.
+- **Its limit:** the share is an estimate, since a module can't see how full a stack is. 300K and 600K work for hello.
+  Only `check` moves on. A program that nests deep in another part of AnTT can still run out, which ends in an error.
+
+### The proof test page on Windows
+
+Ray ran `web/proof-test` in Edge 159 on Windows 11, in a sandbox with 8.6 GB of memory. The PC itself has 16 GB, and Ray
+notes that the sandbox may be slower.
+
+| Program | Answer | Time | Memory |
+|---|---|---:|---:|
+| the right one | **accepted** | 28.1 s | 1.9 GB, with 4.2 GB left |
+| one number changed | **refused** | 30.7 s | 1.9 GB, with 4.1 GB left |
+
+### The other builds, after the stack change
+
+| Check | Result |
+|---|---|
+| `tools/wasm64/build.sh`, start to finish | **passed**, twice |
+| `test-soundness64.mjs`, without and with fresh stacks | **4 of 4** both times |
+| Linux build: replay of all 39 recorded checks | **39 of 39 match** |
+| `test-soundness.mjs`, Linux and 32-bit wasm | **3 of 3 passed**, with the 32-bit module from before the change |
+| Tests of `antt-appendvec`, `antt-values`, `antt-judge`, `antt-refiner` on Linux | **168 passed**, 0 failed |
+| `tools/prover-wasm` with the change: `programs/half` from its source, in Chromium | **accepted**, `theorem` 11.0 s, `typing` 2.8 s, and the same with a share of 32K |
+| The same tool on `programs/half_wrong_code` | **refused** |
+| The `antt.wasm` that `web/app` ships now, with the changed host files: `programs/half` | **accepted** |
+| `tools/prover-wasm` with the change on other programs, or on the rest of the library | **not run** |
+| The changed code for 32-bit wasm | it compiles; its checks are **not run** |
+| Tests of `antt-elab` itself | **not run** |
+
+### Stop rules 4 and 5
+
+- **Rule 4** (about 250 MB): the final verdict's 249 MB is at the limit. A program's own proofs need 117 MB.
+- **Rule 5** stands as it is. Nothing is bypassed: the library is checked by the very module that the page runs, and
+  AnTT refuses any other's results. A user still trusts our run for the library, as section 6 says.

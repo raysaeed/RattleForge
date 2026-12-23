@@ -17,10 +17,14 @@ tools/wasm64/build.sh /tmp/replay64.wasm
 # the library, in Node, with a deep stack (takes some 8 GB of memory)
 ulimit -s 2000000
 node --stack-size=1900000 tools/wasm64/replay64.mjs --module /tmp/replay64.wasm --bundle BUNDLE --state STATE \
-  --stack 12M --memory 6G --label Rattle.hello.contracts
+  --stack 1024M --memory 6G --label Rattle.hello.contracts
+# the library's own proofs, for the final verdict (some 9 to 10 GB each for core and std): the checks named *.crate.items
+node --stack-size=1900000 tools/wasm64/replay64.mjs ... --stack 1024M --memory 8100M --label CORE_CRATE_ITEMS.rproj
 # a program on top of it, in Chromium
 node tools/wasm64/replay64.mjs --module /tmp/replay64.wasm --bundle BUNDLE --state STATE \
   --mode chrome --chrome /path/to/chrome --stack 12M --memory 1500M --label Rattle.cat.contracts
+# its final verdict, which nests deeper than a page's call stack
+node tools/wasm64/replay64.mjs ... --mode chrome --stack 64M --segment 600K --memory 1500M --label ID_Program.rproj
 ```
 
 The Chromium mode needs Python's `playwright`. It keeps the library's files on the page's own disk space (OPFS) and reads
@@ -30,4 +34,7 @@ them straight into the checker's memory, as an app would: held in memory instead
 AnTT itself refuses them too: each interface carries the build id of the checker that wrote it.
 
 A worker's stack is about 0.5 MB. `host64.mjs` calls the checker through `WebAssembly.promising`, which gives it a stack
-of about 1 MB. That is enough for the programs tried so far, and not for the largest library checks.
+of about 1 MB. That is enough for a program's contracts and proofs, but not for its final verdict. With `--segment 600K`
+(`ANTT_WASM_SEGMENT`) a check goes on with a fresh stack of 1 MB each time it has used about 600 KB of one.
+`antt/crates/antt-appendvec/src/wasm_stack.rs` says how. The library is checked in Node, which can have a deep stack.
+REPORT-c1.md, section 7, has the results.

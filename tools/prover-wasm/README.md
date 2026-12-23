@@ -67,6 +67,8 @@ In Chromium 158 on Linux, 4 cores and 16 GB, with a stack of about 1 MB as in an
 - **The library** (the logic, and the contracts of the seven crates) was checked by this `antt.wasm` in Node with a deep stack: some 22 minutes, up to 8.7 GB. A page can't do that, so it has to be made ahead of time.
 - **Library results of another build are refused**, tried with `std`'s results from the native AnTT ("another build of antt wrote it"). So are results with one bit flipped, tried in `std` and in `core` ("an interface is damaged").
 
+- **Deep checks:** `build-antt.sh` now gives `antt.wasm` the 1 GiB stack that the library's own proofs need, and with `--segment 600K` a check goes on with a fresh call stack when it nests deep (REPORT-c1.md, section 7). The table is from the build before that. With the new one, `half` is accepted and `half_wrong_code` refused in Chromium; the others are **not run** with it. A page needs no new build for what it does now.
+
 ## What an accepted program means, and what is missing
 
 - `theorem` accepts a program if AnTT accepts every contract and proof in it. Functions marked `#[unconfined]` prove nothing, as natively. `typing` is an extra check that Bazel does for libraries only and leaves to the verdict for programs.
