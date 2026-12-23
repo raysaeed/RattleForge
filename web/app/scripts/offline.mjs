@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The last step of a build: writes dist/sw.js, with a list of what dist/ holds. Every file is in it, whoever put
-// it there, but for the prover's packed files (*.zst), which are large and which the prover keeps by itself.
+// it there, but for the prover's packed files (*.zst), which are large and which the prover keeps by itself, and the
+// picture for posts, which the page never shows.
 //
 //   node scripts/offline.mjs [FOLDER]     dist/ if none is given
 
@@ -28,7 +29,7 @@ const packs = all.filter((path) => path.endsWith('.zst'));
 const files = {};
 let kept = 0;
 for (const path of all) {
-  if (path === '_headers' || path.endsWith('.zst')) continue;
+  if (path === '_headers' || path === 'link-preview.png' || path.endsWith('.zst')) continue;
   const bytes = readFileSync(join(dist, path));
   files[path === 'index.html' ? '' : path] = sha256(bytes);
   kept += bytes.length;

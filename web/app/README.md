@@ -37,7 +37,8 @@ Prove does the first. Then "Check the library code too" offers the second, which
 | `scripts/offline.mjs` | Lists what the build made, for `sw.js`. Always the last step |
 | `scripts/icons.mjs` | Draws `public/icons` from `icon.svg`, when that changes |
 | `scripts/windows.mjs`, `windows/` | Pack the page for a Windows PC |
-| `scripts/preview.mjs` | Make the folder that Cloudflare puts online as a preview |
+| `scripts/preview.mjs`, `scripts/launch.mjs`, `scripts/site-folder.mjs` | Make the folder that Cloudflare puts online: a preview, or the real site |
+| `scripts/link-preview.mjs`, `launch/` | The picture that a post shows beside a link to the site, and how it's taken |
 
 ## Building
 
@@ -58,6 +59,9 @@ CHROME=path/to/chrome npm run test:welcome      # the first visit, at every size
 CHROME=path/to/chrome npm run test:offline      # with the site gone, and from one version to the next
 npm run windows                                 # to release/RattleForge-windows.zip
 npm run preview -- FOLDER                       # what the branch rattleforge-preview holds
+npm run launch -- FOLDER [--github]             # the real site's folder; --github links the code, once anyone can open it
+npm run launch -- --readme                      # writes the site's address into ../../README.md, once it's up
+CHROME=path/to/chrome npm run test:launch       # both folders: their tags, headers and links, and that the page works
 npm run dev                                     # while working on it
 ```
 

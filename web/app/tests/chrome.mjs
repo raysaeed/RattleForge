@@ -409,7 +409,7 @@ await check('About, from the foot of the page and from the menu, also on a phone
       // What stands at the foot of a larger page is the first thing in the menu here.
       await page.click('#more-button');
       const site = await page.locator('#site').innerText();
-      assert.match(site, /About\s+How to use\s+Privacy and disclaimer\s+Licenses\s+An independent project, not made or endorsed by Anthropic\. © 2026 Ray Saeed\. Open source under Apache 2\.0\./);
+      assert.match(site, /About\s+How to use\s+(?:GitHub\s+)?Privacy and disclaimer\s+Licenses\s+An independent project, not made or endorsed by Anthropic\. © 2026 Ray Saeed\. Open source under Apache 2\.0\./);
       const low = await page.evaluate(() => { const { top, bottom } = document.getElementById('site').getBoundingClientRect(); return { top, bottom, high: innerHeight, wide: document.getElementById('more').scrollWidth - document.getElementById('more').clientWidth }; });
       assert(low.top >= 0 && low.bottom < low.high * 0.6 && low.wide <= 0, `all of it without scrolling: ${JSON.stringify(low)}`);
       assert.equal(await page.locator('#site-again').isVisible(), false, 'said once');

@@ -1,0 +1,43 @@
+<!doctype html>
+<!-- Copyright 2026 RattleForge contributors. SPDX-License-Identifier: Apache-2.0 -->
+<!-- The picture beside a link to RattleForge in a post. scripts/link-preview.mjs takes it, with the page's own style.
+     Keep the lower left free: X writes the site's name there. The code is Halfway once it is fixed, which Prove accepts. -->
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<style>
+body { display: grid; grid-template: none; grid-template-columns: 528px 1fr; gap: 34px; align-items: center; width: 1200px; height: 630px; padding: 0 48px 34px 56px; overflow: hidden; }
+.name { display: flex; align-items: center; gap: 16px; font: 800 38px/1 var(--title-font); letter-spacing: -.02em; }
+.tile { width: 68px; height: 68px; border-radius: 20px; }
+.tile svg { width: 28px; height: 40px; }
+.beta { padding: 7px 13px; font-size: 19px; }
+h2 { margin: 34px 0 24px; font: 800 67px/1.02 var(--title-font); letter-spacing: -.04em; }
+h2 em { font-style: normal; background: var(--warm); background-clip: text; color: transparent; padding-right: .06em; }
+.name + h2 + p { font-size: 27px; line-height: 1.4; color: var(--soft); }
+figure { margin: 0; padding: 30px 32px 32px; border: 1px solid var(--line); border-radius: 32px; background: var(--card); box-shadow: 0 30px 80px rgb(0 0 0 / .4); }
+.seal { display: inline-flex; align-items: center; gap: 12px; padding: 12px 24px 12px 17px; border: 1.5px solid color-mix(in srgb, var(--lime) 45%, transparent); border-radius: 99px; background: var(--lime-tint); color: var(--lime); font-weight: 700; font-size: 28px; }
+.seal svg { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+pre { margin: 26px 0 0; font: 500 16.600px/1.8 var(--code-font); font-variant-ligatures: none; }
+b { font-weight: 500; color: var(--pink); } i { font-style: normal; color: var(--cyan); } u { text-decoration: none; color: var(--violet); }
+s { text-decoration: none; color: var(--lime); } small { font-size: 1em; color: var(--comment); } q { quotes: none; color: var(--orange); }
+</style>
+</head>
+<body>
+<div id="glow"></div>
+<div>
+  <div class="name"><span class="tile"><!--rattle--></span>RattleForge <span class="beta">Beta</span></div>
+  <h2>Write, run and prove Rattle code <em>in your browser</em></h2>
+  <p>Free. Your code stays on your device.</p>
+</div>
+<figure>
+  <div class="seal"><!--proved-->Your code is proved</div>
+<pre><small>#[never_panics]</small>
+<b>fn</b> <u>halfway</u>(low: <i>u32</i>, high: <i>u32</i>) -> <i>u32</i>
+    <s>requires { low ≤ high }</s>
+    <s>ensures { (low ≤ result) × (result ≤ high) }</s>
+{
+    low + (high - low) / <q>2</q>
+}</pre>
+</figure>
+</body>
+</html>

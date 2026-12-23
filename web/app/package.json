@@ -13,6 +13,7 @@
     "build": "node scripts/engine.mjs && tsc && vite build && node scripts/licenses.mjs && node scripts/offline.mjs",
     "windows": "node scripts/windows.mjs",
     "preview": "node scripts/preview.mjs",
+    "launch": "node scripts/launch.mjs",
     "test": "node --test tests/*.test.mjs",
     "test:chrome": "node tests/chrome.mjs",
     "test:proof": "node tests/proof.mjs",
@@ -20,7 +21,8 @@
     "test:picture": "node tests/picture.mjs",
     "test:lessons": "node tests/lessons.mjs",
     "test:welcome": "node tests/welcome.mjs",
-    "test:offline": "node tests/offline.mjs"
+    "test:offline": "node tests/offline.mjs",
+    "test:launch": "node tests/launch.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "6.20.4",
