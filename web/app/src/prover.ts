@@ -23,9 +23,21 @@ interface Options {
   onDownload: (done: number, total: number) => void;
 }
 
+export interface Held { done: number; total: number }
+
+/** An event of the document: the prover came to this device, or was removed. */
+export const PROVER_CHANGED = 'prover-changed';
+
 export interface Prover {
   /** All that it may download, in bytes. */
   download: number;
+  /**
+   * Gets all that a program's own proofs need, and with `whole` what the final check does too. Proves nothing.
+   * Later ones then need no network. A proof that starts meanwhile ends it, and it goes on from there next time.
+   */
+  prepare(options: { whole: boolean; signal: AbortSignal; onDownload: Options['onDownload'] }): Promise<Omit<ProofResult, 'outcome'> & { outcome: 'ready' | 'stopped' | 'broke' }>;
+  /** How much of the download is on this device already, in bytes. */
+  held(): Promise<{ own: Held; whole: Held }>;
   /** The contracts and proofs of the program's own code. */
   prove(sources: Record<string, string>, options: Options): Promise<ProofResult>;
   /** The final verdict on the whole program. */
@@ -42,6 +54,10 @@ interface Module {
 const home = new URL('./engine/prover-wasm/', document.baseURI);
 let module: Promise<Module> | null = null;
 let prover: Promise<Prover> | null = null;
+let preparing: AbortController | null = null;
+let proofs = 0;
+/** Whether a proof or a final check is on its way. */
+export const isProving = () => proofs > 0;
 
 function load(): Promise<Module> {
   module ??= import(/* @vite-ignore */ new URL('page.mjs', home).href);
@@ -54,7 +70,17 @@ export const missing = async (whole?: 'whole') => (await load()).missing(whole);
 
 export async function getProver(): Promise<Prover> {
   const { loadProver } = await load();
-  prover ??= loadProver({ base: new URL('dist/', home).href });
+  prover ??= loadProver({ base: new URL('dist/', home).href }).then((made) => ({
+    ...made,
+    prove: (sources, options) => alone(() => made.prove(sources, options)),
+    verify: (theorem, options) => alone(() => made.verify(theorem, options)),
+    async prepare(options) {
+      const own = (preparing = new AbortController());
+      try { return await made.prepare({ ...options, signal: AbortSignal.any([options.signal, own.signal]) }); } finally {
+        if (preparing === own) preparing = null;
+      }
+    },
+  }));
   prover.catch(() => (prover = null));
   return prover;
 }
@@ -68,7 +94,22 @@ export async function isDownloaded(): Promise<boolean> {
 
 export const downloadSize = async () => (await getProver()).download;
 
+/** A proof reads the file that a download writes, so only one of them can have it. */
+async function alone(work: () => Promise<ProofResult>): Promise<ProofResult> {
+  proofs++;
+  try {
+    preparing?.abort();
+    await navigator.locks.request('rattleforge-prover', () => {}); // (which page-worker.mjs holds while it writes)
+    const result = await work();
+    // The next proof looks again at what is on the disk, in case something cleared it.
+    if (result.outcome === 'broke' && result.kind !== 'axioms') prover = null;
+    if (result.times.load !== undefined) document.dispatchEvent(new Event(PROVER_CHANGED));
+    return result;
+  } finally { proofs--; }
+}
+
 export async function removeProver(): Promise<void> {
   await (await load()).removeProver();
   prover = null;
+  document.dispatchEvent(new Event(PROVER_CHANGED));
 }

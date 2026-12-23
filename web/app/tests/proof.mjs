@@ -91,10 +91,10 @@ async function checkWhole(page, button = '#prove') {
 }
 
 await part('right', async (page) => {
-  await check('nothing of the prover is loaded before the first proof', async () => {
+  await check('the prover’s large files aren’t loaded before the first proof', async () => {
     await page.click('#run');
     await page.waitForFunction(() => document.body.dataset.state === 'finished');
-    assert.deepEqual(requests.filter((path) => path.includes('prover-wasm')), []);
+    assert.deepEqual(requests.filter((path) => path.endsWith('.zst')), []);
     assert.equal(await page.locator('#seal-text').textContent(), 'Not proved');
   });
   await check('an example is proved', async () => {
@@ -377,7 +377,7 @@ await part('trouble', async (page, context) => {
       } catch { /* the page has given up already */ }
     });
     assert.equal(await prove(page), 'failed');
-    assert.equal(await said(page), 'The prover didn’t load');
+    assert.equal(await said(page), 'The prover isn’t all on this device yet');
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
   await check('a browser without what the prover needs, and a small device', async () => {

@@ -10,7 +10,7 @@ $address = "http://localhost:8790/"
 $types = @{
   ".html" = "text/html; charset=utf-8"; ".js" = "text/javascript; charset=utf-8"; ".mjs" = "text/javascript; charset=utf-8"
   ".css" = "text/css; charset=utf-8"; ".json" = "application/json; charset=utf-8"; ".svg" = "image/svg+xml"
-  ".woff2" = "font/woff2"; ".gz" = "application/octet-stream"
+  ".webmanifest" = "application/manifest+json"; ".png" = "image/png"; ".woff2" = "font/woff2"; ".gz" = "application/octet-stream"
 }
 
 function Open-Page {

@@ -4,6 +4,7 @@
 import { MAIN, SYMBOLS, createEditor, withCode } from './editor.ts';
 import { loadEngine, missingFeature, type Engine, type Mistake, type Result } from './engine.ts';
 import { createLessons } from './lesson-panel.ts';
+import { createOffline } from './offline.ts';
 import { createProof, nameOf } from './proof.ts';
 import { createShare } from './share.ts';
 import { createPicture } from './picture.ts';
@@ -296,14 +297,17 @@ async function start() {
   document.body.style.setProperty('--loaded', '0');
   show('loading', 'Getting the compiler ready');
   const megabytes = (bytes: number) => (bytes / 1e6).toFixed(1);
+  let over = false;
   try {
     engine = await loadEngine((done, total) => {
+      if (over) return; // (one file failed, and the others still come in)
       document.body.style.setProperty('--loaded', String(total ? done / total : 0));
       $('detail').textContent = done < total ? `${megabytes(done)} of ${megabytes(total)} MB` : 'Almost there.';
     });
     ready();
     checkLater(0);
   } catch (error) {
+    over = true;
     console.error(error);
     if (error instanceof WebAssembly.CompileError) {
       show('unavailable', 'This browser is too old to run programs', 'Use a current Chrome or Edge. You can still read and edit code here.');
@@ -751,4 +755,4 @@ document.addEventListener('visibilitychange', () => document.hidden && saveNow()
 open(program);
 proof.checkLastTime();
 share.start();
-start();
+createOffline({ ready: start(), save: saveNow });

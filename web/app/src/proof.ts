@@ -253,7 +253,7 @@ export function createProof(options: ProofOptions) {
   const WHY: Record<'disk' | 'memory' | 'network' | '', [string, string]> = {
     disk: ['There isn’t enough disk space', `The prover needs ${DISK_OWN} of free space, and ${DISK_WHOLE} with the final check. Make room, then try again.`],
     memory: ['The prover ran out of memory', 'Close other tabs and apps, then try again. This says nothing about your program.'],
-    network: ['The prover didn’t load', 'Check your connection, then try again. It goes on where it stopped.'],
+    network: ['The prover isn’t all on this device yet', 'The rest of it couldn’t be downloaded. Check your connection, then try again. It goes on where it stopped, and once it’s here, Prove needs no internet.'],
     '': ['The prover stopped working', 'This says nothing about your program. Close other tabs, then try again.'],
   };
 
@@ -360,7 +360,7 @@ export function createProof(options: ProofOptions) {
       const why = {
         disk: `It needs ${DISK_WHOLE} of disk space in all. Make room, then try again.`,
         memory: 'It ran out of memory. Close other tabs and apps, then try again.',
-        network: 'The library’s proofs didn’t load. Check your connection, then try again. It goes on where it stopped.',
+        network: 'The library’s proofs aren’t all on this device yet, and the rest couldn’t be downloaded. Check your connection, then try again. It goes on where it stopped.',
         axioms: 'The program rests on something that has no proof. The prover’s own words below say what.',
         '': 'The prover stopped working. Close other tabs, then try again.',
       }[result.kind];

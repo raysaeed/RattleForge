@@ -24,10 +24,13 @@ By default Prove does both, one after the other. A setting gives each a button.
 | `src/lessons.ts` | What the five lessons say, their programs, and what ends each step |
 | `src/lesson-panel.ts`, `src/lessons.css` | Shows them above the code, and keeps the reader's place |
 | `src/engine.ts` | The one place that knows the compiler, `../../tools/browser-run` |
+| `src/offline.ts`, `sw.js` | What works with no internet, newer versions, and installing |
 | `src/store.ts` | The reader's programs, in the browser's own storage |
 | `src/examples.ts`, `src/example-proofs.ts` | The examples: two in `src/examples`, and test programs from `../../rattle`, whose proofs get the crate name `program` |
 | `scripts/engine.mjs` | Copies the compiler and the prover into `public/engine`, and checks its hashes and that no file is over 25 MiB |
 | `scripts/licenses.mjs` | Makes `licenses.html` from the license files themselves |
+| `scripts/offline.mjs` | Lists what the build made, for `sw.js`. Always the last step |
+| `scripts/icons.mjs` | Draws `public/icons` from `icon.svg`, when that changes |
 | `scripts/windows.mjs`, `windows/` | Pack the page for a Windows PC |
 
 ## Building
@@ -45,6 +48,7 @@ CHROME=path/to/chrome npm run test:proof        # proofs there, right and wrong 
 CHROME=path/to/chrome npm run test:share        # links to programs, also long, damaged and nasty ones
 CHROME=path/to/chrome npm run test:picture     # the picture of a proof: when it may be had, what it says, its size
 CHROME=path/to/chrome npm run test:lessons      # every step of every lesson, with the page's own Run and Prove
+CHROME=path/to/chrome npm run test:offline      # with the site gone, and from one version to the next
 npm run windows                                 # to release/RattleForge-windows.zip
 npm run dev                                     # while working on it
 ```
@@ -64,6 +68,14 @@ A link leads to the address that the page was opened at. For a copy that people 
 Who has never used the page sees the first of `src/examples.ts`, Halfway, with a link to the lessons. Everyone else gets the program that was open last. A lesson's program has an id that starts with `lesson-`. Its changed copy is kept beside the reader's programs, and never shows among them. `rattleforge.lessons` holds the step of each lesson, which are done, and the program to go back to.
 
 A step ends only when Run or Prove gave the wanted answer for the text in the editor, with the promise that the lesson is about still in it. Where Prove can't work, a reader can press "Read the answer" for what it says elsewhere. `tests/lessons.mjs` compares those words with what Prove really says.
+
+## Offline
+
+- **The page, the editor and the compiler** (11 MB) are kept by the service worker at the first visit. `scripts/offline.mjs` gives it every file of `dist/` with its hash, whoever put it there, but for `*.zst` and `_headers`. A file with another hash is refused, and a version is used only once it's whole, so versions never mix. The build fails if this part passes 20 MB.
+- **The prover** keeps its own files, below. A visitor gets them with the first proof, or with "Make Prove work offline" in the menu, which proves nothing. What is large and only for the prover has to be a `.zst` with its hash in its name.
+- **A newer version** is fetched beside the one in use and offered. It takes over when the reader presses Update, when all of the page's tabs were closed, or as the page opens again, unless it needs another prover than the one on the disk. Programs are in `localStorage` and aren't touched.
+- **What is lost** (a browser may clear all of a site when the disk is full) is fetched again online. Offline, the menu says that it's gone.
+- `npm run dev` has none of this.
 
 ## The prover in the page
 

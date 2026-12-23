@@ -1,0 +1,443 @@
+// Copyright 2026 RattleForge contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// Uses the built page with its site gone, and moves from one version to the next, in a real Chrome or Chromium.
+//
+//   CHROME=path/to/chrome node tests/offline.mjs [SCREENSHOT_DIR]
+//
+// PART=use, PART=prove, PART=update or PART=cleared runs one part, so that they can run side by side.
+
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, cpSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+import { PAGE, open, serve, write } from './browser.mjs';
+
+const executablePath = process.env.CHROME;
+const shots = process.argv[2];
+if (shots) mkdirSync(shots, { recursive: true });
+const temporary = mkdtempSync(join(tmpdir(), 'rattleforge-offline-'));
+let passed = 0;
+let failed = 0;
+
+async function check(name, job) {
+  const began = Date.now();
+  try {
+    const more = await job();
+    passed++;
+    console.log(`ok    ${name}${more ? `: ${more}` : ''} [${((Date.now() - began) / 1000).toFixed(1)} s]`);
+  } catch (error) {
+    failed++;
+    console.log(`WRONG ${name}: ${error.message}`);
+  }
+}
+
+/** A site, and a browser with a profile of its own on the disk. */
+async function part(name, job) {
+  if (process.env.PART && process.env.PART !== name) return;
+  const requests = [];
+  let folder = PAGE;
+  const site = await serve((path, status, { method, url, headers }) => requests.push({ path, status, method, url, body: 'content-length' in headers || 'transfer-encoding' in headers }), () => folder);
+  const profile = join(temporary, name);
+  const netLogs = [];
+  let context;
+  const it = {
+    requests, home: site.home, problems: [],
+    use: (next) => { folder = next; },
+    async start() {
+      netLogs.push(join(temporary, `${name}-${netLogs.length}.json`));
+      context = await chromium.launchPersistentContext(profile, {
+        executablePath, viewport: { width: 1440, height: 860 }, permissions: ['clipboard-read', 'clipboard-write'],
+        args: [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), `--log-net-log=${netLogs.at(-1)}`],
+      });
+      it.context = context;
+      return it.tab();
+    },
+    async tab() {
+      const page = await context.newPage();
+      page.setDefaultTimeout(8000);
+      page.on('pageerror', (error) => it.problems.push(String(error)));
+      await it.visit(page);
+      return page;
+    },
+    async visit(page) {
+      await page.goto(site.home);
+      await isReady(page);
+    },
+    stop: () => context.close(),
+    /** The site is gone, and the browser knows that it has no network. */
+    async off() { await site.off(); await context.setOffline(true); },
+    async on() { await site.on(); await context.setOffline(false); },
+    /** Every address that any part of the browser asked for since it started. Call it after `stop`. */
+    addresses: () => [...new Set([...netLogs.map((path) => readFileSync(path, 'utf8')).join('\n').matchAll(/"url":"([^"]+)"/g)].map(([, url]) => url))],
+  };
+  await job(it);
+  await context.close().catch(() => {});
+  site.server.close();
+  site.server.closeAllConnections();
+}
+
+const isReady = (page) => page.waitForFunction(() => document.body.dataset.state === 'ready', null, { timeout: 20000 });
+const isKept = (page) => page.waitForFunction(() => document.getElementById('offline-run').textContent === 'Works offline', null, { timeout: 20000 });
+const shot = (page, name) => shots && page.screenshot({ path: join(shots, `${name}.png`), animations: 'disabled' });
+const version = (page) => page.evaluate(() => document.querySelector('meta[name=version]').content);
+const text = (page, id) => page.locator(`#${id}`).textContent();
+async function run(page) {
+  await page.click('#run');
+  await page.waitForFunction(() => ['finished', 'crashed', 'errors', 'failed'].includes(document.body.dataset.state), null, { timeout: 30000 });
+  return text(page, 'output');
+}
+async function prove(page) {
+  await page.click('#prove');
+  await page.waitForFunction(() => !['load', 'work'].includes(document.body.dataset.proof), null, { timeout: 150000 });
+  return page.evaluate(() => document.body.dataset.proof);
+}
+const menu = async (page) => { await page.click('#more-button'); await page.waitForFunction(() => /\w/.test(document.getElementById('offline-prove').textContent)); };
+/** What the menu says of the prover: one row, or two where the final check has files of its own. */
+const rows = (page) => page.evaluate(() => [...document.querySelectorAll('#offline-prove, #offline-whole')].filter((one) => !one.hidden).map((one) => one.textContent).join(' | '));
+const untilRows = (page, wanted, timeout = 90000) => page.waitForFunction((source) => [...document.querySelectorAll('#offline-prove, #offline-whole')].filter((one) => !one.hidden)
+  .every((one) => new RegExp(source).test(one.textContent)), wanted.source, { timeout });
+const close = (page) => page.keyboard.press('Escape');
+const HELLO = '#![dialect(Rust)]\n\nfn main() {\n    println!("written offline");\n}\n';
+
+const nothingSent = (it) => check('the browser’s own network log: only this site was asked, only for its files, and nothing was sent', () => {
+  const all = it.addresses();
+  assert(all.includes(`${it.home}sw.js`), 'the log has nothing in it');
+  // (Chrome itself may ask Google for a few things as it starts, whatever page is open)
+  const others = all.filter((url) => /^(https?|wss?):/.test(url) && !url.startsWith(it.home));
+  assert.deepEqual(others.filter((url) => !/^https:\/\/([\w-]+\.)*(google|googleapis|gvt1|gstatic)\.com[:/]/.test(url)), []);
+  assert.deepEqual(it.requests.filter(({ method, url, body }) => method !== 'GET' || body || url.includes('?')), []);
+  return `${it.requests.length} requests, all plain GETs. ${others.length ? `The browser’s own: ${[...new Set(others.map((url) => new URL(url).host))].join(', ')}` : 'None elsewhere, not even the browser’s own'}`;
+});
+
+await part('use', async (it) => {
+  let page = await it.start();
+  await check('a first visit saves the page, and downloads each file once', async () => {
+    assert.match(await text(page, 'offline-run'), /Being saved|Works offline/);
+    await isKept(page);
+    const got = it.requests.filter(({ status }) => status === 200).map(({ path }) => path);
+    const twice = got.filter((path, at) => path.endsWith('.gz') && got.indexOf(path) !== at);
+    assert.deepEqual(twice, []);
+    assert.deepEqual(it.requests.filter(({ path }) => path.endsWith('.zst')), []);
+    const { size, isolated } = await page.evaluate(async () => ({ size: (await navigator.storage.estimate()).usage, isolated: crossOriginIsolated }));
+    assert(isolated);
+    return `${(size / 1e6).toFixed(1)} MB of storage`;
+  });
+  await check('the browser finds an app that it can install', async () => {
+    const session = await it.context.newCDPSession(page);
+    const { installabilityErrors } = await session.send('Page.getInstallabilityErrors');
+    const { errors, manifest } = await session.send('Page.getAppManifest');
+    assert.deepEqual(errors, []);
+    assert.equal(manifest?.name ?? 'RattleForge', 'RattleForge');
+    assert.deepEqual(installabilityErrors, []);
+  });
+  await it.off();
+  await check('the same page runs programs once the site is gone', async () => {
+    assert.match(await run(page), /people pay/);
+  });
+  await check('it opens without the site, with its isolation, and edits and runs', async () => {
+    await page.reload();
+    await isReady(page);
+    assert(await page.evaluate(() => crossOriginIsolated));
+    await isKept(page);
+    await page.click('#programs-button');
+    await page.click('#new-program');
+    await write(page, HELLO);
+    assert.equal(await run(page), 'written offline\n');
+    await write(page, HELLO.replace('println!', 'printn!'));
+    await run(page);
+    assert.match(await page.locator('#mistakes').innerText(), /Line 4/);
+    await write(page, HELLO);
+  });
+  await check('Prove says plainly that it isn’t there yet', async () => {
+    await open(page, 'Halfway');
+    assert.equal(await prove(page), 'failed');
+    assert.match(await page.locator('#pane-proof').innerText(), /The prover isn’t all on this device yet\s+The rest of it couldn’t be downloaded/);
+    await shot(page, 'offline-no-prover');
+    await menu(page);
+    await untilRows(page, /^Needs \d+ MB first$/);
+    assert(await page.locator('#get-prover').isVisible());
+    await shot(page, 'menu-no-prover');
+    await close(page);
+  });
+  await check('the licenses open too, by either address', async () => {
+    for (const path of ['licenses.html', 'licenses']) {
+      await page.goto(it.home + path);
+      assert.equal(await page.locator('h1').textContent(), 'Licenses');
+    }
+  });
+  await check('the browser itself starts anew without the site, and has the program', async () => {
+    await it.stop();
+    page = await it.start().catch(async () => { throw new Error('it didn’t open'); });
+    await open(page, 'My program');
+    assert.equal(await run(page), 'written offline\n');
+  });
+  await it.stop();
+  await nothingSent(it);
+});
+
+await part('prove', async (it) => {
+  let page = await it.start();
+  await isKept(page);
+  await check('a proof that starts while Prove is made ready, and the other way round', async () => {
+    await menu(page);
+    await page.click('#get-prover');
+    await page.waitForFunction(() => [...document.querySelectorAll('#offline dd')].some((one) => /^\d+ of/.test(one.textContent)), null, { timeout: 60000 });
+    await close(page);
+    await page.click('#prove');
+    await page.waitForFunction(() => document.body.dataset.proof === 'work', null, { timeout: 90000 });
+    await menu(page);
+    if (await page.locator('#get-prover').isVisible()) {
+      await page.click('#get-prover');
+      assert.match(await text(page, 'offline-note'), /A proof is using the prover/);
+    }
+    await page.waitForFunction(() => !['load', 'work'].includes(document.body.dataset.proof), null, { timeout: 150000 });
+    assert.equal(await page.evaluate(() => document.body.dataset.proof), 'proved', await page.locator('#pane-proof').innerText());
+    await page.click('#remove-prover');
+    await untilRows(page, /^Needs/);
+    await close(page);
+  });
+  await check('Prove is made ready from the menu, with a break in between, and proves nothing', async () => {
+    await menu(page);
+    await page.click('#get-prover');
+    await page.waitForFunction(() => [...document.querySelectorAll('#offline dd')].some((one) => Number(/^(\d+) of/.exec(one.textContent)?.[1]) > 30), null, { timeout: 60000 });
+    await shot(page, 'menu-getting');
+    await page.click('#stop-prover');
+    await untilRows(page, /is here$/);
+    const said = await rows(page);
+    const before = it.requests.filter(({ path }) => path.endsWith('.zst')).length;
+    await page.click('#get-prover');
+    await untilRows(page, /^Works offline$/);
+    assert(!await page.locator('#get-prover').isVisible());
+    assert.equal(await page.evaluate(() => document.body.dataset.proof), 'idle');
+    const all = it.requests.filter(({ path }) => path.endsWith('.zst')).length;
+    await shot(page, 'menu-ready');
+    await close(page);
+    const size = await page.evaluate(async () => (await navigator.storage.estimate()).usage);
+    return `“${said}”, then ${all - before} pieces. ${(size / 1e9).toFixed(2)} GB of storage`;
+  });
+  await it.off();
+  await it.stop();
+  page = await it.start();
+  await check('a right program is proved without the site', async () => {
+    assert.equal(await prove(page), 'proved', await page.locator('#pane-proof').innerText());
+    assert.doesNotMatch(await page.locator('#pane-proof').innerText(), /couldn’t be downloaded|Check your connection/);
+    await shot(page, 'proved-offline');
+  });
+  await check('a wrong one is refused', async () => {
+    await open(page, 'Halfway');
+    assert.equal(await prove(page), 'open');
+    assert.match(await page.locator('#pane-proof').innerText(), /This addition could panic/);
+  });
+  await check('removing the prover frees its space, and the menu says so', async () => {
+    await menu(page);
+    await untilRows(page, /^Works offline$/);
+    await page.click('#remove-prover');
+    await untilRows(page, /^Needs/);
+    await close(page);
+    const size = await page.evaluate(async () => (await navigator.storage.estimate()).usage);
+    assert(size < 50e6, `${size} bytes left`);
+    assert.equal(await run(page).then((it) => /Halfway/.test(it)), true);
+    return `${(size / 1e6).toFixed(1)} MB left`;
+  });
+  await it.stop();
+  await nothingSent(it);
+});
+
+/** Another build of the same page: `change` edits a copy of it, and then its list is made anew. */
+function build(name, change) {
+  const folder = join(temporary, name);
+  cpSync(PAGE, folder, { recursive: true, preserveTimestamps: true, filter: (path) => !path.endsWith('.zst') });
+  for (const { name: piece } of JSON.parse(readFileSync(join(PAGE, 'engine/prover-wasm/dist/prover.json'), 'utf8')).chunks) {
+    try { linkSync(join(PAGE, 'engine/prover-wasm/dist', piece), join(folder, 'engine/prover-wasm/dist', piece)); } catch { cpSync(join(PAGE, 'engine/prover-wasm/dist', piece), join(folder, 'engine/prover-wasm/dist', piece)); }
+  }
+  change(folder);
+  execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/offline.mjs', import.meta.url)), folder]);
+  return folder;
+}
+const marked = (mark) => (folder) => {
+  // The page and its engine both say which build they are, so that a mix would show.
+  writeFileSync(join(folder, 'index.html'), readFileSync(join(folder, 'index.html'), 'utf8').replace(/<html [^>]*>/, `<html lang="en" data-build="${mark}">`));
+  appendFileSync(join(folder, 'engine/browser-run/rattle.mjs'), `\nglobalThis.engineBuild = '${mark}';\n`);
+};
+const builds = (page) => page.evaluate(() => `${document.documentElement.dataset.build} ${globalThis.engineBuild}`);
+const offered = (page) => page.waitForSelector('#update', { state: 'visible', timeout: 20000 });
+const isBuild = (page, mark) => page.waitForFunction((wanted) => document.documentElement?.dataset.build === wanted && document.body?.dataset.state === 'ready', mark, { timeout: 20000 });
+
+await part('update', async (it) => {
+  const [one, two, three, four] = ['one', 'two', 'three', 'four'].map((name) => build(name, marked(name)));
+  const five = build('five', (folder) => { marked('five')(folder); writeFileSync(join(folder, 'engine/prover-wasm/dist/prover-another.zst'), 'x'); });
+  it.use(one);
+  let page = await it.start();
+  await isKept(page);
+  await page.click('#programs-button');
+  await page.click('#new-program');
+  await write(page, HELLO);
+  await page.waitForTimeout(500);
+
+  await check('a newer version is offered, and until then all is of the older one', async () => {
+    it.use(two);
+    await page.reload();
+    await isReady(page);
+    assert.equal(await builds(page), 'one one');
+    await offered(page);
+    await shot(page, 'update');
+    assert.equal(await run(page), 'written offline\n');
+    assert.equal(await builds(page), 'one one');
+  });
+  await check('it waits while another tab uses the older one', async () => {
+    const other = await it.context.newPage();
+    await other.goto(it.home);
+    await isReady(other);
+    assert.equal(await builds(other), 'one one');
+    await page.click('#update .go');
+    await page.waitForFunction(() => /Close RattleForge’s other tabs/.test(document.getElementById('update').textContent));
+    assert.equal(await builds(page), 'one one');
+    await other.close();
+  });
+  await check('Update brings all of it, and keeps the program', async () => {
+    await page.click('#update .go');
+    await isBuild(page, 'two');
+    assert.equal(await builds(page), 'two two');
+    assert.equal(await text(page, 'title'), 'My program');
+    assert.equal(await run(page), 'written offline\n');
+    await isKept(page);
+    assert.equal(await page.evaluate(async () => (await caches.keys()).length), 1);
+  });
+  await check('one that came last time takes over by itself as the page opens', async () => {
+    it.use(three);
+    await page.reload();
+    await offered(page);
+    assert.equal(await builds(page), 'two two');
+    await page.reload();
+    await isBuild(page, 'three');
+    assert.equal(await builds(page), 'three three');
+  });
+  await check('an update that arrives broken changes nothing', async () => {
+    const broken = join(temporary, 'broken');
+    cpSync(four, broken, { recursive: true });
+    appendFileSync(join(broken, 'engine/browser-run/compile-worker.mjs'), '\n// not what the list says\n');
+    it.use(broken);
+    await page.reload();
+    await isReady(page);
+    await page.waitForFunction(async () => !(await navigator.serviceWorker.getRegistration()).installing);
+    await page.waitForTimeout(1500);
+    assert.equal(await page.locator('#update').isVisible(), false);
+    await it.off();
+    await page.reload();
+    await isReady(page);
+    assert.equal(await builds(page), 'three three');
+    assert.equal(await run(page), 'written offline\n');
+    await it.on();
+  });
+  await check('an update that needs another prover says so, and doesn’t take over by itself', async () => {
+    await page.evaluate(() => localStorage.setItem('rattleforge.prover', document.querySelector('meta[name=version]').dataset.packs));
+    it.use(five);
+    await page.reload();
+    await offered(page);
+    await page.reload();
+    await isReady(page);
+    await offered(page);
+    assert.equal(await builds(page), 'three three');
+    assert.match(await text(page, 'update'), /Prove has to download its files again/);
+    await page.click('#update .go');
+    await isBuild(page, 'five');
+  });
+  await check('a reload that goes round the worker (Ctrl+Shift+R) lands on one version too', async () => {
+    it.use(one);
+    const session = await it.context.newCDPSession(page);
+    await session.send('Page.reload', { ignoreCache: true });
+    await isBuild(page, 'one');
+    await isKept(page);
+    assert.equal(await builds(page), 'one one');
+    assert.equal(await page.evaluate(async () => (await caches.keys()).length), 1);
+    await it.off();
+    await page.reload();
+    await isReady(page);
+    assert.equal(await run(page), 'written offline\n');
+    await it.on();
+  });
+});
+
+await part('cleared', async (it) => {
+  const [one, two] = ['one', 'two'].map((name) => build(`cleared-${name}`, marked(name)));
+  it.use(one);
+  const page = await it.start();
+  await isKept(page);
+  const lose = (end) => page.evaluate(async (wanted) => {
+    const cache = await caches.open((await caches.keys())[0]);
+    for (const request of await cache.keys()) if (new URL(request.url).pathname.endsWith(wanted)) await cache.delete(request);
+  }, end);
+  await check('a lost file is told of offline, and comes back by itself online', async () => {
+    await lose('/licenses.html');
+    await it.off();
+    await page.reload();
+    await isReady(page);
+    await page.waitForFunction(() => document.getElementById('offline-run').textContent === 'Some files are gone');
+    assert.match(await text(page, 'offline-note'), /Open this page once with internet/);
+    await it.on();
+    await page.reload();
+    await isKept(page);
+  });
+  await check('a lost compiler offline: plain words', async () => {
+    await lose('/library.pack.gz');
+    await it.off();
+    await page.reload();
+    await page.waitForFunction(() => document.body.dataset.state === 'unavailable');
+    assert.match(await page.locator('#pane-output').innerText(), /The compiler didn’t load\s+Check your connection, then try again\. Your code is still here/);
+    await it.on();
+    await page.reload();
+    await isReady(page);
+    await isKept(page);
+  });
+  await check('a lost file, where a public network’s sign-in page answers everything: nothing is given up', async () => {
+    await lose('/licenses.html');
+    const portal = join(temporary, 'portal');
+    for (const path of ['', 'engine/browser-run/dist/', 'engine/prover-wasm/dist/']) mkdirSync(join(portal, path), { recursive: true });
+    for (const path of ['index.html', 'licenses.html', 'sw.js']) writeFileSync(join(portal, path), '<!doctype html><p>Sign in to the network</p>');
+    it.use(portal);
+    await page.reload();
+    await isReady(page);
+    await page.waitForFunction(() => document.getElementById('offline-run').textContent === 'Some files are gone');
+    assert.equal(await builds(page), 'one one');
+    assert.match(await run(page), /people pay/);
+    it.use(one);
+    await page.reload();
+    await isKept(page);
+  });
+  await check('a lost file, where the site has a newer version by now: no mix', async () => {
+    await lose('/rattle.mjs');
+    it.use(two);
+    await page.reload();
+    await isBuild(page, 'two');
+    assert.equal(await builds(page), 'two two');
+    await isKept(page);
+  });
+  await check('everything cleared: it starts over, and the prover’s half-lost files do too', async () => {
+    await menu(page);
+    await page.click('#get-prover');
+    await untilRows(page, /^Works offline$/);
+    // Only the long file goes, and the count of its pieces stays.
+    await page.reload();
+    await isReady(page);
+    await page.evaluate(async () => {
+      const root = await navigator.storage.getDirectory();
+      for await (const name of root.keys()) if (!name.endsWith('.count')) await root.removeEntry(name);
+    });
+    await menu(page);
+    await untilRows(page, /^Needs/);
+    await close(page);
+    assert.equal(await prove(page), 'proved', await page.locator('#pane-proof').innerText());
+    const session = await it.context.newCDPSession(page);
+    await session.send('Storage.clearDataForOrigin', { origin: it.home.slice(0, -1), storageTypes: 'all' });
+    await it.visit(page);
+    await isKept(page);
+  });
+});
+
+rmSync(temporary, { recursive: true, force: true });
+console.log(`${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

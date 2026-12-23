@@ -60,15 +60,13 @@ export async function loadEngine(onProgress: Progress): Promise<Engine> {
   const { guarded, loadRattle }: Module = await import(/* @vite-ignore */ new URL('rattle.mjs', home).href);
   let done = 0;
   let total = 0;
-  let files: Record<string, { sha256: string }> = {};
   const { run } = await loadRattle({
     async load(name) {
       const isManifest = name === 'manifest.json';
-      const address = new URL(`dist/${name}`, home);
-      // The names stay the same from one version to the next. With its hash in the address, a file that the
-      // browser kept from an older version is never taken for the new one.
-      if (!isManifest) address.search = files[name].sha256.slice(0, 16);
-      const response = await fetch(address, { cache: isManifest ? 'no-cache' : 'default' });
+      // The names stay the same from one version to the next, so the browser has to ask whether its copy is still
+      // right. Once sw.js has the page's files, it answers, and nothing is asked. It asks for the same addresses,
+      // so a first visit downloads each file once.
+      const response = await fetch(new URL(`dist/${name}`, home), { cache: 'no-cache' });
       if (!response.ok || !response.body) throw new Error(`can't load ${name}: ${response.status}`);
       const chunks: Uint8Array<ArrayBuffer>[] = [];
       for (const reader = response.body.getReader(); ; ) {
@@ -80,7 +78,7 @@ export async function loadEngine(onProgress: Progress): Promise<Engine> {
         onProgress(Math.min(done, total), total);
       }
       const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer());
-      if (isManifest) ({ download: total, files } = JSON.parse(new TextDecoder().decode(bytes)));
+      if (isManifest) ({ download: total } = JSON.parse(new TextDecoder().decode(bytes)));
       return bytes;
     },
   });

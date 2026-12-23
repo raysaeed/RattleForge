@@ -10,29 +10,41 @@ import { fileURLToPath } from 'node:url';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css',
-  '.svg': 'image/svg+xml', '.json': 'application/json', '.woff2': 'font/woff2',
+  '.svg': 'image/svg+xml', '.json': 'application/json', '.woff2': 'font/woff2', '.png': 'image/png', '.webmanifest': 'application/manifest+json',
 };
 
-/** Serves PAGE, or dist/. `log` gets the path of each request. */
-export async function serve(log = () => {}) {
-  const dist = process.env.PAGE ?? fileURLToPath(new URL('../dist/', import.meta.url));
+export const PAGE = process.env.PAGE ?? fileURLToPath(new URL('../dist/', import.meta.url));
+
+/**
+ * Serves PAGE. `log` gets the path of each request, the status of its answer, and the request. `root` can name another folder
+ * at any time. `off` and `on` take the whole site away and bring it back at the same address.
+ */
+export async function serve(log = () => {}, root = () => PAGE) {
   const server = createServer((request, response) => {
     const path = normalize(decodeURIComponent(new URL(request.url, 'http://localhost').pathname));
-    log(path);
-    const file = join(dist, path === '/' ? 'index.html' : path);
+    const file = join(root(), path === '/' ? 'index.html' : path);
     const headers = {
       'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp',
       'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-cache',
     };
     try {
-      response.writeHead(200, { ...headers, 'Content-Length': statSync(file).size });
-      createReadStream(file).pipe(response);
+      const { size, mtimeMs } = statSync(file);
+      const tag = `"${size}-${mtimeMs}"`;
+      const same = request.headers['if-none-match'] === tag;
+      log(path, same ? 304 : 200, request);
+      response.writeHead(same ? 304 : 200, { ...headers, ETag: tag, ...(same ? {} : { 'Content-Length': size }) });
+      if (same) response.end();
+      else createReadStream(file).pipe(response);
     } catch {
+      log(path, 404, request);
       response.writeHead(404, headers).end();
     }
   });
-  await new Promise((resolve) => server.listen(Number(process.env.PORT ?? 0), '127.0.0.1', resolve));
-  return { server, home: `http://localhost:${server.address().port}/` };
+  const on = (port) => new Promise((resolve) => server.listen(port, '127.0.0.1', resolve));
+  await on(Number(process.env.PORT ?? 0));
+  const { port } = server.address();
+  const off = () => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); });
+  return { server, home: `http://localhost:${port}/`, off, on: () => on(port) };
 }
 
 /** What all processes of a browser take, in bytes. Shared memory is split among those that share it. Linux only. */

@@ -26,10 +26,16 @@ WHAT PROVED MEANS
 It means that the contracts in your own code hold for every input. It is not a proof of the whole
 program, and it takes the standard library's contracts as true.
 
+TO USE IT OFFLINE, OR AS AN APP
+
+The page keeps itself in Chrome, so editing and running need no internet. For Prove, open the menu at
+the top right and press "Make Prove work offline". The menu always says what works offline. Where it
+shows "Install RattleForge", that gives it a window and an icon of its own.
+
 IF YOU HAD AN OLDER VERSION
 
-Close its small window first, or you would see the old version again. Your programs are kept, and you
-can delete the old folder.
+Close its small window first, or you would see the old version again. If the page then says that a
+newer RattleForge is ready, press Update. Your programs are kept, and you can delete the old folder.
 
 GOOD TO KNOW
 

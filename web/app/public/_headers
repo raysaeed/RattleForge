@@ -3,3 +3,9 @@
   Cross-Origin-Embedder-Policy: require-corp
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
+/
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/licenses
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/sw.js
+  Content-Security-Policy: default-src 'none'; connect-src 'self'
