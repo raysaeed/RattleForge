@@ -8,27 +8,31 @@ export interface ProofResult {
   /** The prover's own words, where it refused. */
   text: string;
   message: string;
-  kind: 'disk' | 'memory' | 'network' | '';
-  times: { load?: number; theorem?: number; typing?: number; total?: number };
+  kind: 'disk' | 'memory' | 'network' | 'axioms' | '';
+  /** What `verify` needs, if `prove` accepted the program. */
+  theorem: Uint8Array | null;
+  times: { load?: number; theorem?: number; typing?: number; verdict?: number; total?: number };
   memory: Record<string, { compiler: number; antt: number }>;
 }
 
-export type ProofStage = 'load' | 'theorem' | 'typing';
+export type ProofStage = 'load' | 'theorem' | 'typing' | 'verdict';
+
+interface Options {
+  signal: AbortSignal;
+  onStage: (stage: ProofStage) => void;
+  onDownload: (done: number, total: number) => void;
+}
 
 export interface Prover {
-  /** In bytes, what is downloaded once, and what it takes on the disk. */
-  download: number;
-  disk: number;
-  prove(sources: Record<string, string>, options: {
-    signal: AbortSignal;
-    onStage: (stage: ProofStage) => void;
-    onDownload: (done: number, total: number) => void;
-  }): Promise<ProofResult>;
+  /** The contracts and proofs of the program's own code. */
+  prove(sources: Record<string, string>, options: Options): Promise<ProofResult>;
+  /** The final verdict on the whole program. */
+  verify(theorem: Uint8Array, options: Options): Promise<ProofResult>;
 }
 
 interface Module {
   DEFAULT_PROOFS: string;
-  missing(): string[];
+  missing(whole?: 'whole'): string[];
   loadProver(options: { base: string }): Promise<Prover>;
   removeProver(): Promise<void>;
 }
@@ -43,7 +47,8 @@ function load(): Promise<Module> {
   return module;
 }
 
-export const missing = async () => (await load()).missing();
+/** What this browser lacks for a program's own proofs, or for the final check. */
+export const missing = async (whole?: 'whole') => (await load()).missing(whole);
 
 export async function getProver(): Promise<Prover> {
   const { loadProver } = await load();

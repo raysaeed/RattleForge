@@ -1,12 +1,16 @@
 // Copyright 2026 RattleForge contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// The Prove button and what it shows. It says "proved" in one case only: the prover accepted exactly the text that
-// is in the editor now, and that text promises something.
+// The Prove button and what it shows: first the program's own code, then the final check of the whole program. A setting
+// gives each a button of its own.
+//
+// It says "proved" in one case only: the prover accepted exactly the text that is in the editor now, and that text
+// promises something. It says that the final check passed only of that same text, and only if no axiom was needed.
 
 import { promisesNothing, readContracts, type Contracts } from './contracts.ts';
 import { MAIN, withCode } from './editor.ts';
-import { getProver, missing, removeProver, type ProofResult } from './prover.ts';
+import type { ProofReport } from './proof-report.ts';
+import { getProver, missing, removeProver, type ProofResult, type ProofStage } from './prover.ts';
 import { readRefusal, startInvariants, type Reason } from './refusal.ts';
 import * as store from './store.ts';
 
@@ -14,12 +18,22 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 
 /** A proof that takes longer is stopped. */
 const TIME_LIMIT = 8 * 60_000;
+/** What a proof takes, in the words of the page. */
+const [MEMORY, DISK_OWN, DISK_WHOLE] = ['2.5 GB', '1.3 GB', '3.2 GB'];
 /** Chrome gives the PC's memory in whole powers of two, and an 8 GB PC as 8. */
 const ENOUGH_MEMORY = 8;
-/** Set while a proof runs. If it is still there when the page opens, the browser closed the page in the middle. */
+/** Set while a proof runs, to what runs. If it is still there when the page opens, the browser closed the page then. */
 const UNFINISHED = 'rattleforge.proving';
 
-type State = 'idle' | 'load' | 'work' | 'proved' | 'open' | 'nothing' | 'stale' | 'stopped' | 'failed';
+const BUTTONS = 'rattleforge.buttons';
+
+type Own = ProofReport['own']['state'];
+type Whole = ProofReport['whole']['state'];
+interface Said<State> {
+  state: State;
+  status: string;
+  detail: string;
+}
 
 export interface Text {
   text: string;
@@ -35,6 +49,8 @@ export interface ProofOptions {
   goTo: (reason: Reason) => void;
   mark: (reasons: Reason[]) => void;
   writeFile: (file: string, text: string) => void;
+  /** Gets each new state of what `report` gives, also while a proof runs. */
+  onReport?: (report: ProofReport) => void;
 }
 
 const same = (a: Text, b: Text) => a.text === b.text && store.sameFiles(a.files, b.files);
@@ -49,62 +65,93 @@ const element = (tag: string, content: string | (string | HTMLElement)[], classN
 export function createProof(options: ProofOptions) {
   let running: AbortController | null = null;
   let clock = 0;
-  /** The text that the shown answer is about, and that answer's state. */
+  /** What is on screen, and the text that it is about. */
+  let own: Said<Own> = { state: 'idle', status: '', detail: '' };
+  let whole: Said<Whole> = { state: 'none', status: '', detail: '' };
   let about: Text | null = null;
-  let answer: State = 'idle';
+  let stale = false;
+  /** What the final check needs of `about`, once the prover accepted that. */
+  let theorem: Uint8Array | null = null;
+  /** The rest of what `report` gives. */
+  let found: { contracts: Contracts | null; reasons: Reason[]; ownSeconds: number | null; wholeSeconds: number | null } = { contracts: null, reasons: [], ownSeconds: null, wholeSeconds: null };
   let anyway = false;
+  let two = store.read(BUTTONS) === 'two';
 
-  function show(state: State, status: string, detail = '') {
-    document.body.dataset.proof = state;
-    if ($('proof-status').textContent !== status) $('proof-status').textContent = status;
-    $('proof-detail').replaceChildren(...withCode(detail));
-    $('proof-detail').hidden = !detail;
-    const busy = state === 'load' || state === 'work';
-    $('prove').hidden = busy;
-    $('cancel-proof').hidden = !busy;
-    const proved = state === 'proved';
-    // A phone has room for the last word only (style.css).
-    $('seal-text').innerHTML = proved ? '<span class="wide">Contracts </span><span class="last">proved</span>' : 'Not proved';
-    $('seal-title').textContent = proved ? 'These contracts are proved' : 'Nothing here is proved yet';
+  function put(id: string, { status, detail }: Said<string>) {
+    if ($(`${id}-status`).textContent !== status) $(`${id}-status`).textContent = status;
+    $(`${id}-detail`).replaceChildren(...withCode(detail));
+    $(`${id}-detail`).hidden = !detail;
   }
 
-  /** New words under the same state, as while something goes on. */
-  function tell(detail: string) {
-    $('proof-detail').textContent = detail;
-    $('proof-detail').hidden = false;
+  function render() {
+    const { dataset } = document.body;
+    dataset.proof = stale ? 'stale' : own.state;
+    // (what still runs shows that it does)
+    dataset.whole = stale && !running && whole.state !== 'none' ? 'stale' : whole.state;
+    put('proof', stale ? { state: 'stale', status: 'Changed since the last proof', detail: `What’s below is about the text before your change. Press ${two ? 'Prove code' : 'Prove'} to check it again.` } : own);
+    put('whole', whole);
+    $('whole').hidden = whole.state === 'none';
+    dataset.buttons = two ? 'two' : 'one';
+    $('prove-name').textContent = two ? 'Prove code' : 'Prove';
+    $('prove').hidden = !!running;
+    $('verify').hidden = !!running || !two;
+    $('cancel-proof').hidden = !running;
+    const passed = !stale && whole.state === 'passed', proved = !stale && own.state === 'proved';
+    // A phone has room for the last word only (style.css).
+    const seal = (first: string, last: string) => `<span class="wide">${first} </span><span class="last">${last}</span>`;
+    $('seal-text').innerHTML = passed ? seal('Final check', 'passed') : proved ? seal('Contracts', 'proved') : 'Not proved';
+    $('seal-title').textContent = passed ? 'The whole program passed the final check' : proved ? 'These contracts are proved' : 'Nothing here is proved yet';
+    options.onReport?.(report());
+  }
+
+  const report = (): ProofReport => ({
+    about: about && { text: about.text, files: { ...about.files } },
+    stale,
+    own: { ...own, contracts: found.contracts, reasons: found.reasons, seconds: found.ownSeconds },
+    whole: { ...whole, seconds: found.wholeSeconds },
+  });
+
+  function clearWhole() {
+    found.wholeSeconds = null;
+    whole = { state: 'none', status: '', detail: '' };
+    $('whole-body').replaceChildren();
+    $('whole-words').hidden = true;
   }
 
   function clear() {
     $('proof-body').replaceChildren();
     $('proof-words').hidden = true;
+    about = null;
+    theorem = null;
+    found = { contracts: null, reasons: [], ownSeconds: null, wholeSeconds: null };
+    stale = false;
+    clearWhole();
     options.mark([]);
   }
 
-  /** Shows an answer, and remembers which text it is about. */
-  function settle(state: State, text: Text | null, status: string, detail = '') {
-    answer = state;
+  /** Shows an answer about the program's own code, and remembers which text it is about. */
+  function settle(state: Own, text: Text | null, status: string, detail = '') {
+    own = { state, status, detail };
     about = text;
-    show(state, status, detail);
+    changed();
+    render();
   }
 
-  const idle = () => settle('idle', null, 'Do the promises always hold?', 'Run tries your program once. Prove checks what its functions promise, for every input there is.');
+  function say(state: Whole, status: string, detail = '') {
+    whole = { state, status, detail };
+    render();
+  }
+
+  const idle = () => settle('idle', null, 'Do the promises always hold?', two
+    ? 'Run tries your program once. Prove code checks what its functions promise, for every input there is. Final check covers the whole program.'
+    : 'Run tries your program once. Prove checks what its functions promise, for every input there is, and then the whole program.');
 
   /** Called at each edit, so it has to be quick. */
   function changed() {
-    if (running || !about) return;
-    const now = options.current();
-    if (same(now, about)) {
-      if (document.body.dataset.proof === 'stale') restore();
-    } else if (document.body.dataset.proof !== 'stale') {
-      kept = { status: $('proof-status').textContent!, detail: [...$('proof-detail').childNodes] };
-      show('stale', 'Changed since the last proof', 'What’s below is about the text before your change. Press Prove to check it again.');
-    }
-  }
-  let kept = { status: '', detail: [] as Node[] };
-  function restore() {
-    show(answer, kept.status);
-    $('proof-detail').replaceChildren(...kept.detail);
-    $('proof-detail').hidden = !kept.detail.length;
+    const now = !!about && !same(options.current(), about);
+    if (now === stale) return;
+    stale = now;
+    render();
   }
 
   const fact = (label: string, content: string | HTMLElement) => element('span', [element('b', label), ' ', content], 'fact');
@@ -123,7 +170,8 @@ export function createProof(options: ProofOptions) {
     for (const { line, text } of contracts.facts) items.push(row({ file: MAIN, line, title: '`prove!`' }, [fact('There', code(text))]));
     const proved = element('ol', items, 'reasons');
     const limits = [
-      'This is about the contracts in your code. It isn’t a proof of the whole program, and it takes the standard library’s own contracts as true.',
+      two ? 'This is about the contracts in your code, and it takes the standard library’s own contracts as true. The whole program isn’t checked yet. Press Final check for that.'
+        : 'This is about the contracts in your code. By itself it isn’t a proof of the whole program, since it takes the standard library’s own contracts as true.',
       contracts.functions.some(({ ends, neverPanics }) => !ends || !neverPanics) && 'A function that isn’t marked `#[total]` may still run forever, and without `#[never_panics]` it may panic.',
       contracts.hidden && 'Macros in this program may write more contracts, which aren’t in this list.',
       times.theorem !== undefined && `It took ${Math.round((times.theorem + (times.typing ?? 0)) / 1000)} seconds.`,
@@ -145,6 +193,7 @@ export function createProof(options: ProofOptions) {
 
   function refused(text: Text, result: ProofResult, contracts: Contracts) {
     const { kind, reasons, invariants } = readRefusal(result.text);
+    if (kind !== 'limit') found.reasons = reasons;
     const count = reasons.length;
     if (kind === 'limit') settle('failed', text, 'The prover gave up', 'This says nothing about your program. It’s too large for the prover, or uses something that the prover can’t do yet.');
     else if (kind === 'mistake') settle('open', text, count === 1 ? 'A mistake to fix first' : `${count} mistakes to fix first`, 'The prover can’t read this contract or proof yet, so nothing is proved.');
@@ -172,104 +221,217 @@ export function createProof(options: ProofOptions) {
     if (kind !== 'limit') options.mark(reasons.filter((reason) => reason.line));
   }
 
-  async function prove() {
-    if (running) return;
-    clear();
-    options.reveal();
-    const { text, files } = options.current();
-    const now: Text = { text, files: { ...files } };
-    const contracts = readContracts(text);
+  /** Shows what goes on, with the seconds that it takes. */
+  function count(show: (detail: string) => void, usual: string) {
+    const began = performance.now();
+    const tick = () => show(`${Math.floor((performance.now() - began) / 1000)} s. ${usual} You can keep working.`);
+    clearInterval(clock);
+    tick();
+    clock = window.setInterval(tick, 1000);
+  }
 
-    if (contracts.outside) return settle('failed', now, 'This program can’t be proved here', 'It has an `extern` block, so it works with code from another language. The prover would take that code’s contract as true, and nothing here can check it.');
-    if (promisesNothing(contracts) && options.guarded(text)) {
-      settle('nothing', now, 'No promises to prove', contracts.hidden
-        ? 'Only macros write contracts in this program, and the page can’t say what those promise. Write one on a function, and Prove checks it.'
-        : 'This program has no contracts. Say what a function promises, and Prove checks that for every input:');
-      if (!contracts.hidden) $('proof-body').replaceChildren(element('pre', ['fn half(n: u32) -> u32\n    ensures { result * 2 ≤ n }\n{\n    n / 2\n}']));
-      return;
-    }
-    const memory = (navigator as { deviceMemory?: number }).deviceMemory;
-    if (memory !== undefined && memory < ENOUGH_MEMORY && !anyway) {
-      settle('failed', null, 'This device may be too small', `A proof needs about 2 GB of free memory, and this device has about ${memory} GB in all. The page could close in the middle. Your code is saved either way.`);
-      const go = element('button', 'Try anyway', 'ghost');
-      go.onclick = () => { anyway = true; void prove(); };
-      $('proof-body').replaceChildren(go);
-      return;
-    }
+  const downloading = (done: number, total: number) => {
+    document.body.style.setProperty('--loaded', String(done / total));
+    return done < total ? `${megabytes(done)} of ${megabytes(total)} MB. This is only needed the first time.` : 'Almost there.';
+  };
 
-    const current = (running = new AbortController());
+  /** Runs one part of the work, and stops it if it takes too long. */
+  async function limited(current: AbortController, work: (signal: AbortSignal) => Promise<ProofResult>): Promise<ProofResult & { late: boolean }> {
+    const part = new AbortController();
     let late = false;
-    let limit = 0;
-    show('load', 'Getting the prover ready');
+    const limit = window.setTimeout(() => { late = true; part.abort(); }, TIME_LIMIT);
+    const stop = () => part.abort();
+    current.signal.addEventListener('abort', stop);
+    if (current.signal.aborted) part.abort();
+    try { return { ...await work(part.signal), late }; } finally {
+      clearTimeout(limit);
+      clearInterval(clock);
+      current.signal.removeEventListener('abort', stop);
+    }
+  }
+
+  const WHY: Record<'disk' | 'memory' | 'network' | '', [string, string]> = {
+    disk: ['There isn’t enough disk space', `The prover needs ${DISK_OWN} of free space, and ${DISK_WHOLE} with the final check. Make room, then try again.`],
+    memory: ['The prover ran out of memory', 'Close other tabs and apps, then try again. This says nothing about your program.'],
+    network: ['The prover didn’t load', 'Check your connection, then try again. It goes on where it stopped.'],
+    '': ['The prover stopped working', 'This says nothing about your program. Close other tabs, then try again.'],
+  };
+
+  /** Checks the program's own code, and says whether the final check can go on from there. */
+  async function proveOwn(current: AbortController, now: Text, contracts: Contracts): Promise<boolean> {
+    own = { state: 'load', status: 'Getting the prover ready', detail: '' };
+    render();
     document.body.style.setProperty('--loaded', '0');
-    store.write(UNFINISHED, '1');
-    let result: ProofResult | null = null;
+    let result: (ProofResult & { late: boolean }) | null = null;
     let problem = '';
     try {
       const lacks = await missing();
       if (lacks.length) problem = `It lacks ${lacks.join(', ')}. Use Chrome or Edge, version 137 or later, on a computer.`;
       else {
         const prover = await getProver();
-        result = await prover.prove({ [MAIN]: text, ...now.files }, {
-          signal: current.signal,
+        result = await limited(current, (signal) => prover.prove({ [MAIN]: now.text, ...now.files }, {
+          signal,
           onDownload(done, total) {
-            document.body.style.setProperty('--loaded', String(done / total));
-            if (running === current) tell(done < total ? `${megabytes(done)} of ${megabytes(total)} MB. This is only needed the first time.` : 'Almost there.');
+            if (running !== current) return;
+            own.detail = downloading(done, total);
+            render();
           },
           onStage(stage) {
             if (running !== current || stage === 'load') return;
-            if (stage === 'typing') return void show('work', 'Checking the compiled code', $('proof-detail').textContent!);
-            limit = window.setTimeout(() => { late = true; current.abort(); }, TIME_LIMIT);
-            const began = performance.now();
-            const tick = () => tell(`${Math.floor((performance.now() - began) / 1000)} s. Most programs take 10 to 60 seconds. You can keep working.`);
-            show('work', 'Proving');
-            tick();
-            clock = window.setInterval(tick, 1000);
+            own = { state: 'work', status: stage === 'typing' ? 'Checking the compiled code' : 'Proving', detail: own.detail };
+            if (stage === 'theorem') count((detail) => { own.detail = detail; render(); }, 'Most programs take 10 to 60 seconds.');
+            else render();
           },
-        });
+        }));
       }
     } catch (error) {
       console.error(error);
       problem = 'The prover didn’t load. Check your connection, then try again.';
     }
-    clearTimeout(limit);
-    clearInterval(clock);
-    store.drop(UNFINISHED);
     // If another program was opened meanwhile, this isn't about it.
-    if (running !== current) return;
-    running = null;
-    const hadFocus = document.activeElement === $('cancel-proof');
+    if (running !== current) return false;
+    found.contracts = contracts;
+    if (result?.times.theorem !== undefined) found.ownSeconds = Math.round((result.times.theorem + (result.times.typing ?? 0)) / 1000);
 
     if (!result) settle('failed', null, problem.startsWith('It lacks') ? 'This browser can’t prove programs' : 'The prover didn’t start', problem);
     else if (result.outcome === 'stopped') {
-      if (late) settle('failed', now, 'Stopped after 8 minutes', 'This says nothing about your program. Smaller functions are faster to prove.');
+      if (result.late) settle('failed', now, 'Stopped after 8 minutes', 'This says nothing about your program. Smaller functions are faster to prove.');
       else settle('stopped', null, 'Canceled', 'Nothing was proved.');
     } else if (result.outcome === 'broke') {
       console.error(result.message);
-      const why = {
-        disk: ['There isn’t enough disk space', 'The prover needs 1.3 GB of free space. Make room, then try again.'],
-        memory: ['The prover ran out of memory', 'Close other tabs and apps, then try again. This says nothing about your program.'],
-        network: ['The prover didn’t load', 'Check your connection, then try again. It goes on where it stopped.'],
-        '': ['The prover stopped working', 'This says nothing about your program. Close other tabs, then try again.'],
-      }[result.kind];
-      settle('failed', null, why[0], why[1]);
+      settle('failed', null, ...WHY[result.kind === 'axioms' ? '' : result.kind]);
       $('proof-words').hidden = false;
       $('proof-text').textContent = result.message;
     } else if (result.outcome === 'refused') refused(now, result, contracts);
-    else if (promisesNothing(contracts)) settle('nothing', now, 'No promises to prove', 'The prover found no step that could go wrong, such as an overflow. The program has no contracts, so it promises nothing about its answers.');
     else {
-      settle('proved', now, 'Contracts proved', 'Each of these holds for every input, not only for the ones you tried.');
-      list(contracts, result.times);
+      theorem = result.theorem;
+      if (!promisesNothing(contracts)) {
+        list(contracts, result.times);
+        settle('proved', now, 'Contracts proved', 'Each of these holds for every input, not only for the ones you tried.');
+      } else if (options.guarded(now.text)) promisedNothing(now, contracts);
+      else settle('nothing', now, 'No promises to prove', 'The prover found no step that could go wrong, such as an overflow. The program has no contracts, so it promises nothing about its answers.');
     }
-    changed();
-    if (hadFocus) $('prove').focus();
+    return !!theorem;
+  }
+
+  function promisedNothing(now: Text, contracts: Contracts) {
+    found.contracts = contracts;
+    settle('nothing', now, 'No promises to prove', contracts.hidden
+      ? 'Only macros write contracts in this program, and the page can’t say what those promise. Write one on a function, and Prove checks it.'
+      : 'This program has no contracts. Say what a function promises, and Prove checks that for every input:');
+    if (!contracts.hidden) $('proof-body').replaceChildren(element('pre', ['fn half(n: u32) -> u32\n    ensures { result * 2 ≤ n }\n{\n    n / 2\n}']));
+  }
+
+  const STANDS = 'What’s above still stands.';
+
+  /** The final check, on the theorem of the text that is shown. */
+  async function proveWhole(current: AbortController, contracts: Contracts) {
+    document.body.style.setProperty('--loaded', '0');
+    say('load', 'Getting the final check ready');
+    let result: (ProofResult & { late: boolean }) | null = null;
+    let lacks: string[] = [];
+    try {
+      lacks = await missing('whole');
+      if (!lacks.length) {
+        const prover = await getProver();
+        result = await limited(current, (signal) => prover.verify(theorem!, {
+          signal,
+          onDownload: (done, total) => { if (running === current) say('load', 'Getting the library’s proofs', downloading(done, total)); },
+          onStage(stage: ProofStage) {
+            if (running !== current || stage !== 'verdict') return;
+            count((detail) => say('work', 'Checking the whole program', detail), 'Most programs take 10 to 60 seconds.');
+          },
+        }));
+      }
+    } catch (error) { console.error(error); }
+    if (running !== current) return;
+
+    const words = (text: string) => {
+      $('whole-words').hidden = !text;
+      $('whole-text').textContent = text.replaceAll('src/program/', '').trim();
+    };
+    if (lacks.length) say('failed', 'This browser can’t do the final check', `It lacks ${lacks.join(', ')}. Use Chrome or Edge, version 137 or later. ${STANDS}`);
+    else if (!result) say('failed', 'The final check didn’t start', `Check your connection, then try again. ${STANDS}`);
+    else if (result.outcome === 'stopped') {
+      if (result.late) say('failed', 'The final check didn’t finish', `It was stopped after 8 minutes, which says nothing about your program. ${STANDS}`);
+      else say('stopped', 'The final check was canceled', STANDS);
+    } else if (result.outcome === 'broke') {
+      console.error(result.message);
+      const why = {
+        disk: `It needs ${DISK_WHOLE} of disk space in all. Make room, then try again.`,
+        memory: 'It ran out of memory. Close other tabs and apps, then try again.',
+        network: 'The library’s proofs didn’t load. Check your connection, then try again. It goes on where it stopped.',
+        axioms: 'The program rests on something that has no proof. The prover’s own words below say what.',
+        '': 'The prover stopped working. Close other tabs, then try again.',
+      }[result.kind];
+      say('failed', 'The final check didn’t finish', `${why} The whole program isn’t proved. ${STANDS}`);
+      words(result.text || result.message);
+    } else if (result.outcome === 'refused') {
+      if (readRefusal(result.text).kind === 'limit') say('failed', 'The final check didn’t finish', `The program is too large for it, or uses something that it can’t do yet. The whole program isn’t proved. ${STANDS}`);
+      else say('refused', 'The whole program isn’t proved', `Something that it uses has no proof, or doesn’t fit with the rest. ${STANDS}`);
+      words(result.text);
+    } else {
+      const seconds = (found.wholeSeconds = Math.round((result.times.verdict ?? 0) / 1000));
+      $('whole-body').replaceChildren(element('p', [
+        promisesNothing(contracts) ? 'Your code promises nothing about its answers, so neither does this.' : 'The contracts above no longer rest on the library’s word.',
+        'This is about the program as the compiler reads it, for a 64-bit PC with Linux. Run uses WebAssembly that another tool makes from your code, and no proof covers that tool. A program can still run out of memory.',
+        `It took ${seconds} seconds.`,
+      ].join(' '), 'limits'));
+      say('passed', 'The final check passed', 'Your code and all of the standard library that it uses are proved together. For every input, the program does nothing undefined, such as reading memory that isn’t its own.');
+    }
+  }
+
+  /** `parts` is what the reader asked for. The final check always needs the program's own proofs first. */
+  async function prove(parts: 'own' | 'both') {
+    if (running) return;
+    options.reveal();
+    const { text, files } = options.current();
+    const now: Text = { text, files: { ...files } };
+    const contracts = readContracts(text);
+    const goesOn = parts === 'both' && theorem && about && same(now, about);
+    if (goesOn) clearWhole();
+    else {
+      clear();
+      if (contracts.outside) return settle('failed', now, 'This program can’t be proved here', 'It has an `extern` block, so it works with code from another language. The prover would take that code’s contract as true, and nothing here can check it.');
+      if (parts === 'own' && promisesNothing(contracts) && options.guarded(text)) return promisedNothing(now, contracts);
+    }
+    const memory = (navigator as { deviceMemory?: number }).deviceMemory;
+    if (memory !== undefined && memory < ENOUGH_MEMORY && !anyway) {
+      settle('failed', null, 'This device may be too small', `A proof needs about ${MEMORY} of free memory, and this device has about ${memory} GB in all. The page could close in the middle. Your code is saved either way.`);
+      const go = element('button', 'Try anyway', 'ghost');
+      go.onclick = () => { anyway = true; void prove(parts); };
+      $('proof-body').replaceChildren(go);
+      return;
+    }
+
+    const current = (running = new AbortController());
+    store.write(UNFINISHED, 'own');
+    if ((goesOn || await proveOwn(current, now, contracts)) && parts === 'both' && running === current) {
+      store.write(UNFINISHED, 'whole');
+      await proveWhole(current, contracts);
+    }
+    if (running !== current) return;
+    store.drop(UNFINISHED);
+    const hadFocus = document.activeElement === $('cancel-proof');
+    running = null;
+    render();
+    if (hadFocus) $(parts === 'both' && two ? 'verify' : 'prove').focus();
   }
 
   function cancel() {
     running?.abort();
   }
 
-  $('prove').onclick = prove;
+  $('prove').onclick = () => prove(two ? 'own' : 'both');
+  $('verify').onclick = () => prove('both');
+  const setting = $<HTMLInputElement>('two-buttons');
+  setting.checked = two;
+  setting.onchange = () => {
+    two = setting.checked;
+    store.write(BUTTONS, two ? 'two' : 'one');
+    if (own.state === 'idle') idle();
+    else render();
+  };
   $('cancel-proof').onclick = cancel;
   $('remove-prover').onclick = async () => {
     const said = $('removed');
@@ -282,11 +444,12 @@ export function createProof(options: ProofOptions) {
   addEventListener('pagehide', () => { if (running) store.drop(UNFINISHED); });
 
   return {
-    prove,
+    report,
     changed,
     /** Another program was opened. */
     reset() {
       running?.abort();
+      if (running) store.drop(UNFINISHED);
       running = null;
       clearInterval(clock);
       clear();
@@ -294,9 +457,11 @@ export function createProof(options: ProofOptions) {
     },
     /** Says so if the last proof took the whole page with it. */
     checkLastTime() {
-      if (store.read(UNFINISHED) === null) return;
+      const what = store.read(UNFINISHED);
+      if (what === null) return;
       store.drop(UNFINISHED);
-      settle('failed', null, 'The page closed during a proof', 'The PC may have run out of memory. Close other tabs and apps, then try again. Your code is still here.');
+      const hint = what === 'whole' && !two ? ' With two buttons, which you can turn on in Settings, you can check only your own code.' : '';
+      settle('failed', null, what === 'whole' ? 'The page closed during the final check' : 'The page closed during a proof', `The PC may have run out of memory. Close other tabs and apps, then try again. Your code is still here.${hint}`);
       options.reveal();
     },
   };

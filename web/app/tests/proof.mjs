@@ -5,7 +5,8 @@
 //
 //   CHROME=path/to/chrome node tests/proof.mjs [SCREENSHOT_DIR]
 //
-// PART=right, PART=wrong or PART=trouble runs one third, so that they can run side by side. Each takes about 2 GB.
+// PART=right, wrong, trouble, whole, two or broken runs one part, so that some can run side by side. Each takes 2 to 3 GB.
+// The first three are about a program's own code, so they turn on the setting for two buttons and press the first.
 
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -25,7 +26,7 @@ let failed = 0;
 const problems = [];
 
 /** Runs `job` with a fresh profile on disk, as a private one would keep the prover's files in memory. */
-async function part(name, job, init) {
+async function part(name, job, buttons = 'two') {
   if (process.env.PART && process.env.PART !== name) return;
   const profile = mkdtempSync(join(tmpdir(), 'rattleforge-'));
   const context = await chromium.launchPersistentContext(profile, { executablePath, args, viewport: { width: 1440, height: 860 }, permissions: ['clipboard-read', 'clipboard-write'] });
@@ -33,7 +34,7 @@ async function part(name, job, init) {
   page.setDefaultTimeout(8000);
   page.on('console', (message) => { if (['error', 'warning'].includes(message.type())) problems.push(message.text()); });
   page.on('pageerror', (error) => problems.push(String(error)));
-  if (init) await page.addInitScript(init);
+  if (buttons === 'two') await page.addInitScript(() => localStorage.setItem('rattleforge.buttons', 'two'));
   await page.goto(home);
   await page.waitForFunction(() => document.body.dataset.state === 'ready');
   await job(page, context);
@@ -76,6 +77,18 @@ async function writeFile(page, name, text) {
 const fresh = async (page) => { await page.click('#programs-button'); await page.click('#new-program'); };
 const HALF = (body, contract = 'ensures { result * 2 ≤ n }') => `#![dialect(Rust)]\n\nfn half(n: u32) -> u32\n    ${contract}\n{\n    ${body}\n}\n\nfn main() {\n    println!("{}", half(7));\n}\n`;
 
+/** The final check, by whichever button does it. Gives how it ended. */
+const whole = (page) => page.evaluate(() => document.body.dataset.whole);
+const seal = (page) => page.locator('#seal-text').textContent();
+const wholePane = (page) => page.locator('#whole').innerText();
+async function checkWhole(page, button = '#prove') {
+  if (button) await page.click(button);
+  await page.waitForFunction(() => !document.getElementById('prove').hidden, null, { timeout: 240000 });
+  const now = await whole(page), own = await proof(page);
+  assert.equal(await seal(page), now === 'passed' ? 'Final check passed' : own === 'proved' ? 'Contracts proved' : 'Not proved');
+  return now;
+}
+
 await part('right', async (page) => {
   await check('nothing of the prover is loaded before the first proof', async () => {
     await page.click('#run');
@@ -87,7 +100,8 @@ await part('right', async (page) => {
     assert.equal(await prove(page), 'proved', await pane(page));
     const text = await pane(page);
     assert.match(text, /result \* people ≤ cents/);
-    assert.match(text, /It isn’t a proof of the whole program/);
+    assert.match(text, /The whole program isn’t checked yet/);
+    assert.equal(await whole(page), 'none');
     assert.match(text, /may still run forever/);
     await shot(page, 'proved');
     await page.click('#unproved');
@@ -367,12 +381,13 @@ await part('trouble', async (page, context) => {
   });
   await check('a browser without what the prover needs, and a small device', async () => {
     const other = await context.newPage();
-    await other.addInitScript(() => { delete WebAssembly.promising; });
+    // Before 64-bit memory came, a browser refused a module with one.
+    await other.addInitScript(() => { const usual = WebAssembly.validate; WebAssembly.validate = (bytes) => bytes.length > 13 && usual(bytes); });
     await other.goto(home);
     await other.waitForFunction(() => document.body.dataset.state === 'ready');
     await open(other, 'Split the bill');
     assert.equal(await prove(other), 'failed');
-    assert.match(await pane(other), /This browser can’t prove programs\s+It lacks WebAssembly stacks/);
+    assert.match(await pane(other), /This browser can’t prove programs\s+It lacks 64-bit memory/);
     await other.addInitScript(() => Object.defineProperty(Navigator.prototype, 'deviceMemory', { get: () => 4 }));
     await other.reload();
     await other.waitForFunction(() => document.body.dataset.state === 'ready');
@@ -382,9 +397,204 @@ await part('trouble', async (page, context) => {
     await other.close();
   });
 });
+
+await part('whole', async (page) => {
+  await check('one button is the default, and shows the own result before the final check', async () => {
+    assert.equal(await page.locator('#prove').innerText(), 'Prove');
+    assert(!await page.locator('#verify').isVisible());
+    await page.click('#prove');
+    await page.waitForFunction(() => document.body.dataset.proof === 'proved' && ['load', 'work'].includes(document.body.dataset.whole), null, { timeout: 150000 });
+    assert.equal(await seal(page), 'Contracts proved');
+    assert.match(await pane(page), /By itself it isn’t a proof of the whole program/);
+    await page.waitForFunction(() => /MB\. This is only/.test(document.getElementById('whole-detail').textContent), null, { timeout: 30000 });
+    await shot(page, 'whole-loading');
+    await page.waitForFunction(() => document.body.dataset.whole === 'work', null, { timeout: 150000 });
+    await page.click('#run');
+    await page.waitForFunction(() => document.body.dataset.state === 'finished');
+    await page.click('#tab-proof');
+    await shot(page, 'whole-working');
+    assert.equal(await checkWhole(page, null), 'passed', await pane(page));
+    const text = await wholePane(page);
+    assert.match(text, /no proof covers that tool/);
+    await shot(page, 'whole-passed');
+    await page.click('#unproved');
+    await shot(page, 'whole-passed-note');
+    await page.keyboard.press('Escape');
+    return text.match(/It took \d+ seconds/)[0];
+  });
+  await check('a page that passed fits a phone', async () => {
+    const usual = page.viewportSize();
+    for (const width of [430, 390, 360, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      const past = await page.evaluate(() => [...document.querySelectorAll('header *, #top *, .card-head *, #pane-proof *')]
+        .filter((one) => one.checkVisibility() && one.getBoundingClientRect().right > innerWidth + 1).map((one) => one.id || one.className || one.tagName));
+      assert.deepEqual(past, [], `${width} wide`);
+      if (width === 390) { await page.locator('#whole').scrollIntoViewIfNeeded(); await shot(page, 'whole-phone'); }
+    }
+    await page.setViewportSize(usual);
+  });
+  await check('an edit takes both back, and an undo gives them again', async () => {
+    await page.locator('.cm-line', { hasText: 'cents / people' }).click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' + 1');
+    assert.deepEqual([await proof(page), await whole(page), await seal(page)], ['stale', 'stale', 'Not proved']);
+    for (let n = 0; n < 8 && await proof(page) === 'stale'; n++) await page.keyboard.press('Control+z');
+    assert.deepEqual([await proof(page), await whole(page), await seal(page)], ['proved', 'passed', 'Final check passed']);
+  });
+  await check('a program with a bug doesn’t get to the final check', async () => {
+    await open(page, 'Halfway');
+    assert.equal(await whole(page), 'none');
+    assert.equal(await checkWhole(page), 'none');
+    assert.equal(await proof(page), 'open');
+  });
+  await check('a program that promises nothing isn’t called proved, and still gets the final check', async () => {
+    await open(page, 'Maze');
+    assert.equal(await checkWhole(page), 'passed', await pane(page));
+    assert.equal(await said(page), 'No promises to prove');
+    assert.match(await wholePane(page), /promises nothing about its answers, so neither does this/);
+    await shot(page, 'whole-no-contracts');
+  });
+  await check('a program that uses a part of the library with no proof', async () => {
+    await fresh(page);
+    await write(page, `#![dialect(Rust)]\n\nfn half(n: u32) -> u32\n    ensures { result * 2 ≤ n }\n{\n    n / 2\n}\n\nfn main() {\n    let mut all: Vec<u32> = Vec::with_capacity(4);\n    println!("{} {}", half(7), all.spare_capacity_mut().len() > 3);\n}\n`);
+    assert.equal(await checkWhole(page), 'refused', await pane(page));
+    assert.equal(await proof(page), 'proved');
+    assert.match(await wholePane(page), /The whole program isn’t proved\s+[^]*What’s above still stands/);
+    await shot(page, 'whole-refused');
+  });
+}, 'one');
+
+await part('two', async (page) => {
+  await check('the setting shows two buttons, and lasts', async () => {
+    await page.click('#more-button');
+    await page.check('#two-buttons');
+    await shot(page, 'settings');
+    await page.keyboard.press('Escape');
+    await page.reload();
+    await page.waitForFunction(() => document.body.dataset.state === 'ready');
+    assert.equal(await page.locator('#prove').innerText(), 'Prove code');
+    assert.equal(await page.locator('#verify').innerText(), 'Final check');
+    await shot(page, 'two-buttons');
+    const past = [];
+    const usual = page.viewportSize();
+    for (const width of [430, 390, 360, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      past.push(...await page.evaluate(() => [...document.querySelectorAll('header *, #top *')]
+        .filter((one) => one.checkVisibility() && one.getBoundingClientRect().right > innerWidth + 1).map((one) => `${innerWidth} ${one.id || one.className || one.tagName}`)));
+      if (width === 390) await shot(page, 'two-buttons-phone');
+    }
+    await page.setViewportSize(usual);
+    assert.deepEqual(past, []);
+  });
+  await check('the first button proves the code alone, and says that the program isn’t checked yet', async () => {
+    assert.equal(await prove(page), 'proved', await pane(page));
+    assert.equal(await whole(page), 'none');
+    assert.match(await pane(page), /The whole program isn’t checked yet\. Press Final check for that/);
+    assert(!requests.some((path) => path.endsWith('.zst') && later().has(path.split('/').at(-1))), 'the library’s proofs weren’t needed');
+    await shot(page, 'two-buttons-own');
+  });
+  await check('the second goes on from there', async () => {
+    await page.click('#verify');
+    assert.equal(await proof(page), 'proved', 'its own result stays');
+    assert.equal(await checkWhole(page, null), 'passed', await pane(page));
+    assert.equal(await proof(page), 'proved');
+  });
+  await check('a cancel of the final check leaves the first result', async () => {
+    await page.click('#verify');
+    await page.waitForFunction(() => document.body.dataset.whole === 'work');
+    await page.click('#cancel-proof');
+    await page.waitForFunction(() => document.body.dataset.whole === 'stopped');
+    assert.deepEqual([await proof(page), await seal(page)], ['proved', 'Contracts proved']);
+  });
+  await check('an edit during the final check', async () => {
+    await page.click('#verify');
+    await page.waitForFunction(() => document.body.dataset.whole === 'work');
+    await page.locator('.cm-line', { hasText: 'cents / people' }).click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' + 1');
+    assert.deepEqual([await proof(page), await seal(page)], ['stale', 'Not proved']);
+    assert.equal(await checkWhole(page, null), 'stale');
+  });
+  await check('the second alone does both, and a wrong program is refused', async () => {
+    assert.equal(await checkWhole(page, '#verify'), 'none');
+    assert.equal(await proof(page), 'open');
+    await fresh(page);
+    await write(page, HALF('n / 2'));
+    assert.equal(await checkWhole(page, '#verify'), 'passed', await pane(page));
+    assert.equal(await proof(page), 'proved');
+  });
+}, 'one');
+
+await part('broken', async (page, context) => {
+  await check('a damaged download of the library’s proofs', async () => {
+    await page.route(/\.zst$/, async (route) => {
+      if (!later().has(route.request().url().split('/').at(-1))) return route.continue();
+      try {
+        const response = await route.fetch();
+        const body = await response.body();
+        body[body.length >> 1] ^= 1;
+        await route.fulfill({ response, body });
+      } catch { /* the page has given up already */ }
+    });
+    assert.equal(await checkWhole(page), 'failed');
+    assert.equal(await proof(page), 'proved');
+    assert.match(await wholePane(page), /didn’t finish[^]*The whole program isn’t proved\. What’s above still stands/);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
+  await check('no memory left for it', async () => {
+    await page.route(/page-worker\.mjs/, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: (await response.text()).replace('const handle =', 'if (args[0] === "verdict") throw new RangeError("WebAssembly.Memory(): could not grow"); const handle =') });
+    });
+    await page.reload();
+    await page.waitForFunction(() => document.body.dataset.state === 'ready');
+    assert.equal(await checkWhole(page), 'failed');
+    assert.equal(await proof(page), 'proved');
+    assert.match(await wholePane(page), /It ran out of memory/);
+    await shot(page, 'whole-no-memory');
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
+  await check('a proof of the library that was changed on the disk', async () => {
+    await page.reload();
+    await page.waitForFunction(() => document.body.dataset.state === 'ready');
+    const { files, id } = manifest();
+    const [start, size] = files['made/std.theorem'];
+    await page.evaluate(async ([name, at]) => {
+      const file = await (await navigator.storage.getDirectory()).getFileHandle(name);
+      const byte = new Uint8Array(await (await file.getFile()).slice(at, at + 1).arrayBuffer());
+      const to = await file.createWritable({ keepExistingData: true });
+      await to.write({ type: 'write', position: at, data: new Uint8Array([byte[0] ^ 1]) });
+      await to.close();
+    }, [`prover-${id}`, start + (size >> 1)]);
+    const now = await checkWhole(page);
+    assert(['refused', 'failed'].includes(now), now);
+    assert.equal(await proof(page), 'proved');
+    return (await page.locator('#whole-text').textContent()).slice(0, 140);
+  });
+  await check('a browser that can’t do the final check still proves the code', async () => {
+    const other = await context.newPage();
+    await other.addInitScript(() => { delete WebAssembly.promising; delete WebAssembly.Suspending; });
+    await other.goto(home);
+    await other.waitForFunction(() => document.body.dataset.state === 'ready');
+    assert.equal(await checkWhole(other), 'failed');
+    assert.equal(await proof(other), 'proved', await pane(other));
+    assert.match(await wholePane(other), /This browser can’t do the final check\s+It lacks WebAssembly stacks/);
+    await shot(other, 'whole-old-browser');
+    await other.close();
+  });
+}, 'one');
+function manifest() {
+  const root = process.env.PAGE ?? new URL('../dist/', import.meta.url).pathname;
+  return JSON.parse(readFileSync(join(root, 'engine/prover-wasm/dist/prover.json'), 'utf8'));
+}
+/** The pieces that only the final check needs. */
+function later() {
+  const { chunks, parts } = manifest();
+  return new Set(chunks.slice(parts.own).map(({ name }) => name));
+}
 function readdirCount() {
   const root = process.env.PAGE ?? new URL('../dist/', import.meta.url).pathname;
-  return JSON.parse(readFileSync(join(root, 'engine/prover-wasm/dist/prover.json'), 'utf8')).chunks.length;
+  return JSON.parse(readFileSync(join(root, 'engine/prover-wasm/dist/prover.json'), 'utf8')).parts.own;
 }
 
 await check('no errors in the console that aren’t meant', () => {
