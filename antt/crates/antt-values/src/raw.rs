@@ -17,6 +17,9 @@ use std::sync::{Arc, Mutex};
 #[cfg(target_family = "wasm")]
 #[path = "../../antt-appendvec/src/wasm_pages.rs"]
 mod wasm_pages;
+#[path = "../../antt-appendvec/src/wasm_stack.rs"]
+mod wasm_stack;
+pub use wasm_stack::deeper;
 
 /// The bytes that the process may map: of address space, or of data if that is less.
 #[cfg(not(target_family = "wasm"))]

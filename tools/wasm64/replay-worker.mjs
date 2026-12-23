@@ -9,7 +9,7 @@
 
 import { Files, run } from "./host64.mjs";
 
-export async function replay({ module, checks, state, io, say, stack, memory }) {
+export async function replay({ module, checks, state, io, say, stack, memory, segment }) {
   for (const m of checks) {
     if (state.done.includes(m.rproj)) continue;
     const id = m.rproj.replace(/\.rproj$/, "");
@@ -30,13 +30,13 @@ export async function replay({ module, checks, state, io, say, stack, memory }) 
       for (const name of await io.list(`state/${state.belowCache}`)) await load(name, name.replace(/^state\//, "in/"));
       args.push("--below-cache", `/in/${state.belowCache}`);
     }
-    const env = { ANTT_WASM_MEMORY: memory, ANTT_WASM_STACK: stack };
+    const env = { ANTT_WASM_MEMORY: memory, ANTT_WASM_STACK: stack, ...(segment && { ANTT_WASM_SEGMENT: segment }) };
     let result;
     try {
       const it = await run(module, { args, env, files, ownStack: io.ownStack });
       const line = it.out.trim().split("\n").pop();
       if (!line?.startsWith("{")) throw new Error(`exit ${it.code}: ${it.err.slice(-1500)}`);
-      result = { ...JSON.parse(line), memory_bytes: it.memoryBytes, ms: Math.round(it.ms), inputs_read: files.readOf(files.find("in") ?? new Map()) };
+      result = { ...JSON.parse(line), memory_bytes: it.memoryBytes, stacks: it.stacks, ms: Math.round(it.ms), inputs_read: files.readOf(files.find("in") ?? new Map()) };
     } catch (e) {
       result = { accepted: null, crash: `${e.stack ?? e} ${e.stderr ?? ""}`.slice(0, 2500), memory_bytes: e.memoryBytes };
     }

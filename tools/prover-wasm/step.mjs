@@ -149,13 +149,13 @@ class Shared extends Descriptors {
 
 /**
  * `modules` has the compiled `compiler`, `glue` and `antt`. `args` are what follows `rattle`, `files` holds what they
- * name, and gets what the step writes. `anttEnv` sets AnTT's limits, ANTT_WASM_STACK and ANTT_WASM_MEMORY.
+ * name, and gets what the step writes. `anttEnv` sets AnTT's limits, ANTT_WASM_STACK, ANTT_WASM_MEMORY and ANTT_WASM_SEGMENT.
  *
  * Gives { status, reason, text, ... }. Only status 0 with reason "returned" means that the step passed.
  */
 export async function step(modules, { args, files, anttEnv = {}, ownStack = true, pages = 4096 }) {
   const began = performance.now(), output = { out: "", err: "" };
-  const antt = anttHost({ files, env: anttEnv, say: (it) => { output.err += it; } });
+  const antt = anttHost({ files, env: anttEnv, ownStack, say: (it) => { output.err += it; } });
   const anttHalf = await WebAssembly.instantiate(modules.antt, { host: antt.imports });
   antt.bind(anttHalf);
 
@@ -178,7 +178,7 @@ export async function step(modules, { args, files, anttEnv = {}, ownStack = true
   const main = ownStack && WebAssembly.promising ? WebAssembly.promising(compiler.exports._start) : compiler.exports._start;
   host.bind(compiler);
   let outcome;
-  try { outcome = { status: (await main()) & 0xff, reason: "returned" }; } catch (error) { outcome = stopped(error); }
+  try { outcome = { status: (await Promise.race([main(), antt.failed])) & 0xff, reason: "returned" }; } catch (error) { outcome = stopped(error); }
   return { ...outcome, text: output.err + output.out, ms: performance.now() - began,
     compilerBytes: memory.buffer.byteLength, anttBytes: anttHalf.exports.memory.buffer.byteLength };
 }

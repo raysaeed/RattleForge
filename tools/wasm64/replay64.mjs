@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // replay64.mjs --module M.wasm --bundle DIR --state DIR [--mode node|chrome] [--label L]... [--chrome PATH]
-//              [--stack 640K] [--memory 6G] [--js-flags F] [--json-out F]
+//              [--stack 640K] [--segment 400K] [--memory 6G] [--js-flags F] [--json-out F]
 //
 // Replays a bundle that tools/c1-record.sh made with the 64-bit build of antt-facade-replay. With --label, only the
 // checks with that label, and those they need. STATE keeps each accepted check's results, for the same module only.
@@ -65,7 +65,7 @@ const say = (it) => {
   const read = it.inputs_read?.[1] ? `, read ${it.inputs_read.map((n) => (n / 1e6).toFixed(1)).join(" of ")} MB` : "";
   console.log(`[${o.mode}] ${it.label}: accepted=${it.accepted} matches=${it.matches_native} ${it.ms ?? "?"} ms ${mem}${read}${it.crash ? ` CRASH ${it.crash}` : ""}${it.errors?.length ? ` ${it.errors[0].message.slice(-300)}` : ""}`);
 };
-const job = { checks: order(), state, folders: walk(path.join(o.bundle, "folders"), "folders"), stack: o.stack, memory: o.memory };
+const job = { checks: order(), state, folders: walk(path.join(o.bundle, "folders"), "folders"), stack: o.stack, memory: o.memory, segment: o.segment };
 
 /** A file that is read a piece at a time. It is not kept open, since a cache has thousands. */
 function source(name) {

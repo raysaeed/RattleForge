@@ -117,9 +117,13 @@ export class Files {
  *
  * Chrome gives a Worker about half of the stack that a page has. A call that may wait (JavaScript Promise Integration)
  * runs on a stack of its own, which is as large as a page's, so that is used where there is one.
+ *
+ * With ANTT_WASM_SEGMENT, a check that nests deeper than one such stack holds goes on with a fresh one (wasm_stack.rs of
+ * antt-appendvec), and `stacks` counts those. Where one of them fails, the whole run ends there: nothing that waits for
+ * it goes on.
  */
 export async function run(module, { args, env, files, log, ownStack = true }) {
-  let memory;
+  let memory, table, fail, stacks = 0;
   const n = (it) => Number(BigInt.asUintN(64, it));
   const view = (at, len) => new Uint8Array(memory.buffer, n(at), n(len));
   const text = (at, len) => new TextDecoder().decode(view(at, len));
@@ -138,6 +142,7 @@ export async function run(module, { args, env, files, log, ownStack = true }) {
   const out = { 1: [], 2: [] };
   const decoders = { 1: new TextDecoder(), 2: new TextDecoder() };
 
+  const deep = ownStack && !!WebAssembly.promising;
   const host = {
     open(path, len, flags) {
       const p = text(path, len);
@@ -244,20 +249,29 @@ export async function run(module, { args, env, files, log, ownStack = true }) {
       log?.(fd, it);
     },
     exit(code) { throw new Exit(code); },
+    on_new_stack: deep
+      ? new WebAssembly.Suspending((call, data) => new Promise((back) => {
+        stacks++;
+        WebAssembly.promising(table.get(call))(data).then(back, fail);
+      }))
+      : () => { throw new Error("no fresh stack without `ownStack` and JavaScript Promise Integration"); },
   };
 
   const instance = await WebAssembly.instantiate(module, { host });
   memory = instance.exports.memory;
+  table = instance.exports.__indirect_function_table;
+  const failed = new Promise((_, no) => { fail = no; });
+  failed.catch(() => {});
   const start = performance.now();
   let code;
   try {
     // A worker's stack is about half a megabyte. A call through `promising` gets one of its own, of about 1 MB.
     // Node's main thread can have far more (--stack-size), so there the call stays on it.
-    const main = (ownStack && WebAssembly.promising?.(instance.exports.main)) || instance.exports.main;
-    code = await main(0, 0n);
+    const main = deep ? WebAssembly.promising(instance.exports.main) : instance.exports.main;
+    code = await Promise.race([main(0, 0n), failed]);
   } catch (e) {
     if (!(e instanceof Exit)) { e.memoryBytes = memory.buffer.byteLength; e.stderr = out[2].join(""); throw e; }
     code = e.code;
   }
-  return { code, out: out[1].join(""), err: out[2].join(""), memoryBytes: memory.buffer.byteLength, ms: performance.now() - start };
+  return { code, out: out[1].join(""), err: out[2].join(""), memoryBytes: memory.buffer.byteLength, stacks, ms: performance.now() - start };
 }

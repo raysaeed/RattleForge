@@ -73,6 +73,7 @@ pub use machine::{Exact, Machine};
 pub use moved::{Puts, Reach};
 pub use need::{Late, Limits, Session, Source, Worker};
 pub use place::{At, Given};
+pub use raw::deeper;
 pub use read::{Ren, Sent, Stop, Way, Why};
 pub use scope::{Cx, Entry, Scope};
 pub use term::{Binder, BlankId, DIM, LEVEL, Labels, Level, Levels, Name, Node, SYM, Tm, tag};

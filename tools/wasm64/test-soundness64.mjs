@@ -2,17 +2,19 @@
 // Copyright 2026 RattleForge contributors
 // SPDX-License-Identifier: Apache-2.0
 //
-// test-soundness64.mjs MODULE.wasm DEMO_BUNDLE FOREIGN.iantt
+// test-soundness64.mjs MODULE.wasm DEMO_BUNDLE FOREIGN.iantt [SEGMENT]
 //
 // The refusals that ../antt-facade-replay/test-soundness.mjs checks, for the 64-bit module. DEMO_BUNDLE is what
-// `antt-facade-replay --emit-demo` recorded, and FOREIGN is another build's result for its first check. (Node 24+)
+// `antt-facade-replay --emit-demo` recorded, and FOREIGN is another build's result for its first check. With SEGMENT, such as 8K, a check goes on with a
+// fresh stack each time it has nested that deep. (Node 24+)
 
 import fs from "node:fs";
 import path from "node:path";
 import assert from "node:assert/strict";
 import { Files, run } from "./host64.mjs";
 
-const [, , modulePath, bundle, foreign] = process.argv;
+const [, , modulePath, bundle, foreign, segment] = process.argv;
+let stacks = 0;
 const module = await WebAssembly.compile(fs.readFileSync(modulePath));
 const dir = path.join(bundle, "checks");
 const [m1, m2, m3] = fs.readdirSync(dir).filter((f) => f.endsWith(".manifest.json")).sort()
@@ -32,7 +34,8 @@ async function check(m, given) {
     files.put("in/given.iantt", given);
     for (const { sha256 } of m.input_interfaces) args.push("--map-interface", `${sha256}=/in/given.iantt`);
   }
-  const it = await run(module, { args, env: { ANTT_WASM_MEMORY: "1G", ANTT_WASM_STACK: "640K" }, files });
+  const it = await run(module, { args, env: { ANTT_WASM_MEMORY: "1G", ANTT_WASM_STACK: "640K", ...(segment && { ANTT_WASM_SEGMENT: segment }) }, files });
+  stacks += it.stacks;
   const line = it.out.trim().split("\n").pop();
   return { code: it.code, err: it.err, result: line.startsWith("{") ? JSON.parse(line) : null, made: files.read("work/out.iantt") };
 }
@@ -65,3 +68,4 @@ for (const at of places) {
 }
 assert.equal(refused, places.length);
 console.log(`PASS (c): a changed result is refused (${refused} of ${places.length} places)`);
+if (segment) { assert.ok(stacks > 0); console.log(`PASS: with ${stacks} fresh stacks`); }

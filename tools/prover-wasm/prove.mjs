@@ -2,7 +2,7 @@
 // Copyright 2026 RattleForge contributors
 // SPDX-License-Identifier: Apache-2.0
 //
-// prove.mjs --work WORK --layout LAYOUT --made DIR [--mode node|chrome] [--step NAME]... [--memory 6G] [--stack 12M]
+// prove.mjs --work WORK --layout LAYOUT --made DIR [--mode node|chrome] [--step NAME]... [--memory 6G] [--stack 12M] [--segment 600K]
 //           [--emit DIR] [--json-out FILE] [--chrome PATH]
 //
 // Runs steps of LAYOUT/steps.json (layout.py) with WORK's compiler.wasm, glue.wasm and antt.wasm, each in memories of
@@ -60,7 +60,7 @@ const say = (it) => {
   const mb = (n) => `${Math.round(n / 2 ** 20)} MiB`;
   console.log(`[${o.mode}] ${it.name}: status ${it.status} (${it.reason}) ${(it.ms / 1000).toFixed(1)} s, compiler ${mb(it.compilerBytes)}, AnTT ${mb(it.anttBytes)}${it.text ? `\n${it.text}` : ""}`);
 };
-const settings = { ANTT_WASM_MEMORY: o.memory, ANTT_WASM_STACK: o.stack, ...(o.emit ? { RATTLE_EMIT_ANTT: "emit" } : {}) };
+const settings = { ANTT_WASM_MEMORY: o.memory, ANTT_WASM_STACK: o.stack, ...(o.segment && { ANTT_WASM_SEGMENT: o.segment }), ...(o.emit ? { RATTLE_EMIT_ANTT: "emit" } : {}) };
 
 /** A file that is read a piece at a time. */
 function source(name) {

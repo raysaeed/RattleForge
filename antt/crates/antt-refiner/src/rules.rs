@@ -12,7 +12,7 @@ use antt_tree::finding::{
 use antt_tree::made::Shows;
 use antt_tree::syntax::{Tm as Text, TmId};
 use antt_tree::{Finding, Place};
-use antt_values::{Level, Node, Tm, Val};
+use antt_values::{Level, Node, Tm, Val, deeper};
 
 /// What a term is checked against.
 #[derive(Clone, Copy)]
@@ -66,6 +66,12 @@ pub fn of_a_term(expected: Shown, actual: Shown, reason: Why) -> TypeMismatch {
 impl El<'_, '_> {
     /// `e ⇐ goal`. Returns the term, with its value if that is wanted, or a stand-in if a comparison waits.
     pub fn check(&mut self, cx: Cx, e: TmId, goal: Goal) -> Res<Out> {
+        // (with what the rules take until they come back here)
+        deeper(1 << 12, || self.check_here(cx, e, goal))
+    }
+
+    #[inline(always)]
+    fn check_here(&mut self, cx: Cx, e: TmId, goal: Goal) -> Res<Out> {
         self.m.a_rule();
         let cx = self.arrived(cx, e);
         let outer = self.told.in_hand.replace(e);

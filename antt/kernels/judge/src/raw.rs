@@ -20,6 +20,9 @@ mod tests;
 #[cfg(target_family = "wasm")]
 #[path = "../../../crates/antt-appendvec/src/wasm_pages.rs"]
 mod wasm_pages;
+#[path = "../../../crates/antt-appendvec/src/wasm_stack.rs"]
+mod wasm_stack;
+pub use wasm_stack::deeper;
 
 /// Miri has not these three: what the system may do is done here.
 #[cfg(all(miri, not(target_family = "wasm")))]

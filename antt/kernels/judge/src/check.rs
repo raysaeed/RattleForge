@@ -13,6 +13,7 @@ use crate::hash::Set;
 use crate::level::MAX_WRITTEN;
 use crate::limit::{No, Res, want};
 use crate::machine::Machine;
+use crate::raw::deeper;
 use crate::reads::Read;
 use crate::term::{self, Binder, Labels, Level, Levels, Name, Node, Tm};
 use crate::value::*;
@@ -757,6 +758,12 @@ impl<'h> Machine<'h> {
 
     fn check(&mut self, cx: Cx, t: Tm, ty: Val) -> Res {
         self.meter.probe();
+        // (with what `check_form` and `tuple` take)
+        deeper(1 << 11, || self.check_here(cx, t, ty))
+    }
+
+    #[inline(always)]
+    fn check_here(&mut self, cx: Cx, t: Tm, ty: Val) -> Res {
         use Node::*;
         let found = match self.terms.node(t) {
             Var(ix) if self.type_of_index(cx, ix) == ty && !cfg!(antt_plain_way) => return Ok(()),

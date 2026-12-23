@@ -12,9 +12,16 @@ let last = 0;
 const numbers = new WeakMap();
 const number = (it) => { if (!numbers.has(it)) numbers.set(it, ++last); return numbers.get(it); };
 
-/** Gives { imports, bind }; call `bind` with the instance before any of its functions. `say` gets what AnTT prints. */
-export function anttHost({ files, env, say }) {
-  let memory;
+/**
+ * Gives { imports, bind, failed }; call `bind` with the instance before any of its functions. `say` gets what AnTT prints.
+ *
+ * With `ownStack` and ANTT_WASM_SEGMENT, a check that nests deep goes on with fresh stacks, as in host64.mjs. `failed`
+ * is then a promise that rejects when one of them fails: race it with the run, since nothing that waits for it goes on.
+ */
+export function anttHost({ files, env, say, ownStack = false }) {
+  let memory, table, fail;
+  const failed = new Promise((_, no) => { fail = no; });
+  failed.catch(() => {});
   const n = (it) => Number(BigInt.asUintN(64, it));
   const view = (at, len) => new Uint8Array(memory.buffer, n(at), n(len));
   const text = (at, len) => new TextDecoder().decode(view(at, len));
@@ -137,6 +144,9 @@ export function anttHost({ files, env, say }) {
       say(it);
     },
     exit(code) { throw new Error(`AnTT ended with exit code ${code}`); },
+    on_new_stack: ownStack && WebAssembly.promising
+      ? new WebAssembly.Suspending((call, data) => new Promise((back) => { WebAssembly.promising(table.get(call))(data).then(back, fail); }))
+      : () => { throw new Error("no fresh stack without `ownStack` and JavaScript Promise Integration"); },
   };
-  return { imports, bind(instance) { memory = instance.exports.memory; } };
+  return { imports, failed, bind(instance) { memory = instance.exports.memory; table = instance.exports.__indirect_function_table; } };
 }
