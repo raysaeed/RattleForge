@@ -74,6 +74,8 @@ export function createShare(options: ShareOptions) {
 
   async function arrive() {
     const { hash } = location;
+    // What it said of an earlier link isn't true of this one.
+    $('link-trouble').hidePopover();
     if (!isLink(hash)) return options.leave();
     try {
       const program = await fromLink(hash);

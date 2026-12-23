@@ -211,6 +211,14 @@ if (process.env.PART !== 'proof') {
       assert.equal(await mine.locator('#link-trouble').isVisible(), false);
       assert.deepEqual([await title(mine), await saved(mine)], ['Kept', before]);
     }
+    // A good link in the same tab takes the message away.
+    await mine.goto(good.slice(0, -30));
+    await mine.waitForFunction(() => document.getElementById('link-trouble').matches(':popover-open'));
+    await mine.goto(good);
+    await mine.waitForFunction(() => document.getElementById('about').textContent === 'Shared with you');
+    assert.equal(await mine.locator('#link-trouble').isVisible(), false);
+    await mine.goto(home);
+    await ready(mine);
     // The same when the page is opened with one.
     const page = await visit(good.slice(0, -30));
     await page.waitForFunction(() => document.getElementById('link-trouble').matches(':popover-open'));
