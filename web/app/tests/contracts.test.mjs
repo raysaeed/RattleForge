@@ -112,9 +112,37 @@ test('open goals, in words with their lines', () => {
     [27, 'This call of `half` isn’t shown to give what `half` needs', '10 ≤ n'],
     [28, 'This addition could overflow', '(a + b) < (2 ^ 32)'],
   ]);
+  assert.deepEqual(reasons.map(({ plain }) => plain), [undefined, undefined, '`a + b` must not go over 4,294,967,295.']);
   assert.equal(reasons[1].here, 'n = 7');
   assert.equal(reasons[2].example, 'a = 4294967295, b = 1');
   assert.match(startInvariants(invariants), /^from RattleGenerated[^]*main = record \{ loop-people = λ now\. ⊤; \}\n/);
+});
+
+test('when it crashes, in plain words only where they say the same', () => {
+  const plain = (goal, name = 'add-allowed', fn = 'f') => readRefusal(`error: \`${fn}\` has goals that its tactic doesn't prove\n --> src/program/src/main.rt:4:1\n    goal ${name}, line 6 : ${goal}\n`).reasons[0].plain;
+  const panics = (condition) => plain(`(${condition}) → (f-panics_only_if this-call args.a args.b)`);
+  for (const [condition, words] of [
+    // (the prover's own words for programs of ours, in this order: u32, u64, three u8, i32, a negation, usize)
+    ['(2 ^ 32) ≤ (args.low + args.high)', '`low + high` goes over 4,294,967,295'],
+    ['(2 ^ 64) ≤ (args.a + args.b)', '`a + b` goes over 18,446,744,073,709,551,615'],
+    ['(2 ^ 8) ≤ ((args.a + args.b) + args.c)', '`(a + b) + c` goes over 255'],
+    ['Not (FitsBits 32 (args.a -ℤ args.b))', '`a - b` goes over 2,147,483,647, or below −2,147,483,648'],
+    ['Not (FitsBits 32 ((pos 0) -ℤ args.a))', '`0 - a` goes over 2,147,483,647, or below −2,147,483,648'],
+    ['(address_space target) ≤ (args.a + 1)', '`a + 1` goes over the largest `usize`'],
+    ['args.a < args.b', '`a` is less than `b`'],
+    ['args.b ≡ 0', '`b` is 0'],
+    ['32 ≤ args.b', '`b` is 32 or more'],
+    ['(2 ^ 32) ≤ ((args.a + 1) * (args.b + 1))', '`(a + 1) * (b + 1)` goes over 4,294,967,295'],
+    // Anything else stays as the prover has it.
+    ['(2 ^ 32) ≤ (length args.a.now)', '`(2 ^ 32) ≤ (length a.now)`'],
+    ['(2 ^ 32) ≤ (in-Some.field-0 + 1)', '`(2 ^ 32) ≤ (in-Some.field-0 + 1)`'],
+    ['(args.a < args.b) ⊎ (args.b ≡ 0)', '`(a < b) ⊎ (b ≡ 0)`'],
+    ['Not (args.a ≡ 0)', '`Not (a ≡ 0)`'],
+    ['InRange (int_sort i32) args.a', '`InRange (int_sort i32) a`'],
+  ]) assert.equal(panics(condition), `It crashes when ${words}.`);
+  assert.equal(plain('(⟦len ≤ index⟧ where index = args.i, len = length args.a.now) → (f-panics_only_if this-call args.a args.i)', 'check_bound-allowed'), 'It crashes when the index isn’t less than the length.');
+  assert.equal(plain('args.b ≤ args.a', 'overflow_sub-result'), '`b` must not be more than `a`.');
+  assert.equal(plain('⟦result ≤ n⟧ where n = args.n', 'returns'), undefined);
 });
 
 test('mistakes, limits, and words that nobody foresaw', () => {

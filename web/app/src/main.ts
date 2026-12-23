@@ -1,14 +1,18 @@
 // Copyright 2026 RattleForge contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import { promisesNothing, readContracts } from './contracts.ts';
 import { MAIN, SYMBOLS, createEditor, withCode } from './editor.ts';
 import { loadEngine, missingFeature, type Engine, type Mistake, type Result } from './engine.ts';
+import { fixHalfway } from './examples.ts';
 import { createLessons } from './lesson-panel.ts';
+import { missing } from './prover.ts';
 import { createOffline } from './offline.ts';
-import { createProof, nameOf } from './proof.ts';
+import { ENOUGH_MEMORY, createProof, nameOf } from './proof.ts';
 import { createShare } from './share.ts';
 import { createPicture } from './picture.ts';
 import * as store from './store.ts';
+import { byTouch } from './touch.ts';
 import { createWelcome } from './welcome.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -45,7 +49,7 @@ function show(state: State, status: string, detail = '') {
 
 function ready() {
   const keys = `Or press ${mac ? '⌘' : 'Ctrl'}+Enter while you type.`;
-  show('ready', 'Press Run to see it go', matchMedia('(hover: none)').matches ? '' : keys);
+  show('ready', 'Press Run to see it go', byTouch() ? '' : keys);
 }
 
 const tabs: Tab[] = ['output', 'proof', 'mistakes', 'input'];
@@ -260,6 +264,19 @@ async function check() {
   else setMistakes(result?.stage === 'run' ? [] : null);
 }
 
+/**
+ * After a run that went well, Prove is the next thing to press, so it takes the color from Run. Not where the page knows
+ * the answer already, where nothing is promised, or where this device can't prove.
+ */
+async function pointToProve() {
+  const { text } = program;
+  const { own, stale, about } = proof.report();
+  const { deviceMemory = ENOUGH_MEMORY } = navigator as { deviceMemory?: number };
+  if (promisesNothing(readContracts(text)) || (about && !stale) || own.state === 'load' || own.state === 'work' || deviceMemory < ENOUGH_MEMORY) return;
+  if ((await missing().catch(() => ['a connection'])).length || program.text !== text || running) return;
+  document.body.dataset.next = 'prove';
+}
+
 async function run() {
   if (!engine || running) return;
   welcome.close();
@@ -307,8 +324,8 @@ async function run() {
   const hadFocus = document.activeElement === $('stop');
   if (result) {
     finish(result);
-  }
-  else {
+    if (result.outcome === 'finished') void pointToProve();
+  } else {
     console.error(broken);
     show('failed', 'Something went wrong in RattleForge', broken instanceof Error ? broken.message : String(broken));
   }
@@ -398,6 +415,7 @@ function open(next: store.Program, fromLink = false) {
     store.setLastOpen(program.id);
     share.forget();
   }
+  delete document.body.dataset.next;
   editor.open(program.text, program.files);
   listFiles();
   proof.reset();
@@ -433,17 +451,12 @@ function sayInputSize() {
   $('tab-input').setAttribute('aria-label', lines === 0 ? 'Input' : lines === 1 ? 'Input, 1 line' : `Input, ${lines} lines`);
 }
 
-function programButton(id: string, name: string, about: string, contracts = false, onChoose?: () => void) {
+function programButton(id: string, name: string, about: string, onChoose?: () => void) {
   const item = document.createElement('li');
   const button = document.createElement('button');
   const title = document.createElement('strong');
   title.textContent = name;
   button.append(title);
-  if (contracts) {
-    const badge = document.createElement('b');
-    badge.textContent = 'Contracts';
-    button.append(badge);
-  }
   if (about) {
     const small = document.createElement('small');
     small.textContent = about;
@@ -466,15 +479,17 @@ function listPrograms() {
   const wanted = $<HTMLInputElement>('search').value.trim().toLowerCase();
   const matches = (text: string) => text.toLowerCase().includes(wanted);
   const mine = store.own().filter((one) => matches(one.name));
-  const examples = store.exampleIds().filter((one) => matches(`${one.name} ${one.about} ${one.contracts ? 'contracts' : ''}`));
+  const examples = store.exampleIds().filter((one) => matches(`${one.name} ${one.about} ${one.contracts ? 'contracts promises prove' : ''}`));
   $('own-programs').replaceChildren(...mine.map((one) => programButton(one.id, one.name, '')));
   $('own-section').hidden = !mine.length;
-  $('examples').replaceChildren(
-    ...examples.map(({ id, name, about, contracts }) => programButton(id, name, store.isEdited(id) ? 'You changed this one' : about, contracts)),
-  );
+  // Those that Prove has something to check in come first.
+  for (const [id, some] of Object.entries({ 'to-prove': examples.filter((one) => one.contracts), examples: examples.filter((one) => !one.contracts) })) {
+    $(id).replaceChildren(...some.map(({ id, name, about }) => programButton(id, name, store.isEdited(id) ? 'You changed this one' : about)));
+    $(`${id}-section`).hidden = !some.length;
+  }
   const row = lessons.row();
   const showLessons = matches(`${row.name} ${row.about} learn tutorial`);
-  $('lessons-row').replaceChildren(...(showLessons ? [programButton('', row.name, row.about, false, row.open)] : []));
+  $('lessons-row').replaceChildren(...(showLessons ? [programButton('', row.name, row.about, row.open)] : []));
   $('nothing-found').hidden = mine.length + examples.length > 0 || showLessons;
   const isExample = store.isExample(program.id);
   $('rename').hidden = isExample;
@@ -500,6 +515,7 @@ function toast(text: string, onUndo: () => void) {
 const editor = createEditor({
   parent: $('code'),
   onChange(file, text) {
+    delete document.body.dataset.next;
     if (file === MAIN) {
       program.text = text;
       checkLater(600);
@@ -585,7 +601,9 @@ const proof = createProof({
   onReport(report) {
     picture(report);
     lessons.update();
-    if (report.own.state !== 'idle') welcome.close();
+    if (report.own.state === 'idle') return;
+    welcome.close();
+    delete document.body.dataset.next;
   },
   current: () => ({ text: program.text, files: program.files }),
   guarded: (source) => engine?.guarded(source) ?? false,
@@ -600,6 +618,23 @@ const proof = createProof({
   },
   mark: (reasons) => editor.showUnproved(reasons.map((reason) => ({ file: reason.file, message: reason.title, line: reason.line!, column: reason.column ?? 1, length: reason.length ?? 0 }))),
   writeFile,
+  fix() {
+    const { id } = program;
+    const fixed = id === store.exampleIds()[0].id ? fixHalfway(editor.text()) : null;
+    if (!fixed) return null;
+    const write = (text: string | null) => {
+      if (!text || program.id !== id) return;
+      view('code');
+      editor.change(text);
+      listFiles();
+    };
+    return () => {
+      // (what else the reader changed since then stays)
+      write(fixHalfway(editor.text()));
+      toast('Fixed. Press Prove to check it.', () => write(fixHalfway(editor.text(), true)));
+      if (!byTouch()) $('prove').focus();
+    };
+  },
 });
 
 const lessons = createLessons({
@@ -626,7 +661,7 @@ $('keep').onclick = () => {
   editor.view.focus();
 };
 
-$('about-open').onclick = () => {
+for (const button of document.querySelectorAll<HTMLButtonElement>('#more .about-open')) button.onclick = () => {
   $('more').hidePopover();
   $('about-page').showPopover();
 };
@@ -670,13 +705,13 @@ $('programs').addEventListener('beforetoggle', (event) => {
 });
 $('programs').addEventListener('toggle', (event) => {
   // On a touch screen this would bring up the keyboard over the list.
-  if ((event as ToggleEvent).newState === 'open' && matchMedia('(hover: hover)').matches) $('search').focus();
+  if ((event as ToggleEvent).newState === 'open' && !byTouch()) $('search').focus();
 });
 $('search').oninput = listPrograms;
 $('search').onkeydown = (event) => {
   if (event.key !== 'Enter') return;
   event.preventDefault();
-  document.querySelector<HTMLButtonElement>('#own-programs button, #lessons-row button, #examples button')?.click();
+  document.querySelector<HTMLButtonElement>('#own-programs button, #lessons-row button, #to-prove button, #examples button')?.click();
 };
 $('new-program').onclick = () => {
   $('programs').hidePopover();

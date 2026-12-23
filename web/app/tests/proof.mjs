@@ -65,7 +65,7 @@ async function prove(page) {
   await page.waitForFunction(() => !['load', 'work'].includes(document.body.dataset.proof), null, { timeout: 150000 });
   const now = await proof(page);
   // The seal, the title and the color of the contracts have to agree.
-  assert.equal(await page.locator('#seal-text').textContent(), now === 'proved' ? 'Your code is proved' : 'Not proved');
+  assert.equal(await page.locator('#seal-text').textContent(), now === 'proved' ? 'Your code is proved' : now === 'open' ? 'Not proved' : 'Not proved yet');
   return now;
 }
 async function writeFile(page, name, text) {
@@ -86,7 +86,7 @@ async function checkLibrary(page, button = '#check-library') {
   if (button) await page.click(button);
   await page.waitForFunction(() => !document.getElementById('prove').hidden, null, { timeout: 240000 });
   const now = await whole(page), own = await proof(page);
-  assert.equal(await seal(page), own === 'proved' ? (now === 'passed' ? 'Code and library proved' : 'Your code is proved') : now === 'passed' ? 'Checked' : 'Not proved');
+  assert.equal(await seal(page), own === 'proved' ? (now === 'passed' ? 'Code and library proved' : 'Your code is proved') : now === 'passed' ? 'Checked' : own === 'open' ? 'Not proved' : 'Not proved yet');
   return now;
 }
 /** Both parts, one after the other. */
@@ -108,7 +108,7 @@ await part('right', async (page) => {
     await page.click('#run');
     await page.waitForFunction(() => document.body.dataset.state === 'finished');
     assert.deepEqual(requests.filter((path) => path.endsWith('.zst')), []);
-    assert.equal(await page.locator('#seal-text').textContent(), 'Not proved');
+    assert.equal(await page.locator('#seal-text').textContent(), 'Not proved yet');
   });
   await check('an example is proved', async () => {
     assert.equal(await prove(page), 'proved', await pane(page));
@@ -146,7 +146,7 @@ await part('right', async (page) => {
     await page.keyboard.press('End');
     await page.keyboard.type(' + 1');
     assert.equal(await proof(page), 'stale');
-    assert.equal(await page.locator('#seal-text').textContent(), 'Not proved');
+    assert.equal(await page.locator('#seal-text').textContent(), 'Not proved yet');
     assert.equal(await offered(page), false, 'the library goes with a proof of this text only');
     assert.equal(await page.locator('#proof-more').isVisible(), false);
     await shot(page, 'edited');
@@ -232,16 +232,46 @@ await part('wrong', async (page) => {
     await page.waitForFunction(() => document.body.dataset.state === 'finished');
     assert.match(await page.locator('#output').textContent(), /Halfway from 10 to 20 is 15/);
     assert.equal(await prove(page), 'open');
-    assert.match(await pane(page), /Line 13\s+This addition could panic/);
+    assert.match(await pane(page), /Line 13\s+This addition could crash, but halfway promises that it never does\s+It crashes when low \+ high goes over 4,294,967,295\./);
     assert.match(await page.locator('.unproved-line').innerText(), /\(low \+ high\) \/ 2/);
     await shot(page, 'refused');
     await page.locator('#proof-words summary').click();
     assert.match(await page.locator('#proof-text').textContent(), /goal add-allowed, line 13/);
     await page.locator('.reasons button').first().click();
     assert.match(await page.locator('#cursor').textContent(), /^Line 13,/);
-    await page.keyboard.press('Home');
-    await page.keyboard.press('Shift+End');
-    await page.keyboard.type('low + (high - low) / 2');
+    const text = () => page.evaluate(() => JSON.parse(localStorage['rattleforge.program.example-halfway'] ?? '{}').text);
+    const there = () => page.locator('.fix .go').isVisible();
+    assert(await there());
+    // What the reader wrote elsewhere stays, through the fix and its undo.
+    await page.locator('.cm-line', { hasText: 'halfway(0, 999)' }).click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' // mine');
+    assert.equal(await prove(page), 'open');
+    await page.click('.fix .go');
+    await page.waitForTimeout(400);
+    const fixed = await text();
+    assert.match(fixed, /\n\{\n {4}low \+ \(high - low\) \/ 2\n\}\n[^]*\/\/ mine/);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'prove');
+    assert.equal(await proof(page), 'stale');
+    await shot(page, 'fixed');
+    await page.locator('#toast button').click();
+    await page.waitForTimeout(400);
+    assert.match(await text(), /\n {4}\(low \+ high\) \/ 2\n {4}\/\/ To fix it[^]*\/\/ mine/);
+    // Ctrl+Z works too, as after any edit.
+    await page.click('.cm-content');
+    await page.keyboard.press('Control+z');
+    await page.waitForTimeout(400);
+    assert.equal(await text(), fixed);
+    await page.keyboard.press('Control+z');
+    // Whoever has changed that line keeps it.
+    await page.locator('.cm-line', { hasText: '(low + high) / 2' }).first().click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' + 0');
+    assert.equal(await prove(page), 'open');
+    assert.equal(await there(), false);
+    for (let n = 0; n < 8 && !await page.locator('.cm-line').filter({ hasText: /^ {4}\(low \+ high\) \/ 2$/ }).count(); n++) await page.keyboard.press('Control+z');
+    assert.equal(await prove(page), 'open');
+    await page.click('.fix .go');
     assert.equal(await prove(page), 'proved', await pane(page));
     assert.equal(await page.locator('.unproved-line').count(), 0);
   });
@@ -270,7 +300,7 @@ await part('wrong', async (page) => {
   await check('plain Rattle, where an overflow needs a proof even without contracts', async () => {
     await write(page, 'fn add(a: u32, b: u32) -> u32 {\n    a + b\n}\n\n#[unconfined]\nfn main() {\n    println!("{}", add(3, 4));\n}\n');
     assert.equal(await prove(page), 'open');
-    assert.match(await pane(page), /Line 2\s+This addition could overflow\s+.*\s+For example a = 4294967295, b = 1/);
+    assert.match(await pane(page), /Line 2\s+This addition could overflow\s+a \+ b must not go over 4,294,967,295\.\s+For example a = 4294967295, b = 1/);
     await shot(page, 'refused-overflow');
     await write(page, 'fn add(a: u32, b: u32) -> u32 {\n    a.wrapping_add(b)\n}\n\n#[unconfined]\nfn main() {\n    println!("{}", add(3, 4));\n}\n');
     assert.equal(await prove(page), 'nothing', 'safe, but it promises nothing');
@@ -363,7 +393,7 @@ await part('trouble', async (page, context) => {
     await page.keyboard.type(' + 1');
     await page.waitForFunction(() => !['load', 'work'].includes(document.body.dataset.proof), null, { timeout: 90000 });
     assert.equal(await proof(page), 'stale');
-    assert.equal(await page.locator('#seal-text').textContent(), 'Not proved');
+    assert.equal(await page.locator('#seal-text').textContent(), 'Not proved yet');
   });
   await check('words for a page that a proof took with it', async () => {
     await page.evaluate(() => localStorage.setItem('rattleforge.proving', '1'));
@@ -387,9 +417,42 @@ await part('trouble', async (page, context) => {
     await session.send('Storage.overrideQuotaForOrigin', { origin: home.slice(0, -1), quotaSize: 200e6 });
     await fresh(page);
     await write(page, HALF('n / 2'));
+    // The browser says so before anything is downloaded.
+    const pieces = () => requests.filter((path) => path.endsWith('.zst')).length;
+    const before = pieces();
     assert.equal(await prove(page), 'failed');
+    assert.equal(await said(page), 'There may not be enough disk space');
+    assert.match(await page.locator('#proof-detail').textContent(), /^Prove needs 1\.3 GB of disk space, and this browser has (?:less than that|room for about \d+ MB)\. Private windows often have too little\. Make room, then try again\.$/);
+    assert.equal(pieces(), before);
+    await shot(page, 'no-room');
+    await page.click('#more-button');
+    await page.click('#get-prover');
+    await page.waitForFunction(() => /Prove needs 1\.3 GB of disk space, and[^]*press the button again to try anyway/.test(document.getElementById('offline-note').textContent));
+    assert.equal(pieces(), before);
+    await page.keyboard.press('Escape');
+    // It may be wrong, so the reader can go on, and then the disk itself ends it.
+    await page.locator('#proof-body button', { hasText: 'Try anyway' }).click();
+    await page.waitForFunction(() => !['load', 'work'].includes(document.body.dataset.proof), null, { timeout: 90000 });
     assert.equal(await said(page), 'There isn’t enough disk space');
+    assert(pieces() > before);
     await session.send('Storage.overrideQuotaForOrigin', { origin: home.slice(0, -1) });
+  });
+  await check('a private window, which has too little room, and a browser that says so itself', async () => {
+    const other = await chromium.launch({ executablePath, args });
+    for (const [estimate, words] of [[null, /this browser has less than that\. Private windows often have too little\./], [{ quota: 500e6, usage: 100e6 }, /this browser has room for about 400 MB\. Private windows/]]) {
+      const alone = await other.newPage();
+      if (estimate) await alone.addInitScript((it) => { StorageManager.prototype.estimate = async () => it; }, estimate);
+      await alone.goto(home);
+      await alone.waitForFunction(() => document.body.dataset.state === 'ready');
+      const before = requests.filter((path) => path.endsWith('.zst')).length;
+      await open(alone, 'Halfway');
+      assert.equal(await prove(alone), 'failed');
+      assert.equal(await said(alone), 'There may not be enough disk space');
+      assert.match(await alone.locator('#proof-detail').textContent(), words);
+      assert.equal(requests.filter((path) => path.endsWith('.zst')).length, before);
+      assert.deepEqual(await alone.evaluate(async () => { const names = []; for await (const name of (await navigator.storage.getDirectory()).keys()) names.push(name); return names; }), [], 'the question leaves no file');
+    }
+    await other.close();
   });
   await check('a damaged download', async () => {
     await page.route(/\.zst$/, async (route) => {
@@ -468,7 +531,7 @@ await part('library', async (page) => {
     await page.locator('.cm-line', { hasText: 'cents / people' }).click();
     await page.keyboard.press('End');
     await page.keyboard.type(' + 1');
-    assert.deepEqual([await proof(page), await whole(page), await seal(page)], ['stale', 'stale', 'Not proved']);
+    assert.deepEqual([await proof(page), await whole(page), await seal(page)], ['stale', 'stale', 'Not proved yet']);
     for (let n = 0; n < 8 && await proof(page) === 'stale'; n++) await page.keyboard.press('Control+z');
     assert.deepEqual([await proof(page), await whole(page), await seal(page)], ['proved', 'passed', 'Code and library proved']);
   });
@@ -491,7 +554,7 @@ await part('library', async (page) => {
     await page.locator('.cm-line', { hasText: 'cents / people' }).click();
     await page.keyboard.press('End');
     await page.keyboard.type(' + 1');
-    assert.deepEqual([await proof(page), await seal(page)], ['stale', 'Not proved']);
+    assert.deepEqual([await proof(page), await seal(page)], ['stale', 'Not proved yet']);
     await page.waitForFunction(() => !document.getElementById('prove').hidden, null, { timeout: 3000 });
     assert.equal(await checkLibrary(page, null), 'stale');
     assert.match(await wholePane(page), /The library check was stopped/);

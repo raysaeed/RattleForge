@@ -12,6 +12,7 @@ import type { ProofReport } from './proof-report.ts';
 import { ENOUGH_MEMORY } from './proof.ts';
 import { missing, toDownload } from './prover.ts';
 import * as store from './store.ts';
+import { byTouch } from './touch.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const KEY = 'rattleforge.lessons';
@@ -176,7 +177,7 @@ export function createLessons(options: LessonOptions) {
     const { write } = step()!;
     options.write(write!.edit(options.text()));
     // The button may be gone now.
-    if (matchMedia('(hover: hover)').matches && $('lesson-write').hidden) $(step()?.wants === 'proved' || step()?.wants === 'open' ? 'prove' : 'lesson-next').focus();
+    if (!byTouch() && $('lesson-write').hidden) $(step()?.wants === 'proved' || step()?.wants === 'open' ? 'prove' : 'lesson-next').focus();
   };
   $('lesson-read').onclick = () => {
     const said = `Prove would say: ${step()!.answer}`;

@@ -71,12 +71,12 @@ await check('first load', async () => {
 });
 
 await check('every example', async () => {
-  const names = await page.locator('#examples strong').allTextContents().then((found) => found.length ? found : page.evaluate(() => {
+  const names = await page.evaluate(() => {
     document.getElementById('programs-button').click();
-    const list = [...document.querySelectorAll('#examples strong')].map((one) => one.textContent);
+    const list = [...document.querySelectorAll('#to-prove strong, #examples strong')].map((one) => one.textContent);
     document.getElementById('programs').hidePopover();
     return list;
-  }));
+  });
   const said = [];
   for (const name of names) {
     await open(page, name);
@@ -403,28 +403,39 @@ await check('About, from the foot of the page and from the menu, also on a phone
     await page.waitForFunction(() => document.body.dataset.state === 'ready');
     const about = page.locator('#about-page');
     assert.equal(await about.isVisible(), false);
-    await page.locator('footer button').click();
+    const phone = viewport.width <= 820;
+    assert.equal(await page.locator('footer').isVisible(), !phone);
+    if (phone) {
+      // What stands at the foot of a larger page is the first thing in the menu here.
+      await page.click('#more-button');
+      const site = await page.locator('#site').innerText();
+      assert.match(site, /About\s+Privacy and disclaimer\s+Licenses\s+An independent project, not made or endorsed by Anthropic\. © 2026 Ray Saeed\. Open source under Apache 2\.0\./);
+      const low = await page.evaluate(() => { const { top, bottom } = document.getElementById('site').getBoundingClientRect(); return { top, bottom, high: innerHeight, wide: document.getElementById('more').scrollWidth - document.getElementById('more').clientWidth }; });
+      assert(low.top >= 0 && low.bottom < low.high * 0.6 && low.wide <= 0, `all of it without scrolling: ${JSON.stringify(low)}`);
+      assert.equal(await page.locator('#site-again').isVisible(), false, 'said once');
+      await shot(page, `menu-${viewport.width}`);
+      await page.locator('#site button').click();
+    } else await page.locator('footer button').click();
     const text = await about.innerText();
     for (const heading of ['What is this?', 'What does Prove do?', 'Is my code private?', 'Is it finished?', 'Who made it?']) assert(text.includes(heading), heading);
     assert.match(text, /Ray Saeed, with Claude and Neon, and tested with Hermes\. It isn’t made or endorsed by Anthropic\./);
     assert.equal(await about.locator('a').first().getAttribute('href'), 'https://raysaeed.com');
     assert.match(text, /© 2026 Ray Saeed\. Open source under Apache 2\.0\./);
-    const foot0 = await page.locator('footer').innerText();
-    assert.equal(/© 2026 Ray Saeed/.test(foot0), viewport.width > 820, 'a phone has no room for it');
-    assert.match(foot0, /not made or endorsed by Anthropic\.\s+About\s+Privacy and disclaimer\s+Licenses/);
+    if (!phone) assert.match(await page.locator('footer').innerText(), /© 2026 Ray Saeed[^]*not made or endorsed by Anthropic\.\s+About\s+Privacy and disclaimer\s+Licenses/);
     const box = await about.boundingBox();
     assert(box.x >= 0 && box.y >= 0 && box.x + box.width <= viewport.width && box.y + box.height <= viewport.height, JSON.stringify(box));
     await shot(page, `about-${viewport.width}`);
     await about.getByRole('button', { name: 'Close' }).click();
     assert.equal(await about.isVisible(), false);
     await page.click('#more-button');
-    await page.click('#about-open');
+    await page.locator('#more .about-open:visible').click();
     assert.deepEqual([await about.isVisible(), await page.locator('#more').isVisible()], [true, false]);
     await page.keyboard.press('Escape');
     assert.equal(await about.isVisible(), false);
-    // The foot of a phone's page is low, and all of it has to fit above the edge and below the buttons.
-    const foot = await page.evaluate(() => { const range = document.createRange(); range.selectNodeContents(document.querySelector('footer')); const { top, bottom } = range.getBoundingClientRect(); return { top, bottom, run: document.getElementById('run').getBoundingClientRect().bottom, high: innerHeight }; });
-    assert(foot.bottom <= foot.high && (viewport.width > 820 || foot.top >= foot.run), JSON.stringify(foot));
+    if (!phone) {
+      const foot = await page.evaluate(() => { const range = document.createRange(); range.selectNodeContents(document.querySelector('footer')); return { bottom: range.getBoundingClientRect().bottom, high: innerHeight }; });
+      assert(foot.bottom <= foot.high, JSON.stringify(foot));
+    }
     await page.context().close();
   }
 });
@@ -437,7 +448,8 @@ await check('the privacy page, and no cookies', async () => {
     await page.waitForFunction(() => document.body.dataset.state === 'ready');
     await page.click('#run');
     await page.waitForFunction(() => document.body.dataset.state === 'finished');
-    await page.locator('footer a', { hasText: 'Privacy and disclaimer' }).click();
+    if (viewport.width <= 820) await page.click('#more-button');
+    await page.locator('footer a:visible, #site a:visible', { hasText: 'Privacy and disclaimer' }).click();
     await page.waitForURL(/privacy/);
     const text = await page.locator('main').innerText();
     for (const words of ['RattleForge never sends them to us or anyone else.', 'RattleForge uses no cookies.', 'Cloudflare hosts this site.', 'Contact Ray at raysaeed.com.', 'No warranty', 'As far as the law allows, we are not liable for any loss or damage from using it.']) assert(text.includes(words), words);
@@ -450,6 +462,101 @@ await check('the privacy page, and no cookies', async () => {
     for (const answer of answers) assert.equal((await answer.allHeaders())['set-cookie'], undefined);
     await page.context().close();
   }
+});
+await check('after a run, Prove is the bright button, where it has something to check', async () => {
+  const color = (page, id) => page.evaluate((it) => getComputedStyle(document.getElementById(it)).backgroundImage !== 'none', id);
+  const next = (page) => page.evaluate(() => document.body.dataset.next === 'prove');
+  for (const [name, options] of Object.entries({ dark: {}, light: {}, phone: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } })) {
+    const { page } = await context(options);
+    await page.addInitScript(() => localStorage.getItem('rattleforge.open') ?? localStorage.setItem('rattleforge.open', 'example-halfway'));
+    if (name === 'light') await page.addInitScript(() => localStorage.setItem('rattleforge.look', 'light'));
+    await page.goto(home);
+    await page.waitForFunction(() => document.body.dataset.state === 'ready');
+    assert.deepEqual([await color(page, 'run'), await color(page, 'prove')], [true, false]);
+    const before = await page.locator('#prove').boundingBox();
+    await run(page);
+    await page.waitForFunction(() => document.body.dataset.next === 'prove');
+    await page.waitForTimeout(250);
+    assert.deepEqual([await color(page, 'run'), await color(page, 'prove')], [false, true]);
+    assert.deepEqual(await page.locator('#prove').boundingBox(), before, 'nothing moves');
+    await shot(page, `next-prove-${name}`);
+    if (name !== 'dark') { await page.context().close(); continue; }
+    await run(page);
+    await page.waitForFunction(() => document.body.dataset.next === 'prove', null, { timeout: 5000 });
+    await page.click('.cm-content');
+    await page.keyboard.type(' ');
+    assert.equal(await next(page), false, 'an edit ends it');
+    await run(page);
+    await page.waitForFunction(() => document.body.dataset.next === 'prove');
+    await open(page, 'Maze');
+    assert.equal(await next(page), false, 'so does another program');
+    await run(page);
+    await page.waitForTimeout(500);
+    assert.equal(await next(page), false, 'and Maze promises nothing');
+    await page.context().close();
+  }
+  const small = await context();
+  await small.page.addInitScript(() => { localStorage.setItem('rattleforge.open', 'example-halfway'); Object.defineProperty(Navigator.prototype, 'deviceMemory', { get: () => 4 }); });
+  await small.page.goto(home);
+  await small.page.waitForFunction(() => document.body.dataset.state === 'ready');
+  await run(small.page);
+  await small.page.waitForTimeout(500);
+  assert.equal(await next(small.page), false, 'nor on a device that is too small for a proof');
+  await small.page.context().close();
+});
+await check('the list of programs starts with those to prove', async () => {
+  for (const viewport of [{ width: 1440, height: 860 }, { width: 390, height: 844 }]) {
+    const { page } = await context({ viewport });
+    await page.goto(home);
+    await page.waitForFunction(() => document.body.dataset.state === 'ready');
+    await page.click('#programs-button');
+    assert.deepEqual(await page.locator('#to-prove strong').allTextContents(), ['Halfway', 'Split the bill', 'First line', 'Contracts and macros']);
+    assert.equal(await page.locator('#examples strong').count(), 9);
+    const text = await page.locator('#programs').innerText();
+    assert(text.indexOf('Try Prove on these') > 0 && text.indexOf('Try Prove on these') < text.indexOf('More to run'));
+    assert.doesNotMatch(text, /^Contracts$/m);
+    await shot(page, `programs-${viewport.width}`);
+    await page.fill('#search', 'maze');
+    assert.deepEqual([await page.locator('#to-prove-section').isVisible(), await page.locator('#examples-section').isVisible()], [false, true]);
+    await page.context().close();
+  }
+});
+await check('the word about a change that can be undone fits a phone', async () => {
+  const { page } = await context({ viewport: { width: 390, height: 844 } });
+  await page.addInitScript(() => localStorage.setItem('rattleforge.open', 'example-halfway'));
+  await page.goto(home);
+  await page.waitForFunction(() => document.body.dataset.state === 'ready');
+  for (const width of [430, 390, 360, 320]) {
+    await page.setViewportSize({ width, height: 700 });
+    const box = await page.evaluate(() => {
+      document.getElementById('toast').hidden = false;
+      document.getElementById('toast').firstElementChild.textContent = 'Fixed. Press Prove to check it.';
+      const { left, right, bottom, height } = document.getElementById('toast').getBoundingClientRect();
+      return { left, right, height, above: document.getElementById('run').getBoundingClientRect().top - bottom };
+    });
+    assert(box.left >= 0 && box.right <= width && box.height < (width < 340 ? 70 : 54) && box.above >= 0, `${width}: ${JSON.stringify(box)}`);
+  }
+  await page.context().close();
+});
+await check('no keyboard shortcuts where there is only a finger', async () => {
+  const keys = (page) => page.evaluate(() => [document.getElementById('keys').checkVisibility(), document.getElementById('run-key').checkVisibility(), /press (Ctrl|⌘)/.test(document.getElementById('detail').textContent)]);
+  // (1180 wide is a tablet. The last one is a phone that says it can hover, as some do.)
+  for (const [options, hovers] of [[{ viewport: { width: 390, height: 844 } }], [{ viewport: { width: 1180, height: 820 } }], [{ viewport: { width: 390, height: 844 } }, true]]) {
+    const { page } = await context({ ...options, hasTouch: true, isMobile: true });
+    if (hovers) await (await page.context().newCDPSession(page)).send('Emulation.setEmulatedMedia', { features: [{ name: 'hover', value: 'hover' }, { name: 'pointer', value: 'coarse' }] });
+    await page.goto(home);
+    await page.waitForFunction(() => document.body.dataset.state === 'ready');
+    await page.click('#more-button');
+    assert.deepEqual(await keys(page), [false, false, false]);
+    assert.doesNotMatch(await page.locator('#more').innerText(), /Keys|Ctrl/);
+    await page.context().close();
+  }
+  const { page: desk } = await context();
+  await desk.goto(home);
+  await desk.waitForFunction(() => document.body.dataset.state === 'ready');
+  await desk.click('#more-button');
+  assert.deepEqual(await keys(desk), [true, true, true]);
+  await desk.context().close();
 });
 await check('the files above the code are never cut: with one and with several, whatever the badge says, and with larger letters', async () => {
   const wide = [320, 360, 390, 412, 430, 600, 821, 1024, 1440];

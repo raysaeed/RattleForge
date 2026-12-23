@@ -189,7 +189,7 @@ if (process.env.PART !== 'proof') {
           const wrong = await page.evaluate(() => {
             const found = [];
             if (document.documentElement.scrollWidth > innerWidth) found.push('scrolls sideways');
-            if (![...document.querySelectorAll('footer span')].some((one) => /not made or endorsed by Anthropic/.test(one.textContent) && one.checkVisibility())) found.push('no footer');
+            if (document.querySelector('footer').checkVisibility() !== innerWidth > 820) found.push('the foot of the page');
             for (const one of document.querySelectorAll('#welcome :is(h2, p)')) if (!one.checkVisibility()) found.push(`no ${one.textContent}`);
             for (const id of ['prove', 'run', 'welcome-prove', 'welcome-lessons', 'welcome-note']) {
               const it = document.getElementById(id);
@@ -236,7 +236,9 @@ if (process.env.PART !== 'proof') {
       });
     }
   });
-  await check('the connection is lost before the first proof', () => visit({}, async (page, context) => {
+  // (a private window would lack the room, which Prove says first)
+  const disk = mkdtempSync(join(tmpdir(), 'rattleforge-'));
+  await check('the connection is lost before the first proof', () => visit({ profile: disk }, async (page, context) => {
     await sized(page);
     await page.waitForFunction(() => document.getElementById('offline-run').textContent === 'Works offline', null, { timeout: 20000 });
     await context.setOffline(true);
@@ -252,6 +254,7 @@ if (process.env.PART !== 'proof') {
     assert.equal(await page.evaluate(() => window.seen), false);
     assert.equal(await title(page), 'Halfway');
   }));
+  rmSync(disk, { recursive: true, force: true });
 }
 
 if (process.env.PART !== 'page') {

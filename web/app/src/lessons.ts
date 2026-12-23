@@ -164,11 +164,11 @@ export const lessons: Lesson[] = [
     start: program({ keeps: MOST, safe: true }),
     steps: [
       {
-        say: 'The promise holds whenever `to_pay` gives an answer. Does it always give one? `#[never_panics]` promises that it never stops with an error instead. Run looks fine. Press Prove.',
+        say: 'The promise holds whenever `to_pay` gives an answer. Does it always give one? `#[never_panics]` promises that it never panics, which means that it never crashes. Run looks fine. Press Prove.',
         wants: 'open',
         promise: MOST,
-        refused: /could panic/,
-        answer: 'Line 8: This subtraction could panic, and `to_pay` promises that it never panics. It panics if price < coupon.',
+        refused: /could crash/,
+        answer: 'Line 8: This subtraction could crash, but `to_pay` promises that it never does. It crashes when `price` is less than `coupon`.',
       },
       {
         say: 'A coupon bigger than the price! Then the subtraction stops the program, and Run never tried that. So say what `to_pay` needs, on a new line above `ensures`:',

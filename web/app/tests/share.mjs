@@ -95,7 +95,7 @@ if (process.env.PART !== 'proof') {
   await check('every example comes back as it was', async () => {
     const names = await mine.evaluate(() => {
       document.getElementById('programs-button').click();
-      const list = [...document.querySelectorAll('#examples strong')].map((one) => one.textContent);
+      const list = [...document.querySelectorAll('#to-prove strong, #examples strong')].map((one) => one.textContent);
       document.getElementById('programs').hidePopover();
       return list;
     });
@@ -321,7 +321,7 @@ if (process.env.PART !== 'page') {
     await ready(from);
     const name = await from.evaluate(() => {
       document.getElementById('programs-button').click();
-      return [...document.querySelectorAll('#examples strong')].map((one) => one.textContent);
+      return [...document.querySelectorAll('#to-prove strong, #examples strong')].map((one) => one.textContent);
     });
     await from.keyboard.press('Escape');
     let address = '';

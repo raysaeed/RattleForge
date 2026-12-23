@@ -63,7 +63,7 @@ export function memoryOf(executable) {
 
 export async function open(page, name) {
   await page.click('#programs-button');
-  await page.locator('#examples button, #own-programs button, #lessons-row button').filter({ has: page.locator(`strong:text-is("${name}")`) }).click();
+  await page.locator('#to-prove button, #examples button, #own-programs button, #lessons-row button').filter({ has: page.locator(`strong:text-is("${name}")`) }).click();
 }
 export async function write(page, text) {
   await page.click('.cm-content');

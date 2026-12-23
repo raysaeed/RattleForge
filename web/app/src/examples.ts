@@ -23,7 +23,7 @@ export interface Example {
   name: string;
   about: string;
   source: string;
-  /** Has `requires` and `ensures`, which Rust doesn't. */
+  /** Has `requires` and `ensures`, so Prove has something to check. */
   contracts?: true;
   /** Its specs and proofs, by path. Without any, the prover still tries the library's tactic. */
   files?: Record<string, string>;
@@ -54,6 +54,16 @@ export const examples: Example[] = [
   },
   { id: 'macros', name: 'Contracts and macros', about: 'Prints nothing, exits with 20', source: macros, contracts: true, files: proofs.macros },
 ];
+
+/** The function of Halfway, as it is and as it should be. */
+const broken = /#\[never_panics\][^]*?\n\}/.exec(halfway)![0];
+const fixed = broken.replace(/( {4}).*\/ 2\n[^]*\n\}$/, '$1low + (high - low) / 2\n}');
+
+/** Halfway with its bug fixed, or with it back. Null if the reader has written something else there. */
+export const fixHalfway = (text: string, back = false): string | null => {
+  const [from, to] = back ? [fixed, broken] : [broken, fixed];
+  return text.includes(from) ? text.replace(from, () => to) : null;
+};
 
 export const starter = `#![dialect(Rust)]
 

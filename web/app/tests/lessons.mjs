@@ -300,7 +300,7 @@ await part('around', async (first, context) => {
           await page.waitForFunction(() => !document.getElementById('lesson-read').hidden);
           await page.click('#lesson-read');
           assert.equal(await noted(page), plain(`Prove would say: ${step.answer}`));
-          assert.equal(await page.locator('#seal-text').textContent(), 'Not proved');
+          assert.equal(await page.locator('#seal-text').textContent(), 'Not proved yet');
         }
         assert.equal(await said(page), plain(lesson.end));
         if (lesson !== lessons.at(-1)) await page.click('#lesson-next');

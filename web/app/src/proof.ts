@@ -11,7 +11,7 @@
 import { promisesNothing, readContracts, type Contracts } from './contracts.ts';
 import { MAIN, withCode } from './editor.ts';
 import type { ProofReport } from './proof-report.ts';
-import { getProver, missing, removeProver, toDownload, type ProofResult, type ProofStage } from './prover.ts';
+import { PRIVATE, getProver, lacksRoom, missing, removeProver, toDownload, type ProofResult, type ProofStage } from './prover.ts';
 import { readRefusal, startInvariants, type Reason } from './refusal.ts';
 import * as store from './store.ts';
 
@@ -20,7 +20,7 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 /** A proof that takes longer is stopped. */
 const TIME_LIMIT = 8 * 60_000;
 /** What a proof takes, in the words of the page. */
-const [MEMORY, DISK_OWN, DISK_WHOLE] = ['2 GB', '1.3 GB', '3.2 GB'];
+const [MEMORY, DISK_OWN, DISK_LIBRARY] = ['2 GB', '1.3 GB', '1.9 GB'];
 /** Chrome gives the PC's memory in whole powers of two, and an 8 GB PC as 8. */
 export const ENOUGH_MEMORY = 8;
 /** Set while a proof runs, to what runs. If it is still there when the page opens, the browser closed the page then. */
@@ -55,6 +55,8 @@ export interface ProofOptions {
   goTo: (reason: Reason) => void;
   mark: (reasons: Reason[]) => void;
   writeFile: (file: string, text: string) => void;
+  /** Puts in the known fix of this program, or null if it has none. */
+  fix: () => (() => void) | null;
   /** Gets each new state of what `report` gives, also while a proof runs. */
   onReport?: (report: ProofReport) => void;
 }
@@ -81,6 +83,8 @@ export function createProof(options: ProofOptions) {
   /** The rest of what `report` gives. */
   let found: { contracts: Contracts | null; reasons: Reason[]; ownSeconds: number | null; wholeSeconds: number | null } = { contracts: null, reasons: [], ownSeconds: null, wholeSeconds: null };
   let anyway = false;
+  /** The same for the parts that there may be too little disk space for. */
+  const warned = new Set<'own' | 'library'>();
   /** Set while the library code is checked. An edit ends that, as its answer would be about a text that is gone. */
   let checksWhole = false;
   let always = store.read(LIBRARY) === 'always';
@@ -114,7 +118,7 @@ export function createProof(options: ProofOptions) {
     $('proof-limits').replaceChildren(...more.map((text) => element('p', text)));
     // A phone has room for the last word only (style.css).
     const seal = (first: string, last: string) => `<span class="wide">${first} </span><span class="last">${last}</span>`;
-    $('seal-text').innerHTML = proved ? seal(passed ? 'Code and library' : 'Your code is', 'proved') : passed ? 'Checked' : 'Not proved';
+    $('seal-text').innerHTML = proved ? seal(passed ? 'Code and library' : 'Your code is', 'proved') : passed ? 'Checked' : dataset.proof === 'open' ? 'Not proved' : 'Not proved<span class="wide"> yet</span>';
     $('seal-title').textContent = proved ? (passed ? 'Your code and the library code it uses are proved' : 'Your code is proved')
       : passed ? 'Checked, but this code promises nothing' : 'Nothing here is proved yet';
     options.onReport?.(report());
@@ -220,9 +224,9 @@ export function createProof(options: ProofOptions) {
     const count = reasons.length;
     if (kind === 'limit') settle('failed', text, 'The prover gave up', 'This says nothing about your program. It’s too large for the prover, or uses something that the prover can’t do yet.');
     else if (kind === 'mistake') settle('open', text, count === 1 ? 'A mistake to fix first' : `${count} mistakes to fix first`, 'The prover can’t read this contract or proof yet, so nothing is proved.');
-    else settle('open', text, count === 1 ? 'One thing isn’t proved' : `${count} things aren’t proved`, promisesNothing(contracts) ? 'Rattle asks for a proof wherever this program could go wrong.' : 'So the program may break its contract, or the prover needs help to see that it doesn’t.');
+    else settle('open', text, count === 1 ? 'One thing isn’t proved' : `${count} things aren’t proved`, promisesNothing(contracts) ? 'Rattle asks for a proof wherever this program could go wrong.' : 'So the program may break a promise, or the prover needs help to see that it doesn’t.');
     const body: HTMLElement[] = [element('ol', reasons.map((reason) => row(reason, [
-      ...(reason.detail ? [kind === 'open' ? code(reason.detail) : element('small', reason.detail)] : []),
+      ...(reason.plain ? [element('span', reason.plain, 'plain')] : reason.detail ? [kind === 'open' ? code(reason.detail) : element('small', reason.detail)] : []),
       ...(reason.here ? [fact('Here', code(reason.here))] : []),
       ...(reason.example ? [fact('For example', code(reason.example))] : []),
     ])), 'reasons')];
@@ -237,7 +241,14 @@ export function createProof(options: ProofOptions) {
         help.append(start);
       }
       body.push(help);
-    } else if (kind === 'open') body.push(element('p', 'If the promise is wrong for some input, fix the code or the promise. If it always holds, prove the step yourself in Proofs. The prover’s own words below say what it knows, and how a proof starts.', 'limits'));
+    } else if (kind === 'open') {
+      const fix = options.fix();
+      if (fix) {
+        const button = element('button', 'Fix it for me', 'go') as HTMLButtonElement;
+        button.onclick = () => { if (!stale) fix(); };
+        body.push(element('div', [button, element('p', 'This writes `low + (high - low) / 2` in its place, which never goes over the limit. You can undo it.')], 'fix'));
+      } else body.push(element('p', 'If this can really happen, fix the code or the promise. If it can’t, the prover needs your help: add a proof with the Proofs button above the code. The prover’s own words below say how that starts.', 'limits'));
+    }
     $('proof-body').replaceChildren(...body);
     $('proof-words').hidden = false;
     $('proof-text').textContent = result.text.replaceAll('src/program/', '').trim();
@@ -274,7 +285,7 @@ export function createProof(options: ProofOptions) {
   }
 
   const WHY: Record<'disk' | 'memory' | 'network' | '', [string, string]> = {
-    disk: ['There isn’t enough disk space', `The prover needs ${DISK_OWN} of free space. Make room, then try again.`],
+    disk: ['There isn’t enough disk space', `Prove needs ${DISK_OWN} of free space. ${PRIVATE} Make room, then try again.`],
     memory: ['The prover ran out of memory', 'Close other tabs and apps, then try again. This says nothing about your program.'],
     network: ['The prover isn’t all on this device yet', 'The rest of it couldn’t be downloaded. Check your connection, then try again. It goes on where it stopped, and once it’s here, Prove needs no internet.'],
     '': ['The prover stopped working', 'This says nothing about your program. Close other tabs, then try again.'],
@@ -289,6 +300,9 @@ export function createProof(options: ProofOptions) {
     let problem = '';
     try {
       const lacks = await missing();
+      const short = lacks.length || warned.has('own') ? '' : await lacksRoom('own');
+      if (running !== current) return false;
+      if (short) return tooLittleRoom(short);
       if (lacks.length) problem = `It lacks ${lacks.join(', ')}. Use Chrome or Edge, version 137 or later, on a computer.`;
       else {
         const prover = await getProver();
@@ -338,6 +352,15 @@ export function createProof(options: ProofOptions) {
     return !!theorem;
   }
 
+  /** The offer to go on all the same, as the browser may be wrong about its room. */
+  function tooLittleRoom(short: string) {
+    settle('failed', null, 'There may not be enough disk space', `${short} Make room, then try again.`);
+    const go = element('button', 'Try anyway', 'ghost');
+    go.onclick = () => { warned.add('own'); $('prove').click(); };
+    $('proof-body').replaceChildren(go);
+    return false;
+  }
+
   async function sizeLibrary() {
     try {
       librarySize = (await missing('whole')).length ? null : await toDownload('library');
@@ -361,9 +384,11 @@ export function createProof(options: ProofOptions) {
     say('load', 'Getting the library check ready');
     let result: (ProofResult & { late: boolean }) | null = null;
     let lacks: string[] = [];
+    let short = '';
     try {
       lacks = await missing('whole');
-      if (!lacks.length) {
+      if (!lacks.length && !warned.has('library')) short = await lacksRoom('library');
+      if (!lacks.length && !short) {
         const prover = await getProver();
         // (the prover counts its first part too, which is here already)
         const { own: { total: first } } = await prover.held();
@@ -384,7 +409,10 @@ export function createProof(options: ProofOptions) {
       $('whole-text').textContent = text.replaceAll('src/program/', '').trim();
     };
     if (lacks.length) say('failed', 'This browser can’t check the library code', `It lacks ${lacks.join(', ')}. Use Chrome or Edge, version 137 or later. ${stands}`);
-    else if (!result) say('failed', 'The library check didn’t start', `Check your connection, then try again. ${stands}`);
+    else if (short) {
+      warned.add('library');
+      say('failed', 'There may not be enough disk space', `${short} Press the button again to try anyway. ${stands}`);
+    } else if (!result) say('failed', 'The library check didn’t start', `Check your connection, then try again. ${stands}`);
     else if (result.outcome === 'stopped') {
       if (result.late) say('failed', 'The library check didn’t finish', `It was stopped after 8 minutes, which says nothing about your program. ${stands}`);
       else if (stale) say('stopped', 'The library check was stopped', 'You changed your code, and this was about the text before that. Press Prove to start again.');
@@ -392,7 +420,7 @@ export function createProof(options: ProofOptions) {
     } else if (result.outcome === 'broke') {
       console.error(result.message);
       const why = {
-        disk: `It needs ${DISK_WHOLE} of disk space in all. Make room, then try again.`,
+        disk: `It needs ${DISK_LIBRARY} more disk space. ${PRIVATE} Make room, then try again.`,
         memory: 'It ran out of memory. Close other tabs and apps, then try again.',
         network: 'The library’s proofs aren’t all on this device yet, and the rest couldn’t be downloaded. Check your connection, then try again. It goes on where it stopped.',
         axioms: 'Something that it rests on has no proof. The prover’s own words below say what.',

@@ -98,6 +98,44 @@ export async function heldParts(): Promise<{ own: Held; library: Held }> {
   return { own, library: { done: whole.done - own.done, total: whole.total - own.total } };
 }
 
+/** What each part takes on the disk, in bytes. */
+const DISK = { own: 1.3e9, library: 1.9e9 };
+const gigabytes = (bytes: number) => (bytes < 0.95e9 ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`);
+
+/**
+ * Whether the browser would take a file of that size. It isn't written, only asked for, so that takes no time. This
+ * goes by the browser's own limit, which `estimate` keeps from pages: Chrome says 10 GB there, also in a private window.
+ */
+async function takes(size: number): Promise<boolean> {
+  try {
+    const root = await navigator.storage.getDirectory();
+    const name = 'prover-room';
+    try {
+      const file = await (await root.getFileHandle(name, { create: true })).createWritable();
+      try { await file.truncate(size); } finally { await file.abort(); }
+    } finally { await root.removeEntry(name); }
+  } catch (error) {
+    return (error as Error).name !== 'QuotaExceededError';
+  }
+  return true;
+}
+
+/**
+ * Says so if this browser hasn't the room for what a part would still download, or gives an empty text. All that it
+ * tells is rough, as its limits go by the size of the disk and not by what is free on it. So whoever wants to can go
+ * on, and a disk that is full all the same still ends the download.
+ */
+export async function lacksRoom(part: 'own' | 'library'): Promise<string> {
+  const { done, total } = (await heldParts())[part];
+  const needs = total ? Math.ceil(DISK[part] * (1 - done / total)) : 0;
+  if (!needs) return '';
+  const { quota = Infinity, usage = 0 } = await navigator.storage?.estimate?.().catch(() => ({} as StorageEstimate)) ?? {};
+  const room = Math.max(0, quota - usage);
+  if (room >= needs && await takes(needs)) return '';
+  return `${part === 'own' ? 'Prove' : 'The library check'} needs ${gigabytes(needs)}${done || part === 'library' ? ' more' : ''} of disk space, and this browser has ${room < needs ? `room for about ${gigabytes(room)}` : 'less than that'}. ${PRIVATE}`;
+}
+export const PRIVATE = 'Private windows often have too little.';
+
 /** A proof reads the file that a download writes, so only one of them can have it. */
 async function alone(work: () => Promise<ProofResult>): Promise<ProofResult> {
   proofs++;

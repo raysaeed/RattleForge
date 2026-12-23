@@ -26,6 +26,7 @@ Prove does the first. Then "Check the library code too" offers the second, which
 | `src/welcome.ts`, `src/welcome.css` | What a newcomer reads first, until the first Run or Prove |
 | `src/engine.ts` | The one place that knows the compiler, `../../tools/browser-run` |
 | `src/offline.ts`, `sw.js` | What works with no internet, newer versions, and installing |
+| `src/touch.ts` | Whether this is a phone or a tablet, where keyboard shortcuts are of no use |
 | `src/store.ts` | The reader's programs, in the browser's own storage |
 | `src/examples.ts`, `src/example-proofs.ts` | The examples: two in `src/examples`, and test programs from `../../rattle`, whose proofs get the crate name `program` |
 | `scripts/engine.mjs` | Copies the compiler and the prover into `public/engine`, and checks its hashes and that no file is over 25 MiB |
@@ -92,5 +93,7 @@ Prove checks the program's own code. The check of the library code comes after t
 | The library code, on top of that | 149 MB in 55 pieces | 3.10 GB in all | up to 2.4 GB |
 
 Each step has a worker of its own, which ends with it, so its memory is free again. An edit during the library check ends it, as its answer would be about a text that is gone. That check needs JavaScript Promise Integration (Chrome and Edge from version 137, by caniuse.com). Without it, the page still proves the program's own code and doesn't offer the button.
+
+Before a download, the page asks the browser whether it has room for the part that is needed now, and says so if not. `navigator.storage.estimate` alone won't do: Chromium 158 says 10 GB there, also in a private window that has far less. So the page also asks for an empty file of that size, and drops it. Browsers set their limits [by the size of the disk](https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria) and not by what is free on it, so none of this is exact. The reader can try anyway, and a disk that is full all the same ends the download with words of its own.
 
 A program's crate is always called `program`. Its other files are `specs/Lib.antt`, `proofs/Invariants.antt` and `proofs/Lib.antt`. Without the last one, the prover tries the library's tactic on each goal.

@@ -4,7 +4,7 @@
 import {
   autocompletion, closeBrackets, closeBracketsKeymap, completeAnyWord, type CompletionContext, type CompletionResult,
 } from '@codemirror/autocomplete';
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory } from '@codemirror/commands';
 import {
   HighlightStyle, bracketMatching, indentOnInput, indentUnit, syntaxHighlighting,
 } from '@codemirror/language';
@@ -213,7 +213,7 @@ export function createEditor(options: EditorOptions) {
       show(file);
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
     },
-    /** Changes the program to another text, only where they differ, so that the reader sees what changed. */
+    /** Changes the program to another text, only where they differ, so that the reader sees what changed. One undo takes it back, and nothing else. */
     change(text: string) {
       show(MAIN);
       const old = view.state.doc.toString();
@@ -222,7 +222,7 @@ export function createEditor(options: EditorOptions) {
       let same = 0;
       while (same < Math.min(old.length, text.length) - from && old.at(-1 - same) === text.at(-1 - same)) same++;
       const to = text.length - same;
-      view.dispatch({ changes: { from, to: old.length - same, insert: text.slice(from, to) }, selection: { anchor: from, head: to }, effects: EditorView.scrollIntoView(from, { y: 'center' }) });
+      view.dispatch({ changes: { from, to: old.length - same, insert: text.slice(from, to) }, selection: { anchor: from, head: to }, effects: EditorView.scrollIntoView(from, { y: 'center' }), annotations: isolateHistory.of('full') });
     },
     /** The program itself, whichever file is on screen. */
     text: () => (shown === MAIN ? view.state : others.get(MAIN)!).doc.toString(),

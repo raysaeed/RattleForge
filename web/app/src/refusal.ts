@@ -11,6 +11,8 @@ export interface Reason {
   column?: number;
   length?: number;
   title: string;
+  /** The same as `detail`, in plain words. Only where those say exactly the same. */
+  plain?: string;
   /** AnTT, or the prover's words. */
   detail?: string;
   /** Numbers for which the prover couldn't rule out a failure. */
@@ -51,7 +53,8 @@ function titleOf(goal: string, fn: string): string {
   if (/^invariant_of/.test(first)) return `The invariant of \`${goal.replace(/^invariant_of-/, '')}\` isn’t proved here`;
   const requires = parts.indexOf('requires');
   if (requires > 0) return `This call of \`${first}\` isn’t shown to give what \`${first}\` needs`;
-  if (last === 'allowed') return OPERATORS[first] ? `This ${OPERATORS[first]} could panic, and \`${fn}\` promises that it never panics` : `\`${first}\` could panic or do something here that \`${fn}\` promises not to do`;
+  if (last === 'allowed' && first === 'check_bound') return `This index could be out of range, but \`${fn}\` promises that it never crashes`;
+  if (last === 'allowed') return OPERATORS[first] ? `This ${OPERATORS[first]} could crash, but \`${fn}\` promises that it never does` : `\`${first}\` could panic or do something here that \`${fn}\` promises not to do`;
   if (last === 'ends') return `\`${first}\` isn’t shown to end, and \`${fn}\` promises that it ends`;
   return `One fact about \`${fn}\` isn’t proved`;
 }
@@ -62,6 +65,50 @@ function statement(text: string): string {
   if (own) return own[1].trim();
   const panics = /^\(?(.+?)\)? → \(?[^ ]*-panics_only_if /.exec(text);
   return (panics ? `It panics if ${panics[1]}` : text).replace(/\bargs\./g, '').trim();
+}
+
+const NAME = String.raw`\(*(?:[\p{L}_][\p{L}\p{N}_]*(?:\.[\p{L}_][\p{L}\p{N}_]*)*|\d+)\)*`;
+const SUM = new RegExp(`^${NAME}(?: [-+*/] ${NAME})*$`, 'u');
+
+/** A sum as the program has it, such as `low + high`, or nothing if more than that is in it. */
+function sum(text: string): string | undefined {
+  // (the prover marks what works on numbers below zero)
+  let own = text.replace(/ ([-+*])ℤ /g, ' $1 ').replace(/\(pos (\d+)\)/g, '$1');
+  // The outer pair goes, if it is one: (a + b) * (c + d) has none.
+  let depth = 0;
+  const pair = own.startsWith('(') && [...own].findIndex((it) => (depth += it === '(' ? 1 : it === ')' ? -1 : 0) === 0) === own.length - 1;
+  if (pair) own = own.slice(1, -1);
+  return /^\d+$/.test(own) ? own : SUM.test(own) ? `\`${own}\`` : undefined;
+}
+const most = (bits: string | number) => (2n ** BigInt(bits) - 1n).toLocaleString('en-US');
+
+/** When something is so, in words that say exactly what the prover's own do. */
+function when(condition: string): string | undefined {
+  const [, bits, large] = /^\(2 \^ (\d+)\) ≤ (.+)$/.exec(condition) ?? [];
+  if (bits) return sum(large) && `${sum(large)} goes over ${most(bits)}`;
+  const [, address] = /^\(address_space target\) ≤ (.+)$/.exec(condition) ?? [];
+  if (address) return sum(address) && `${sum(address)} goes over the largest \`usize\``;
+  const [, width, signed] = /^Not \(FitsBits (\d+) (.+)\)$/.exec(condition) ?? [];
+  if (width) return sum(signed) && `${sum(signed)} goes over ${most(+width - 1)}, or below −${(2n ** BigInt(+width - 1)).toLocaleString('en-US')}`;
+  const [, left, sign, right] = /^(.+) (≡|<|≤) (.+)$/.exec(condition) ?? [];
+  const [a, b] = [sum(left ?? '#'), sum(right ?? '#')];
+  if (!a || !b) return undefined;
+  if (sign === '≡') return `${a} is ${b}`;
+  if (sign === '<') return `${a} is less than ${b}`;
+  return `${b} is ${a} or more`;
+}
+
+/** What a goal of the compiler's own says, in plain words, or nothing where they wouldn't say exactly that. */
+function plainly(goal: string, text: string): string | undefined {
+  const whole = text.replace(/\bargs\./g, '');
+  const [, panics] = /^\((.+)\) → \(?[^ ]*-panics_only_if /.exec(whole) ?? [];
+  if (/^check_bound\b/.test(goal) && panics?.startsWith('⟦len ≤ index⟧')) return 'It crashes when the index isn’t less than the length.';
+  if (panics && !panics.includes('⟦')) return `It crashes when ${when(panics) ?? `\`${panics}\``}.`;
+  if (!goal.startsWith('overflow_')) return undefined;
+  const [, small, bits] = /^(.+) < \(2 \^ (\d+)\)$/.exec(whole) ?? [];
+  if (bits) return sum(small) && `${sum(small)} must not go over ${most(bits)}.`;
+  const [, less, more] = /^(.+) ≤ (.+)$/.exec(whole) ?? [];
+  return less && sum(less) && sum(more) ? `${sum(less)} must not be more than ${sum(more)}.` : undefined;
 }
 
 /** What `grind_qf` prints: at `known.args.n` = `0`, `known.args.m` = `1`. */
@@ -116,7 +163,7 @@ export function readRefusal(text: string): Refusal {
         const comment: string[] = [];
         while (/^ +-- /.test(lines[index + 1] ?? '')) comment.push(lines[++index].trim().slice(3));
         goals++;
-        refusal.reasons.push({ file: 'src/main.rt', line: goal[2] ? Number(goal[2]) : where.line, title: titleOf(goal[1], fn), detail: statement(goal[3]), example: values(comment.join(' ')), here: numbers(goal[3]) });
+        refusal.reasons.push({ file: 'src/main.rt', line: goal[2] ? Number(goal[2]) : where.line, title: titleOf(goal[1], fn), plain: plainly(goal[1], goal[3]), detail: statement(goal[3]), example: values(comment.join(' ')), here: numbers(goal[3]) });
       } else if (/^ +give those in proofs\/Invariants\.antt, like this:$/.test(line)) given = [];
       else if (given && /^ {6}/.test(line)) given.push(line.slice(6));
       else if (given?.length) { templates.push(given.join('\n')); given = null; }

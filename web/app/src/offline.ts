@@ -4,7 +4,7 @@
 // What works with no internet, newer versions, and installing. sw.js keeps the page's own files, one whole
 // version at a time. The prover keeps its own, and only once somebody asked for it, as they are large.
 
-import { PROVER_CHANGED, getProver, heldParts, isProving, missing, type Held } from './prover.ts';
+import { PRIVATE, PROVER_CHANGED, getProver, heldParts, isProving, lacksRoom, missing, type Held } from './prover.ts';
 import * as store from './store.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -42,6 +42,8 @@ export function createOffline({ ready, save }: { ready: Promise<unknown>; save: 
   type Kept = 'saving' | 'yes' | 'missing' | 'failed' | 'never';
   let kept: Kept = workers ? 'saving' : 'never';
   let getting: AbortController | null = null;
+  /** The reader has read that there may be too little room for these, and goes on. */
+  const warned = new Set<'own' | 'library'>();
   let prompt: InstallPrompt | null = null;
   let newer: ServiceWorker | null = null;
 
@@ -123,6 +125,11 @@ export function createOffline({ ready, save }: { ready: Promise<unknown>; save: 
     void persist();
     let problem = '';
     try {
+      const short = warned.has(part) ? '' : await lacksRoom(part);
+      if (short) {
+        warned.add(part);
+        throw Object.assign(new Error(short), { words: `${short} Make room, or press the button again to try anyway.` });
+      }
       // (the prover counts its first part in the second, and that is here already)
       const first = part === 'own' ? 0 : (await heldParts()).own.total;
       const result = await (await getProver()).prepare({
@@ -133,7 +140,7 @@ export function createOffline({ ready, save }: { ready: Promise<unknown>; save: 
       if (result.outcome === 'broke') {
         console.error(result.message);
         problem = {
-          disk: 'There isn’t enough disk space. “Prover” below says how much it takes. Make room, then try again.',
+          disk: `There isn’t enough disk space. “Prover” below says how much it takes. ${PRIVATE} Make room, then try again.`,
           memory: 'This device ran out of memory. Close other tabs, then try again.',
           network: 'The download broke off. Check your connection, then try again. It goes on where it stopped.',
           axioms: '',
@@ -141,8 +148,9 @@ export function createOffline({ ready, save }: { ready: Promise<unknown>; save: 
         }[result.kind];
       }
     } catch (error) {
-      console.error(error);
-      problem = 'The prover didn’t load. Check your connection, then try again.';
+      const { words } = error as { words?: string };
+      if (!words) console.error(error);
+      problem = words ?? 'The prover didn’t load. Check your connection, then try again.';
     }
     getting = null;
     const hadFocus = document.activeElement === $('stop-prover');

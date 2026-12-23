@@ -273,7 +273,7 @@ await part('prove', async (it) => {
   await check('a wrong one is refused', async () => {
     await open(page, 'Halfway');
     assert.equal(await prove(page), 'open');
-    assert.match(await page.locator('#pane-proof').innerText(), /This addition could panic/);
+    assert.match(await page.locator('#pane-proof').innerText(), /This addition could crash/);
   });
   await check('removing the prover frees its space, and the menu says so', async () => {
     await menu(page);

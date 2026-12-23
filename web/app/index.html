@@ -25,7 +25,7 @@
   <button id="programs-button" class="pill" popovertarget="programs" aria-haspopup="dialog"><svg class="i yellow" aria-hidden="true"><use href="#i-grid"/></svg>Programs<svg class="i small" aria-hidden="true"><use href="#i-down"/></svg></button>
   <span class="gap"></span>
   <button id="unproved" class="pill" popovertarget="unproved-note"><svg class="i open" aria-hidden="true"><use href="#i-seal"/></svg><svg class="i done" aria-hidden="true"><use href="#i-proved"/></svg><span id="seal-text">Not proved</span></button>
-  <button id="more-button" class="pill round" popovertarget="more" aria-label="Settings"><svg class="i" aria-hidden="true"><use href="#i-menu"/></svg></button>
+  <button id="more-button" class="pill round" popovertarget="more" aria-label="Menu"><svg class="i" aria-hidden="true"><use href="#i-menu"/></svg></button>
 </header>
 
 <div id="top">
@@ -186,8 +186,14 @@
     <button id="reset-example" class="ghost">Put this example back as it was</button>
   </div>
   <ul id="lessons-row"></ul>
-  <h3>Examples</h3>
-  <ul id="examples"></ul>
+  <section id="to-prove-section">
+    <h3>Try Prove on these</h3>
+    <ul id="to-prove"></ul>
+  </section>
+  <section id="examples-section">
+    <h3>More to run</h3>
+    <ul id="examples"></ul>
+  </section>
   <p id="nothing-found" hidden>No program has that name.</p>
 </div>
 
@@ -223,7 +229,17 @@
   <button id="link-close" class="ghost" autofocus>OK</button>
 </div>
 
-<div id="more" popover role="dialog" aria-labelledby="settings-title">
+<div id="more" popover role="dialog" aria-label="Menu">
+  <!-- On a phone, this takes the place of what stands at the foot of the page. -->
+  <section id="site">
+    <h2>RattleForge</h2>
+    <div class="row">
+      <button class="ghost about-open" aria-haspopup="dialog">About</button>
+      <a class="ghost" href="./privacy.html">Privacy and disclaimer</a>
+      <a class="ghost" href="./licenses.html">Licenses</a>
+    </div>
+    <p>An independent project, not made or endorsed by Anthropic. © 2026 Ray Saeed. Open source under Apache 2.0.</p>
+  </section>
   <h2 id="settings-title">Settings</h2>
   <h3>Offline</h3>
   <dl id="offline">
@@ -253,8 +269,10 @@
   <p>Prove takes 1.3 GB on this device’s disk once you’ve used it. The library check takes 1.9 GB more.</p>
   <button id="remove-prover" class="ghost">Remove the prover</button>
   <p id="removed" role="status"></p>
-  <h3>About</h3>
-  <div class="row"><button id="about-open" class="ghost" aria-haspopup="dialog">About RattleForge</button></div>
+  <div id="site-again">
+    <h3>About</h3>
+    <div class="row"><button class="ghost about-open" aria-haspopup="dialog">About RattleForge</button></div>
+  </div>
 </div>
 
 <div id="about-page" popover role="dialog" aria-labelledby="about-title">
