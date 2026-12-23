@@ -11,6 +11,7 @@ import { createHost, stopped } from "../rattle-wasm/host/host.mjs";
 import { Files as Descriptors } from "../rattle-wasm/host/files.mjs";
 import { newMemory } from "../rattle-wasm/host/threads.mjs";
 import { anttHost } from "./antt-host.mjs";
+import { keepLong } from "./long-results.mjs";
 
 const E = { ENOENT: -2n, EBADF: -9n, EEXIST: -17n, ENOTDIR: -20n, EISDIR: -21n, EINVAL: -22n, EROFS: -30n };
 const folder = (it) => it instanceof Map;
@@ -151,9 +152,11 @@ class Shared extends Descriptors {
  * `modules` has the compiled `compiler`, `glue` and `antt`. `args` are what follows `rattle`, `files` holds what they
  * name, and gets what the step writes. `anttEnv` sets AnTT's limits, ANTT_WASM_STACK, ANTT_WASM_MEMORY and ANTT_WASM_SEGMENT.
  *
+ * `long` is for Node: results of AnTT's from that many bytes stay out of the compiler's memory (long-results.mjs).
+ *
  * Gives { status, reason, text, ... }. Only status 0 with reason "returned" means that the step passed.
  */
-export async function step(modules, { args, files, anttEnv = {}, ownStack = true, pages = 4096 }) {
+export async function step(modules, { args, files, anttEnv = {}, ownStack = true, pages = 4096, long = null }) {
   const began = performance.now(), output = { out: "", err: "" };
   const antt = anttHost({ files, env: anttEnv, ownStack, say: (it) => { output.err += it; } });
   const anttHalf = await WebAssembly.instantiate(modules.antt, { host: antt.imports });
@@ -169,7 +172,9 @@ export async function step(modules, { args, files, anttEnv = {}, ownStack = true
     realtime: () => nanos(Date.now()), monotonic: () => nanos(performance.now()),
     random: (to) => { for (let k = 0; k < to.length; k += 65536) to.set(crypto.getRandomValues(new Uint8Array(Math.min(65536, to.length - k))), k); },
   }, { args: ["rattle", ...args], env: {}, memory, fileSystem: new Shared(files) });
-  const compiler = await WebAssembly.instantiate(modules.compiler, { ...host.imports(modules.compiler), foreign: joint.exports });
+  let compiler;
+  const kept = long === null ? null : keepLong(long, { antt: anttHalf.exports, joint: joint.exports, memory, compiler: () => compiler.exports });
+  compiler = await WebAssembly.instantiate(modules.compiler, { ...host.imports(modules.compiler), foreign: kept?.functions ?? joint.exports });
   joint.exports.map.set(0, compiler.exports.rattle_map);
   joint.exports.start();
 
@@ -179,6 +184,6 @@ export async function step(modules, { args, files, anttEnv = {}, ownStack = true
   host.bind(compiler);
   let outcome;
   try { outcome = { status: (await Promise.race([main(), antt.failed])) & 0xff, reason: "returned" }; } catch (error) { outcome = stopped(error); }
-  return { ...outcome, text: output.err + output.out, ms: performance.now() - began,
+  return { ...outcome, long: kept?.any() ? kept.parts : null, text: output.err + output.out, ms: performance.now() - began,
     compilerBytes: memory.buffer.byteLength, anttBytes: anttHalf.exports.memory.buffer.byteLength };
 }

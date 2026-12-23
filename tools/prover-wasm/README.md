@@ -21,6 +21,8 @@ PLAN.md planned about 12 large calls between the two halves, since 141 small one
 | `native.py RATTLE LAYOUT EMIT` | Runs the same list with the native compiler, and records each proof task |
 | `compare.mjs` | Compares the recorded tasks of both, byte for byte |
 | `step.mjs` | One step |
+| `long-results.mjs` | Keeps the library's largest results out of the compiler's 4 GiB |
+| `test-verdict.mjs` | What the final verdict accepts, and what it refuses |
 | `pack.mjs` | Packs the modules, the logic and the checked library for a page, in pieces under 25 MB |
 | `page.mjs`, `page-worker.mjs` | What a page calls to prove a program. `../../web/app` does |
 | `licenses/` | Those of the packages in `antt.wasm`, and of Rust's standard library |

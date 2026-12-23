@@ -6,16 +6,21 @@
 import { Files } from "../wasm64/host64.mjs";
 import { step } from "./step.mjs";
 
-export async function runStep(modules, { name, args, inputs }, io, settings, ownStack) {
+export async function runStep(modules, { name, args, inputs }, io, settings, ownStack, long = null) {
   const files = new Files();
   files.mkdirs("made");
   for (const it of inputs) files.put(it, await io.get(it));
   if (settings.RATTLE_EMIT_ANTT) files.mkdirs(settings.RATTLE_EMIT_ANTT);
   const out = args[args.indexOf("--output") + 1];
-  const { status, reason, text, ms, compilerBytes, anttBytes, error } = await step(modules, { args, files, anttEnv: settings, ownStack });
+  const { status, reason, text, ms, compilerBytes, anttBytes, error, long: parts } = await step(modules, { args, files, anttEnv: settings, ownStack, long });
   if (status === 0 && reason === "returned") {
     const given = new Set(inputs);
-    for (const [at, bytes] of files.walk("made")) if (!given.has(at) && !at.startsWith(`${out}.cache/`)) await io.put(at, bytes);
+    for (const [at, bytes] of files.walk("made")) {
+      if (given.has(at) || at.startsWith(`${out}.cache/`)) continue;
+      const whole = parts && at === out ? parts(bytes) : null;
+      if (parts && at === out && !whole) throw new Error(`${at} doesn't end in AnTT's result`);
+      await io.put(at, whole ?? bytes);
+    }
   }
   // (the recorder also copies every interface and folder that the check read)
   for (const [at, bytes] of files.walk("emit/checks")) await io.put(at.replace("emit/", `emit/${name}/`), bytes);

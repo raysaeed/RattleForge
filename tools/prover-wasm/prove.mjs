@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // prove.mjs --work WORK --layout LAYOUT --made DIR [--mode node|chrome] [--step NAME]... [--memory 6G] [--stack 12M] [--segment 600K]
-//           [--emit DIR] [--json-out FILE] [--chrome PATH]
+//           [--emit DIR] [--json-out FILE] [--chrome PATH] [--long BYTES]
 //
 // Runs steps of LAYOUT/steps.json (layout.py) with WORK's compiler.wasm, glue.wasm and antt.wasm, each in memories of
 // its own, and keeps what they write in DIR. With no --step, runs all that DIR lacks. DIR belongs to one antt.wasm:
@@ -11,6 +11,7 @@
 // --emit also records each check, as RATTLE_EMIT_ANTT does natively. Needs Node 24 or later.
 //
 // In Node, run it with a deep stack for the library: ulimit -s 2000000; node --stack-size=1900000 ...
+// Results of AnTT's from 64 MB, or --long, then stay out of the compiler's memory (long-results.mjs).
 
 import fs from "node:fs";
 import http from "node:http";
@@ -52,7 +53,8 @@ const save = (name, bytes) => {
   const root = name.startsWith("emit/") ? o.emit : o.made, to = path.resolve(root, name.replace(/^(made|emit)\//, ""));
   if (!to.startsWith(path.resolve(root) + path.sep)) throw new Error(name);
   fs.mkdirSync(path.dirname(to), { recursive: true });
-  fs.writeFileSync(to, bytes);
+  const file = fs.openSync(to, "w");
+  try { for (const part of Array.isArray(bytes) ? bytes : [bytes]) for (let n = 0; n < part.length;) n += fs.writeSync(file, part, n, Math.min(part.length - n, 2 ** 28)); } finally { fs.closeSync(file); }
 };
 const results = [];
 const say = (it) => {
@@ -77,7 +79,7 @@ if (o.mode === "node") {
   const modules = { compiler: await compile("compiler"), glue: await compile("glue"), antt: await compile("antt") };
   for (const it of chosen) {
     const io = { get: (name) => (fs.statSync(place(name)).size < 2 ** 20 ? new Uint8Array(fs.readFileSync(place(name))) : source(name)), put: save };
-    const result = await runStep(modules, { ...it, inputs: inputs(it) }, io, settings, o.stack1mb === "yes");
+    const result = await runStep(modules, { ...it, inputs: inputs(it) }, io, settings, o.stack1mb === "yes", o.stack1mb === "yes" || o.segment ? null : Number(o.long ?? 64e6));
     say(result);
     if (result.status !== 0) break;
   }

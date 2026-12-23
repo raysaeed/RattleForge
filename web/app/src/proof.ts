@@ -75,6 +75,8 @@ export function createProof(options: ProofOptions) {
   /** The rest of what `report` gives. */
   let found: { contracts: Contracts | null; reasons: Reason[]; ownSeconds: number | null; wholeSeconds: number | null } = { contracts: null, reasons: [], ownSeconds: null, wholeSeconds: null };
   let anyway = false;
+  /** Set while the final check runs. An edit ends that, as its answer would be about a text that is gone. */
+  let checksWhole = false;
   let two = store.read(BUTTONS) === 'two';
 
   function put(id: string, { status, detail }: Said<string>) {
@@ -152,6 +154,7 @@ export function createProof(options: ProofOptions) {
     if (now === stale) return;
     stale = now;
     render();
+    if (stale && checksWhole) running?.abort();
   }
 
   const fact = (label: string, content: string | HTMLElement) => element('span', [element('b', label), ' ', content], 'fact');
@@ -222,9 +225,9 @@ export function createProof(options: ProofOptions) {
   }
 
   /** Shows what goes on, with the seconds that it takes. */
-  function count(show: (detail: string) => void, usual: string) {
+  function count(show: (detail: string) => void, usual: string, meanwhile: string) {
     const began = performance.now();
-    const tick = () => show(`${Math.floor((performance.now() - began) / 1000)} s. ${usual} You can keep working.`);
+    const tick = () => show(`${Math.floor((performance.now() - began) / 1000)} s. ${usual} ${meanwhile}`);
     clearInterval(clock);
     tick();
     clock = window.setInterval(tick, 1000);
@@ -279,7 +282,7 @@ export function createProof(options: ProofOptions) {
           onStage(stage) {
             if (running !== current || stage === 'load') return;
             own = { state: 'work', status: stage === 'typing' ? 'Checking the compiled code' : 'Proving', detail: own.detail };
-            if (stage === 'theorem') count((detail) => { own.detail = detail; render(); }, 'Most programs take 10 to 60 seconds.');
+            if (stage === 'theorem') count((detail) => { own.detail = detail; render(); }, 'Most programs take 10 to 60 seconds.', 'You can keep working.');
             else render();
           },
         }));
@@ -339,7 +342,7 @@ export function createProof(options: ProofOptions) {
           onDownload: (done, total) => { if (running === current) say('load', 'Getting the library’s proofs', downloading(done, total)); },
           onStage(stage: ProofStage) {
             if (running !== current || stage !== 'verdict') return;
-            count((detail) => say('work', 'Checking the whole program', detail), 'Most programs take 10 to 60 seconds.');
+            count((detail) => say('work', 'Checking the whole program', detail), 'Most programs take 10 to 60 seconds.', 'A change to the program ends it.');
           },
         }));
       }
@@ -354,6 +357,7 @@ export function createProof(options: ProofOptions) {
     else if (!result) say('failed', 'The final check didn’t start', `Check your connection, then try again. ${STANDS}`);
     else if (result.outcome === 'stopped') {
       if (result.late) say('failed', 'The final check didn’t finish', `It was stopped after 8 minutes, which says nothing about your program. ${STANDS}`);
+      else if (stale) say('stopped', 'The final check was stopped', 'You changed the program, and it was about the text before that. Press the button to start again.');
       else say('stopped', 'The final check was canceled', STANDS);
     } else if (result.outcome === 'broke') {
       console.error(result.message);
@@ -406,11 +410,13 @@ export function createProof(options: ProofOptions) {
 
     const current = (running = new AbortController());
     store.write(UNFINISHED, 'own');
-    if ((goesOn || await proveOwn(current, now, contracts)) && parts === 'both' && running === current) {
+    if ((goesOn || await proveOwn(current, now, contracts)) && parts === 'both' && running === current && !stale) {
       store.write(UNFINISHED, 'whole');
+      checksWhole = true;
       await proveWhole(current, contracts);
     }
     if (running !== current) return;
+    checksWhole = false;
     store.drop(UNFINISHED);
     const hadFocus = document.activeElement === $('cancel-proof');
     running = null;
@@ -451,6 +457,7 @@ export function createProof(options: ProofOptions) {
       running?.abort();
       if (running) store.drop(UNFINISHED);
       running = null;
+      checksWhole = false;
       clearInterval(clock);
       clear();
       idle();

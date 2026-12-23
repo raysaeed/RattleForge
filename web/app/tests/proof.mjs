@@ -515,7 +515,9 @@ await part('two', async (page) => {
     await page.keyboard.press('End');
     await page.keyboard.type(' + 1');
     assert.deepEqual([await proof(page), await seal(page)], ['stale', 'Not proved']);
+    await page.waitForFunction(() => !document.getElementById('prove').hidden, null, { timeout: 3000 });
     assert.equal(await checkWhole(page, null), 'stale');
+    assert.match(await wholePane(page), /The final check was stopped/);
   });
   await check('the second alone does both, and a wrong program is refused', async () => {
     assert.equal(await checkWhole(page, '#verify'), 'none');
