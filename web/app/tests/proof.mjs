@@ -570,10 +570,10 @@ await part('broken', async (page, context) => {
       await to.write({ type: 'write', position: at, data: new Uint8Array([byte[0] ^ 1]) });
       await to.close();
     }, [`prover-${id}`, start + (size >> 1)]);
-    const now = await checkWhole(page);
-    assert(['refused', 'failed'].includes(now), now);
+    assert.equal(await checkWhole(page), 'failed');
     assert.equal(await proof(page), 'proved');
-    return (await page.locator('#whole-text').textContent()).slice(0, 140);
+    assert.match(await wholePane(page), /didn’t trust them\. Press Remove the prover[^]*The whole program isn’t proved/);
+    await shot(page, 'whole-damaged');
   });
   await check('a browser that can’t do the final check still proves the code', async () => {
     const other = await context.newPage();
@@ -602,7 +602,7 @@ function readdirCount() {
 }
 
 await check('no errors in the console that aren’t meant', () => {
-  const meant = /quota|No space|damaged|QuotaExceeded|disk|ZSTD|zst|memory access|Service Worker|reading 'waiting'/i;
+  const meant = /quota|No space|could not grow|damaged|QuotaExceeded|disk|ZSTD|zst|memory access|Service Worker|reading 'waiting'/i;
   assert.deepEqual([...new Set(problems)].filter((text) => !meant.test(text)), []);
 });
 console.log(`${passed} passed, ${failed} failed`);

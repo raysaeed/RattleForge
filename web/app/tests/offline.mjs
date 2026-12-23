@@ -90,9 +90,12 @@ async function run(page) {
   await page.waitForFunction(() => ['finished', 'crashed', 'errors', 'failed'].includes(document.body.dataset.state), null, { timeout: 30000 });
   return text(page, 'output');
 }
+/** Waits for the final check too, which goes on after the answer about the program's own code. */
+const proofEnds = (page) => page.waitForFunction(() => !document.getElementById('prove').hidden, null, { timeout: 240000 });
+const whole = (page) => page.evaluate(() => document.body.dataset.whole);
 async function prove(page) {
   await page.click('#prove');
-  await page.waitForFunction(() => !['load', 'work'].includes(document.body.dataset.proof), null, { timeout: 150000 });
+  await proofEnds(page);
   return page.evaluate(() => document.body.dataset.proof);
 }
 const menu = async (page) => { await page.click('#more-button'); await page.waitForFunction(() => /\w/.test(document.getElementById('offline-prove').textContent)); };
@@ -195,8 +198,9 @@ await part('prove', async (it) => {
       await page.click('#get-prover');
       assert.match(await text(page, 'offline-note'), /A proof is using the prover/);
     }
-    await page.waitForFunction(() => !['load', 'work'].includes(document.body.dataset.proof), null, { timeout: 150000 });
-    assert.equal(await page.evaluate(() => document.body.dataset.proof), 'proved', await page.locator('#pane-proof').innerText());
+    await proofEnds(page);
+    assert.deepEqual([await page.evaluate(() => document.body.dataset.proof), await whole(page)], ['proved', 'passed'], await page.locator('#pane-proof').innerText());
+    if (!await page.locator('#more').isVisible()) await menu(page);
     await page.click('#remove-prover');
     await untilRows(page, /^Needs/);
     await close(page);
@@ -225,8 +229,9 @@ await part('prove', async (it) => {
   await it.off();
   await it.stop();
   page = await it.start();
-  await check('a right program is proved without the site', async () => {
+  await check('a right program is proved without the site, and passes the final check', async () => {
     assert.equal(await prove(page), 'proved', await page.locator('#pane-proof').innerText());
+    assert.equal(await whole(page), 'passed', await page.locator('#pane-proof').innerText());
     assert.doesNotMatch(await page.locator('#pane-proof').innerText(), /couldn’t be downloaded|Check your connection/);
     await shot(page, 'proved-offline');
   });

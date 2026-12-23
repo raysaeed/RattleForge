@@ -27,6 +27,10 @@ const UNFINISHED = 'rattleforge.proving';
 
 const BUTTONS = 'rattleforge.buttons';
 
+/** What the prover says when a file of its own, or of the library, isn't as it was written. */
+const DAMAGED = /^error: (an interface|made\/\S+) is damaged/m;
+const AGAIN = 'Its files on this device have changed, so it didn’t trust them. Press Remove the prover in Settings, then try again. That downloads them again.';
+
 type Own = ProofReport['own']['state'];
 type Whole = ProofReport['whole']['state'];
 interface Said<State> {
@@ -195,6 +199,7 @@ export function createProof(options: ProofOptions) {
   }
 
   function refused(text: Text, result: ProofResult, contracts: Contracts) {
+    if (DAMAGED.test(result.text)) return settle('failed', null, 'The prover needs a new download', `${AGAIN} This says nothing about your program.`);
     const { kind, reasons, invariants } = readRefusal(result.text);
     if (kind !== 'limit') found.reasons = reasons;
     const count = reasons.length;
@@ -371,7 +376,8 @@ export function createProof(options: ProofOptions) {
       say('failed', 'The final check didn’t finish', `${why} The whole program isn’t proved. ${STANDS}`);
       words(result.text || result.message);
     } else if (result.outcome === 'refused') {
-      if (readRefusal(result.text).kind === 'limit') say('failed', 'The final check didn’t finish', `The program is too large for it, or uses something that it can’t do yet. The whole program isn’t proved. ${STANDS}`);
+      if (DAMAGED.test(result.text)) say('failed', 'The final check didn’t finish', `${AGAIN} The whole program isn’t proved. ${STANDS}`);
+      else if (readRefusal(result.text).kind === 'limit') say('failed', 'The final check didn’t finish', `The program is too large for it, or uses something that it can’t do yet. The whole program isn’t proved. ${STANDS}`);
       else say('refused', 'The whole program isn’t proved', `Something that it uses has no proof, or doesn’t fit with the rest. ${STANDS}`);
       words(result.text);
     } else {
