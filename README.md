@@ -91,7 +91,6 @@ export RATTLE=/path/to/rattle
 **2. Build the compiler for the page.** The first command also builds AnTT, which takes about 20 minutes or more.
 
 ```sh
-export LIBRARY=   # build.sh fills it in, but its helpers see it only if it is exported
 tools/frontend-wasm-trial.sh work/frontend
 FRONTEND=work/frontend/rattle-frontend.wasm.gz tools/browser-run/build.sh work/run
 node tools/browser-run/test.mjs work/run

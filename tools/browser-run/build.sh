@@ -47,7 +47,7 @@ for crate in "${crates[@]}"; do
   one codegen-interface "$crate" "$STAGE/$name.codegen-interface"
   wait $first
 done
-export WORK; export -f one crate_name crate_root crate_dependencies
+export WORK LIBRARY; export -f one crate_name crate_root crate_dependencies
 printf '%s\n' "${crates[@]}" | xargs -P "$(nproc)" -I {} bash -euo pipefail -c 'n=$(crate_name {})
   one object {} "$STAGE/$n.object" --baseline; one mir {} "$WORK/mir/$n.rtm"'
 
