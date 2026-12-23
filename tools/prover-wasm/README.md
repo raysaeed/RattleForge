@@ -7,7 +7,7 @@ source, specs, proofs -> compiler.wasm -> glue.wasm -> antt.wasm -> accepted, or
                          32-bit memory                 64-bit memory
 ```
 
-- **`compiler.wasm`** is upstream's own front end and prover, compiled by `rattle mir` and `../rattle-wasm`. Its sources are unchanged but for `main.rt`, which has only the steps that prove and stays on one thread.
+- **`compiler.wasm`** is upstream's own front end and prover, compiled by `rattle mir` and `../rattle-wasm`. Its sources are unchanged but for `main.rt`, which has only the steps that prove and stays on one thread, and `verdict.rt`, the final verdict without the executable that upstream makes after it.
 - **`antt.wasm`** is AnTT with the C functions that `rattle shims` writes, those that the native compiler calls too. It is built like `../wasm64`.
 - **`glue.wasm`** has a wrapper for each of those functions, which copies text and handles from one memory to the other. `glue.mjs` writes it from the shims, so a shim of a kind that it doesn't know stops the build.
 
@@ -29,12 +29,14 @@ PLAN.md planned about 12 large calls between the two halves, since 141 small one
 ```sh
 RATTLE=path/to/rattle tools/prover-wasm/build.sh work
 tools/prover-wasm/layout.py rattle lay tests/programs/hello $PWD/tools/prover-wasm/programs/split
-# the logic and the library, once for each antt.wasm: some 25 minutes and 8 GB, with a deep stack
+# the logic and the library, once for each antt.wasm: LIBRARY_TIME and 9 to 10 GB, with a deep stack
 ulimit -s 2000000
-node --stack-size=1900000 tools/prover-wasm/prove.mjs --work work --layout lay --made made
+for step in $(node -p "JSON.parse(fs.readFileSync('lay/steps.json')).map((it) => it.name).filter((it) => !/^(hello|split)\\./.test(it)).join(' ')"); do
+  node --stack-size=1900000 tools/prover-wasm/prove.mjs --work work --layout lay --made made --step $step --memory 8100M --stack 1024M
+done
 # a program on top of it, in Chromium
 node tools/prover-wasm/prove.mjs --work work --layout lay --made made --mode chrome --chrome /path/to/chrome \
-  --step split.theorem --step split.typing --memory 1500M
+  --step split.theorem --step split.typing --step split.verdict --memory 1500M --stack 64M --segment 600K
 ```
 
 For a page, `page.mjs` needs `zstddec` 0.3.4 from npm beside it, as `zstddec.mjs`; `web/app/scripts/engine.mjs` puts it there.

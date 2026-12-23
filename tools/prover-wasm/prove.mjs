@@ -46,7 +46,7 @@ function inputs(it) {
   const made = it.needs.map((need) => output(steps.find((known) => known.name === need)));
   const all = walk(o.made, "made").filter((file) => made.some((known) => file === `made/${known}` || file.startsWith(`made/${known}/`) || /^\.(below|layouts|records)$/.test(file.slice(5 + known.length)) && file.startsWith(`made/${known}`)));
   const crate = it.args.at(-1).match(/^src\/([^/]+)\//)?.[1];
-  return ["logic.hashes", ...walk(path.join(o.layout, "logic"), "logic"), ...(crate ? walk(path.join(o.layout, "src", crate), `src/${crate}`) : []), ...all];
+  return ["logic.hashes", "linux.hashes", ...walk(path.join(o.layout, "logic"), "logic"), ...(crate ? walk(path.join(o.layout, "src", crate), `src/${crate}`) : []), ...all];
 }
 const save = (name, bytes) => {
   const root = name.startsWith("emit/") ? o.emit : o.made, to = path.resolve(root, name.replace(/^(made|emit)\//, ""));

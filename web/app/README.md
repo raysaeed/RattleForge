@@ -2,7 +2,11 @@
 
 An editor that compiles, runs and proves Rattle programs in the browser, with no server.
 
-**What "Contracts proved" means:** the prover accepted every contract and proof of exactly the text that is in the editor, and the types of its compiled code. It isn't a proof of the whole program: there is no verdict, and the standard library's contracts are taken as true. The page says so beside every result. It never says "proved" of a program that promises nothing, was edited since, timed out, broke off, or has an `extern` block, whose contracts the prover would take as axioms without a word.
+**What "Contracts proved" means:** the prover accepted every contract and proof of exactly the text that is in the editor, and the types of its compiled code. By itself it isn't a proof of the whole program, since the standard library's contracts are taken as true. The page says so beside every result. It never says "proved" of a program that promises nothing, was edited since, timed out, broke off, or has an `extern` block, whose contracts the prover would take as axioms without a word.
+
+**What "The final check passed" means:** upstream's final verdict, `IsVerified`, holds of the whole program and rests on no axiom. It links the program's proofs with the library's own, and checks the types of all that. The library's proofs were checked ahead of time by the same `antt.wasm`, which refuses any other's. It is about the program's MIR for x86-64 Linux. The WebAssembly that Run uses comes from `rattle-wasm`, which has no proof, and the page says that too. If the final check fails or doesn't finish, the first result stands, and the page never calls the program proved.
+
+By default Prove does both, one after the other. A setting gives each a button.
 
 | Path | What it is |
 |---|---|
@@ -10,6 +14,7 @@ An editor that compiles, runs and proves Rattle programs in the browser, with no
 | `src/editor.ts` | CodeMirror 6, with each mistake shown on its line |
 | `src/rattle-language.ts` | Colors for Rattle. AnTT inside contracts gets a look of its own, yellow until it is proved |
 | `src/proof.ts` | The Prove button and what it shows |
+| `src/proof-report.ts` | The shape of what Prove found, for other parts of the page |
 | `src/prover.ts` | The one place that knows the prover, `../../tools/prover-wasm`. Nothing of it loads before the first proof |
 | `src/contracts.ts` | Reads what a program promises, for the list of what was proved. What it isn't sure of, it leaves out |
 | `src/picture.ts` | The picture of a proved function, for a post. Made only from a report that says proved, on this device |
