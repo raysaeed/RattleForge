@@ -26,10 +26,11 @@ if out.exists():
 
 # The logic, in the order of bazel/BUILD.bazel
 rules = (tree / "bazel/BUILD.bazel").read_text()
-libraries, hashes = [], []
-for rule in ["compiler_logic", "stated_logic", "logic"]:
+libraries, hashes, before_linux = [], [], 0
+for rule in ["compiler_logic", "stated_logic", "logic", "linux_logic"]:
     body = re.search(rf'\nlogic\(\n    name = "{rule}",(.*?)\n\)', rules, re.S).group(1)
     libraries += re.findall(r'"//([^"]*)": "(\w+)"', body)
+    before_linux = before_linux if rule == "linux_logic" else len(libraries)
 own = {"antt:std": "antt/lib", "antt:native": "antt/lib/native", "antt:text": "antt/lib/native-text", "antt:reals": "antt/lib/reals",
        "logic/linux/table": "build/call-table"}
 for label, name in libraries:
@@ -41,10 +42,18 @@ for label, name in libraries:
         shutil.copyfile(folder / file, to)
     hashes.append(subprocess.run(["bash", tree / "bazel/hash_library.sh", name, out / "logic" / name, *files],
                                  check=True, capture_output=True, text=True).stdout)
-(out / "logic.hashes").write_text("".join(hashes))
-logic = ["--logic-hashes", "logic.hashes"] + [word for _, name in libraries for word in ["--logic", f"{name}=logic/{name}"]]
+# A verdict also needs the proofs about Linux, the last library. One checked logic has them all, so that a page needs
+# no second one: the other steps read it too, and their own list has the libraries that they use.
+(out / "logic.hashes").write_text("".join(hashes[:before_linux]))
+(out / "linux.hashes").write_text("".join(hashes))
 
-steps = [{"name": "checked", "args": ["logic", "--crate-name", "checked_logic", "--output", "made/checked", "--threads", "8", *logic], "needs": []}]
+
+def logic_words(file, some):
+    return ["--logic-hashes", file] + [word for _, name in some for word in ["--logic", f"{name}=logic/{name}"]]
+
+
+logic, linux = logic_words("logic.hashes", libraries[:before_linux]), logic_words("linux.hashes", libraries)
+steps = [{"name": "checked", "args": ["logic", "--crate-name", "checked_logic", "--output", "made/checked", "--threads", "8", *linux], "needs": []}]
 LIBRARY = ["core", "os", "access", "heap", "global", "alloc", "std"]
 crates = {}
 
@@ -118,17 +127,23 @@ def add(package):
         steps.append({"name": f"{file}.contracts", "needs": needs, "args": [
             "contracts", "--crate-name", name, *(["--library-crates", ",".join(library)] if library else []), "--output", f"made/{file}.contracts", "--threads", "12",
             *common, *contracts, *files("--antt", "specs"), *impls, "--untracked", root]})
-    if not is_library:
-        own_contracts = [] if is_program else ["--contracts", f"made/{file}.contracts"]
-        steps.append({"name": f"{file}.theorem", "needs": needs + ([] if is_program else [f"{file}.contracts"]), "args": [
-            "theorem", "--crate-name", name, "--output", f"made/{file}.theorem", "--threads", "12", *common, *contracts, *own_contracts, *unproved,
-            *files("--antt", "proofs"), *(files("--spec", "specs") if is_program else []), "--untracked", root]})
-        # Bazel leaves this step of a program to its verdict, which a page doesn't have.
-        every = [it for it in LIBRARY if it in below] + [it for it in below if it not in LIBRARY]
-        steps.append({"name": f"{file}.typing", "needs": ["checked", f"{file}.theorem"] + [f"{it}.contracts" for it in every], "args": [
-            "typing", "--crate-name", name, "--output", f"made/{file}.typing", "--threads", "12", *logic, "--checked-logic", "made/checked",
-            *[word for it in every for word in ["--contracts", f"made/{it}.contracts"]], f"made/{file}.theorem"]})
-    crates[file] = {"below": below, "package": package}
+    own_contracts = [] if is_program else ["--contracts", f"made/{file}.contracts"]
+    sliced = ["--sliced"] if "sliced = True" in body else []
+    itself = ["--library-crates", name] if is_library else []
+    steps.append({"name": f"{file}.theorem", "needs": needs + ([] if is_program else [f"{file}.contracts"]), "args": [
+        "theorem", "--crate-name", name, *itself, "--output", f"made/{file}.theorem", "--threads", "12", *common, *contracts, *own_contracts, *unproved,
+        *files("--antt", "proofs"), *(files("--spec", "specs") if is_program else []), *sliced, "--untracked", root]})
+    # Bazel leaves this step of a program to its verdict. A page can run it for a crate's own code, before that.
+    every = [it for it in LIBRARY if it in below] + [it for it in below if it not in LIBRARY]
+    steps.append({"name": f"{file}.typing", "needs": ["checked", f"{file}.theorem"] + [f"{it}.contracts" for it in every], "args": [
+        "typing", "--crate-name", name, *itself, "--output", f"made/{file}.typing", "--threads", "12", *logic, "--checked-logic", "made/checked",
+        *[word for it in every for word in ["--contracts", f"made/{it}.contracts"]], *sliced, f"made/{file}.theorem"]})
+    if is_program:
+        theorems = [f"{it}.{'theorem' if crates[it]['sliced'] else 'typing'}" for it in below] + [f"{file}.theorem"]
+        steps.append({"name": f"{file}.verdict", "needs": ["checked", *theorems], "args": [
+            "verdict", "--crate-name", name, "--output", f"made/{file}.verdict", "--threads", "12", *linux, "--checked-logic", "made/checked",
+            *[f"made/{it}" for it in theorems]]})
+    crates[file] = {"below": below, "package": package, "sliced": bool(sliced)}
     return file
 
 

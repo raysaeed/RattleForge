@@ -12,6 +12,7 @@
 
 ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
 
+mod assembly;
 mod axioms;
 mod ids;
 mod inputs;
@@ -46,6 +47,7 @@ fn run() -> Result<(), String>
         Step::Contracts => proofs::contracts(&arguments, &pool),
         Step::Theorem => proofs::theorem(&arguments, &pool),
         Step::Typing => proofs::typing(&arguments),
+        Step::Verdict if arguments.image.is_none() => proofs::verdict(&arguments, &pool),
         Step::Interface | Step::CodegenInterface | Step::Mir => cli::compile(&arguments, &pool),
         _ => Err(String::from("error: this build of the compiler has no such step")),
     }

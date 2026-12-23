@@ -7,6 +7,9 @@
 // Makes DIST, what a page downloads once to prove programs with page.mjs: the three modules, the logic and the checked
 // library. LAYOUT (layout.py) has to hold some program NAME, whose steps' arguments become those for the page's.
 //
+// The first `parts.own` pieces are all that a program's own contracts and proofs need. The rest, the library's own
+// proofs, is for the final verdict alone, so a page can get it later.
+//
 // They are one long file, cut into pieces that are compressed by themselves. So a page can show how far it is, go on
 // after a break, and check each piece, and no file is over the 25 MiB that Cloudflare's free plan serves.
 
@@ -27,8 +30,9 @@ if (fs.readFileSync(path.join(o.made, "antt.sha256"), "utf8") !== antt) throw ne
 const steps = JSON.parse(fs.readFileSync(path.join(o.layout, "steps.json"), "utf8"));
 const known = (name) => steps.find((it) => it.name === name) ?? (() => { throw new Error(`no step ${name}`); })();
 const output = (it) => it.args[it.args.indexOf("--output") + 1].replace(/^made\//, "");
-const own = [`${o.program}.theorem`, `${o.program}.typing`];
-const results = [...new Set(own.flatMap((name) => known(name).needs))].filter((name) => !own.includes(name)).map((name) => output(known(name)));
+const own = [`${o.program}.theorem`, `${o.program}.typing`], last = `${o.program}.verdict`;
+const needed = (names) => [...new Set(names.flatMap((name) => known(name).needs))].filter((name) => !own.includes(name)).map((name) => output(known(name)));
+const results = needed(own), later = needed([last]).filter((it) => !results.includes(it));
 
 /** The arguments for any program, called `program`: its proof files go before `--untracked`. */
 function args(name) {
@@ -50,18 +54,21 @@ function args(name) {
 
 const walk = (dir, at) => fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1)).flatMap((e) =>
   e.isDirectory() ? walk(path.join(dir, e.name), `${at}/${e.name}`) : [[`${at}/${e.name}`, path.join(dir, e.name)]]);
+const madeFor = (some) => walk(o.made, "made").filter(([name]) => some.some((it) => name === `made/${it}` || name.startsWith(`made/${it}/`)
+  || [".below", ".layouts", ".records"].some((end) => name === `made/${it}${end}`)));
 const parts = [
   ...["compiler", "glue", "antt"].map((it) => [`${it}.wasm`, path.join(o.work, `${it}.wasm`)]),
   ["logic.hashes", path.join(o.layout, "logic.hashes")],
   ...walk(path.join(o.layout, "logic"), "logic"),
-  ...walk(o.made, "made").filter(([name]) => results.some((it) => name === `made/${it}` || name.startsWith(`made/${it}/`)
-    || [".below", ".layouts", ".records"].some((end) => name === `made/${it}${end}`))),
+  ["linux.hashes", path.join(o.layout, "linux.hashes")],
+  ...madeFor(results),
+  ...madeFor(later),
 ];
-for (const it of results) if (!parts.some(([name]) => name === `made/${it}` || name.startsWith(`made/${it}/`))) throw new Error(`${o.made} lacks ${it}`);
+for (const it of [...results, ...later]) if (!parts.some(([name]) => name === `made/${it}` || name.startsWith(`made/${it}/`))) throw new Error(`${o.made} lacks ${it}`);
 
 const files = {};
-let size = 0;
-for (const [name, at] of parts) { const it = fs.statSync(at).size; files[name] = [size, it]; size += it; }
+let size = 0, ownSize = 0;
+for (const [name, at] of parts) { const it = fs.statSync(at).size; files[name] = [size, it]; size += it; if (!later.some((one) => name === `made/${one}`)) ownSize = size; }
 
 function* pieces() {
   let piece = Buffer.alloc(Math.min(PIECE, size)), used = 0, left = size;
@@ -93,6 +100,7 @@ for (const piece of pieces()) {
   if (under.size >= 4) await Promise.race(under);
 }
 const chunks = await Promise.all(made), compressed = chunks.reduce((sum, it) => sum + it.compressed, 0);
+const first = Math.ceil(ownSize / PIECE), ownCompressed = chunks.slice(0, first).reduce((sum, it) => sum + it.compressed, 0);
 const id = sha256(JSON.stringify([chunks.map((it) => it.sha256), files])).slice(0, 20);
-fs.writeFileSync(path.join(o.out, "prover.json"), JSON.stringify({ id, bytes: size, compressed, piece: PIECE, steps: { theorem: args(own[0]), typing: args(own[1]) }, chunks, files }));
-console.log(`${o.out}: ${parts.length} files, ${(size / 1e6).toFixed(0)} MB, to download ${(compressed / 1e6).toFixed(1)} MB in ${chunks.length} pieces, id ${id}`);
+fs.writeFileSync(path.join(o.out, "prover.json"), JSON.stringify({ id, bytes: size, compressed, piece: PIECE, parts: { own: first, whole: chunks.length }, steps: { theorem: args(own[0]), typing: args(own[1]), verdict: args(last) }, chunks, files }));
+console.log(`${o.out}: ${parts.length} files, ${(size / 1e6).toFixed(0)} MB, to download ${(compressed / 1e6).toFixed(1)} MB in ${chunks.length} pieces (${(ownCompressed / 1e6).toFixed(1)} MB in the first ${first} for a program's own proofs), id ${id}`);

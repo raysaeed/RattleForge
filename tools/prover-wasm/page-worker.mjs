@@ -12,8 +12,8 @@ import { step } from "./step.mjs";
 const say = (type, more = {}, transfer = []) => self.postMessage({ type, ...more }, transfer);
 const hex = (buffer) => Array.from(new Uint8Array(buffer), (it) => it.toString(16).padStart(2, "0")).join("");
 
-/** Downloads the pieces that aren't there yet. */
-async function install({ base, manifest: { id, piece, chunks, compressed } }) {
+/** Downloads those of the first `until` pieces that aren't there yet. */
+async function install({ base, until, manifest: { id, piece, chunks } }) {
   const root = await navigator.storage.getDirectory();
   for await (const name of root.keys()) {
     // (an older version's files, unless another tab still reads them)
@@ -23,8 +23,9 @@ async function install({ base, manifest: { id, piece, chunks, compressed } }) {
   try {
     const seen = new Uint8Array(4), number = new DataView(seen.buffer);
     let there = count.read(seen, { at: 0 }) === 4 ? number.getUint32(0) : 0;
-    if (there >= chunks.length) return;
+    if (there >= until) return;
     const size = (n) => chunks.slice(0, n).reduce((sum, it) => sum + it.compressed, 0);
+    const compressed = size(until);
     let done = size(there);
     say("download", { done, total: compressed });
 
@@ -52,9 +53,9 @@ async function install({ base, manifest: { id, piece, chunks, compressed } }) {
       };
       // One piece is on its way while the one before is unpacked.
       let next = get(chunks[there]);
-      while (there < chunks.length) {
+      while (there < until) {
         const packed = await next, it = chunks[there];
-        next = there + 1 < chunks.length ? get(chunks[there + 1]) : null;
+        next = there + 1 < until ? get(chunks[there + 1]) : null;
         next?.catch(() => {}); // (it is told when its turn comes)
         const bytes = decoder.decode(packed, it.bytes);
         if (bytes.length !== it.bytes || hex(await crypto.subtle.digest("SHA-256", bytes)) !== it.sha256) throw new Error(`${it.name} is damaged`);
@@ -99,7 +100,7 @@ self.onmessage = async ({ data }) => {
     if (data.job === "install") {
       // Two tabs don't write at once. The second finds that nothing is left to do.
       await navigator.locks.request("rattleforge-prover", () => install(data));
-      say("done", { modules: await compile(data) });
+      say("done", { modules: data.compiles ? await compile(data) : null });
     } else {
       const result = await prove(data);
       say("done", result, result.made ? [result.made.buffer] : []);

@@ -13,21 +13,22 @@ export TREE=$(realpath "$PROVER/../../rattle") STAGE=$WORK/stage MIR=$WORK/mir
 source "$PROVER/../rattle-wasm/scripts/common.sh"
 mkdir -p "$STAGE" "$MIR" "$WORK/prover"
 
-# 1. The crate: the modules of compiler/cli/rattle that prove, but for the two functions that write an executable
-cp -R "$TREE"/compiler/cli/rattle/src/{axioms,ids,inputs,sources,testing}.rt "$TREE/compiler/cli/rattle/src/proofs" "$WORK/prover/"
+# 1. The crate: the modules of compiler/cli/rattle that prove, but for the two functions that write an executable. verdict.rt has another
+cp -R "$TREE"/compiler/cli/rattle/src/{assembly,axioms,ids,inputs,sources,testing}.rt "$TREE/compiler/cli/rattle/src/proofs" "$WORK/prover/"
 cp "$PROVER/main.rt" "$WORK/prover/"
-python3 - "$TREE/compiler/cli/rattle/src/proofs.rt" "$WORK/prover/proofs.rt" <<'PY'
+python3 - "$TREE/compiler/cli/rattle/src/proofs.rt" "$PROVER/verdict.rt" "$WORK/prover/proofs.rt" <<'PY'
 import re, sys
-text = open(sys.argv[1]).read()
-for name in ["verdict", "conditional_verdict"]:
-    text, count = re.subn(r"\n(///[^\n]*\n)*#\[unconfined\]\npub fn " + name + r"\(.*?\n}\n", "\n", text, count=1, flags=re.S)
+text, ours = (open(it).read() for it in sys.argv[1:3])
+ours = ours[ours.index("///"):]
+for name, new in [("verdict", ours), ("conditional_verdict", "")]:
+    text, count = re.subn(r"\n(///[^\n]*\n)*#\[unconfined\]\npub fn " + name + r"\(.*?\n}\n", lambda _: "\n" + new, text, count=1, flags=re.S)
     assert count == 1, name
-open(sys.argv[2], "w").write(text)
+open(sys.argv[3], "w").write(text)
 PY
 
 tool_crates=(library/std compiler/base compiler/limits compiler/encoding compiler/mir compiler/backend/abi/layout compiler/cli/header:file_header)
 direct=(library/std compiler/antt compiler/base compiler/cli compiler/driver compiler/elaborate compiler/encoding compiler/limits
-  compiler/mir compiler/pool compiler/proving/known-logic:known_logic compiler/proving/prover compiler/proving/statements
+  compiler/mir compiler/pool compiler/proving/goals compiler/proving/known-logic:known_logic compiler/proving/prover compiler/proving/statements
   compiler/resolve compiler/types compiler/backend/codegen compiler/backend/runtime compiler/backend/link/versions:link_versions)
 crates=($(crate_closure "${direct[@]}"))
 all=($(crate_closure "${tool_crates[@]}" "${direct[@]}"))

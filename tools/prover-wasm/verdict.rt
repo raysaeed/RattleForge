@@ -1,0 +1,40 @@
+// Copyright 2026 Anthropic PBC
+// Copyright 2026 RattleForge contributors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Modified for RattleForge: what build-compiler.sh puts in the place of `verdict` in upstream's
+// compiler/cli/rattle/src/proofs.rt.
+
+/// Upstream's `verdict`, but for what comes after it. That compiles the proved MIR for x86-64, and a page runs a
+/// program that `rattle-wasm` made from its source. So this writes only what antt found: the axioms, one to a line.
+#[unconfined]
+pub fn verdict(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
+    panics_only_if { AnttMayPanic }
+{
+    let (prover, known) = start(arguments)?;
+    let (theorems, proved, ids) = read_theorems(arguments, &known, pool)?;
+
+    let verdict = prover
+        .check_program(
+            theorems,
+            &proved,
+            arguments.crate_name,
+            arguments.limits,
+            arguments.uses_avx512,
+        )
+        .map_err(without_sources)?;
+
+    crate::assembly::check_references(&verdict)?;
+    let described = prover
+        .describe_axioms(verdict.axioms())
+        .map_err(without_sources)?;
+    note_limits(verdict.limits())?;
+    note_processor(&verdict)?;
+    ids.with_own()?;
+
+    let mut found = String::from("verified\n");
+    if !described.is_empty() {
+        found.push_str(&axioms::list_of_logic(&described));
+    }
+    disk::write(arguments.output, found.as_bytes())
+}

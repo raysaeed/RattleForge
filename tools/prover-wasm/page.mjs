@@ -5,17 +5,21 @@
 //
 //   const prover = await loadProver({ base: '/engine/prover-wasm/dist/' });
 //   const result = await prover.prove({ 'src/main.rt': source, 'proofs/Lib.antt': proofs }, { signal, onStage, onDownload });
+//   const whole = result.outcome === 'accepted' && await prover.verify(result.theorem, { signal, onStage, onDownload });
 //
 // The page has to be isolated (COOP and COEP), and its browser needs what `missing()` lists.
 
-/** What this browser lacks. Chrome and Edge have all of it from version 137 on. */
-export function missing() {
+/**
+ * What this browser lacks for `prove`, or for `verify` with 'whole'. Chrome and Edge have all of it from version 137 on,
+ * Firefox from 153 and Safari from 27.3, by caniuse.com. A verdict can't do without fresh call stacks. `prove` can.
+ */
+export function missing(whole) {
   const module = (...it) => new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, ...it]), out = [];
   if (typeof WebAssembly !== "object") return ["WebAssembly"];
   // (a memory with 64-bit addresses, and a function with an empty try_table)
   if (!WebAssembly.validate(module(5, 3, 1, 4, 1))) out.push("64-bit memory");
   if (!WebAssembly.validate(module(1, 4, 1, 0x60, 0, 0, 3, 2, 1, 0, 10, 8, 1, 6, 0, 0x1f, 0x40, 0, 0x0b, 0x0b))) out.push("WebAssembly exceptions");
-  if (!WebAssembly.promising) out.push("WebAssembly stacks");
+  if (whole && !(WebAssembly.promising && WebAssembly.Suspending)) out.push("WebAssembly stacks");
   if (!navigator.storage?.getDirectory || !navigator.locks) out.push("storage for pages");
   return out;
 }
@@ -23,15 +27,20 @@ export function missing() {
 /** What a program gets if it has no proofs of its own: the library's tactic, tried on each goal. */
 export const DEFAULT_PROOFS = "pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic\n";
 
-// AnTT's own limits, which hold before the browser's do.
-const SETTINGS = { ANTT_WASM_MEMORY: "1500M", ANTT_WASM_STACK: "12M" };
+// AnTT's own limits, which hold before the browser's do. A page's call stack has about 1 MB, and a verdict nests deeper,
+// so after each 600K a check goes on with a fresh one.
+const settings = (manifest) => ({ ANTT_WASM_MEMORY: "1500M", ANTT_WASM_STACK: manifest.steps.verdict ? "64M" : "12M", ...(WebAssembly.promising && { ANTT_WASM_SEGMENT: "600K" }) });
+/** All that the verdict step writes if the proofs assume no axiom. */
+const VERIFIED = "verified\n";
 
 export async function loadProver({ base }) {
   const home = new URL(base, document.baseURI).href;
   const response = await fetch(new URL("prover.json", home), { cache: "no-cache" });
   if (!response.ok) throw new Error(`can't load prover.json: ${response.status}`);
   const manifest = await response.json();
-  let modules = null;
+  // (a pack from before the final verdict has neither)
+  manifest.parts ??= { own: manifest.chunks.length, whole: manifest.chunks.length };
+  let modules = null, there = 0;
 
   /** Sends one job to a worker of its own, which ends with it. A stopped one gives null. */
   function work(job, signal, onMessage = () => {}) {
@@ -48,56 +57,92 @@ export async function loadProver({ base }) {
     });
   }
 
+  /** What `prove` and `verify` share: times, the memory that each step took, and answers of one shape. */
+  function record() {
+    const times = {}, memory = {}, began = performance.now();
+    const finish = (it) => ({ text: "", message: "", kind: "", theorem: null, times: { ...times, total: performance.now() - began }, memory, ...it });
+    const broke = ({ name = "", message }) => finish({ outcome: "broke", message, kind: name === "QuotaExceededError" ? "disk"
+      : /out of memory|allocat|could not grow/i.test(message) ? "memory" : name === "download" ? "network" : "" });
+
+    /** Gets the pieces up to `until`, and the modules. Gives an answer only if that ends the work. */
+    async function ready(until, { signal, onStage, onDownload }) {
+      if (modules && there >= until) return null;
+      onStage("load");
+      const from = performance.now();
+      const it = await work({ job: "install", until, compiles: !modules }, signal, ({ done, total }) => onDownload(done, total));
+      if (!it) return finish({ outcome: "stopped" });
+      if (it.type === "broke") return broke({ name: it.name === "QuotaExceededError" ? it.name : "download", message: it.message });
+      modules ??= it.modules;
+      there = Math.max(there, until);
+      times.load = performance.now() - from;
+      return null;
+    }
+
+    /** Runs one step. Gives { made } or { answer }, which ends the work. */
+    async function run(name, args, program, output, { signal, onStage }) {
+      onStage(name);
+      const result = await work({ job: "prove", modules, args, program, output, settings: settings(manifest) }, signal);
+      if (!result) return { answer: finish({ outcome: "stopped" }) };
+      if (result.type === "broke") return { answer: broke(result) };
+      times[name] = result.ms;
+      memory[name] = { compiler: result.compilerBytes, antt: result.anttBytes };
+      if (result.reason !== "returned") return { answer: broke({ message: result.reason + (result.text ? `\n${result.text}` : "") }) };
+      if (result.status !== 0) return { answer: finish({ outcome: "refused", step: name, text: result.text }) };
+      if (output && !result.made?.length) return { answer: broke({ message: "the prover wrote nothing" }) };
+      return { made: result.made };
+    }
+    return { finish, broke, ready, run };
+  }
+
+  const OUTPUT = "made/program.theorem", RESULT = "made/program.verdict", quiet = { onStage() {}, onDownload() {} };
+
   /**
    * `sources` is the program by path: src/main.rt, and any files of proofs/ and specs/. Its crate is `program`.
    *
-   * Always resolves, to { outcome, text, message, times, memory }:
+   * Always resolves, to { outcome, text, message, kind, theorem, times, memory }:
    *   accepted  AnTT accepted every contract and proof of the program, and the types of its compiled code. It says
-   *             nothing of what the program assumes: see README.md
+   *             nothing of what the program assumes: see README.md. `theorem` is for `verify`
    *   refused   the compiler or AnTT refused it, and `text` says why. A limit of AnTT's is a refusal too
    *   stopped   by `signal`
    *   broke     it could not finish, and `message` says why: `kind` is 'disk', 'memory', 'network' or ''
    */
-  async function prove(sources, { signal, onStage = () => {}, onDownload = () => {} } = {}) {
-    const times = {}, memory = {}, began = performance.now();
-    const finish = (it) => ({ text: "", message: "", kind: "", times: { ...times, total: performance.now() - began }, memory, ...it });
-    const broke = ({ name = "", message }) => finish({ outcome: "broke", message, kind: name === "QuotaExceededError" ? "disk"
-      : /out of memory|allocat|could not grow/i.test(message) ? "memory" : modules ? "" : "network" });
-
-    if (!modules) {
-      onStage("load");
-      const ready = await work({ job: "install" }, signal, ({ done, total }) => onDownload(done, total));
-      if (!ready) return finish({ outcome: "stopped" });
-      if (ready.type === "broke") return broke(ready);
-      ({ modules } = ready);
-      times.load = performance.now() - began;
-    }
+  async function prove(sources, options = {}) {
+    const given = { ...quiet, ...options }, { finish, ready, run } = record();
+    const early = await ready(manifest.parts.own, given);
+    if (early) return early;
 
     const all = { "proofs/Lib.antt": DEFAULT_PROOFS, ...sources }, encoder = new TextEncoder();
     const program = Object.entries(all).map(([name, text]) => [`src/program/${name}`, encoder.encode(text)]);
-    const given = (option, folder) => Object.keys(all).filter((it) => it.startsWith(`${folder}/`) && it.endsWith(".antt")).sort()
+    const words = (option, folder) => Object.keys(all).filter((it) => it.startsWith(`${folder}/`) && it.endsWith(".antt")).sort()
       .flatMap((it) => [option, `${it.slice(folder.length + 1)}=src/program/${it}`]);
-    const theorem = manifest.steps.theorem.slice();
-    theorem.splice(theorem.indexOf("--untracked"), 0, ...given("--antt", "proofs"), ...given("--spec", "specs"));
+    const args = manifest.steps.theorem.slice();
+    args.splice(args.indexOf("--untracked"), 0, ...words("--antt", "proofs"), ...words("--spec", "specs"));
 
-    const output = "made/program.theorem";
-    let made;
-    for (const [name, args, more] of [["theorem", theorem, () => []], ["typing", manifest.steps.typing, () => [[output, made]]]]) {
-      onStage(name);
-      const result = await work({ job: "prove", modules, args, program: [...program, ...more()], output: name === "theorem" ? output : null, settings: SETTINGS }, signal);
-      if (!result) return finish({ outcome: "stopped" });
-      if (result.type === "broke") return broke(result);
-      times[name] = result.ms;
-      memory[name] = { compiler: result.compilerBytes, antt: result.anttBytes };
-      if (result.reason !== "returned") return broke({ message: result.reason + (result.text ? `\n${result.text}` : "") });
-      if (result.status !== 0) return finish({ outcome: "refused", step: name, text: result.text });
-      made = result.made;
-      if (name === "theorem" && !made?.length) return broke({ message: "the prover wrote nothing" });
-    }
-    return finish({ outcome: "accepted" });
+    const proved = await run("theorem", args, program, OUTPUT, given);
+    if (proved.answer) return proved.answer;
+    const typed = await run("typing", manifest.steps.typing, [[OUTPUT, proved.made]], null, given);
+    return typed.answer ?? finish({ outcome: "accepted", theorem: proved.made });
   }
 
-  return { download: manifest.compressed, disk: manifest.bytes, prove };
+  /**
+   * The final verdict, on the `theorem` that `prove` gave: it links the program's theorem with those of all of the
+   * library that it uses, and checks the types of all that. It needs the library's own proofs, a second download.
+   *
+   * Resolves as `prove` does. Its `accepted` means that AnTT accepted upstream's statement `IsVerified` of the program,
+   * with no axiom. `kind` is 'axioms' if it `broke` since there was one, which `text` lists.
+   */
+  async function verify(theorem, options = {}) {
+    const given = { ...quiet, ...options }, { finish, ready, run } = record();
+    const early = await ready(manifest.parts.whole, given);
+    if (early) return early;
+    if (!manifest.steps.verdict) return finish({ outcome: "broke", message: "this pack of the prover has no library proofs" });
+    const { made, answer } = await run("verdict", manifest.steps.verdict, [[OUTPUT, theorem]], RESULT, given);
+    if (answer) return answer;
+    const text = new TextDecoder().decode(made);
+    return text === VERIFIED ? finish({ outcome: "accepted" }) : finish({ outcome: "broke", kind: "axioms", message: "the verdict rests on axioms", text });
+  }
+
+  return { download: manifest.compressed, disk: manifest.bytes, prove, verify };
 }
 
 /** Frees the disk space. Fails if a proof runs. */
