@@ -32,6 +32,7 @@ By default Prove does both, one after the other. A setting gives each a button.
 | `scripts/offline.mjs` | Lists what the build made, for `sw.js`. Always the last step |
 | `scripts/icons.mjs` | Draws `public/icons` from `icon.svg`, when that changes |
 | `scripts/windows.mjs`, `windows/` | Pack the page for a Windows PC |
+| `scripts/preview.mjs` | Make the folder that Cloudflare puts online as a preview |
 
 ## Building
 
@@ -50,6 +51,7 @@ CHROME=path/to/chrome npm run test:picture     # the picture of a proof: when it
 CHROME=path/to/chrome npm run test:lessons      # every step of every lesson, with the page's own Run and Prove
 CHROME=path/to/chrome npm run test:offline      # with the site gone, and from one version to the next
 npm run windows                                 # to release/RattleForge-windows.zip
+npm run preview -- FOLDER                       # what the branch rattleforge-preview holds
 npm run dev                                     # while working on it
 ```
 

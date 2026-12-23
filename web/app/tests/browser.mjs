@@ -20,6 +20,8 @@ export const PAGE = process.env.PAGE ?? fileURLToPath(new URL('../dist/', import
  * at any time. `off` and `on` take the whole site away and bring it back at the same address.
  */
 export async function serve(log = () => {}, root = () => PAGE) {
+  // SITE is the address of a page that something else serves, such as `npx wrangler dev`. A test of what is asked for can't use it.
+  if (process.env.SITE) return { server: { close() {} }, home: process.env.SITE, off: () => { throw new Error('SITE is not ours to stop'); }, on: () => {} };
   const server = createServer((request, response) => {
     const path = normalize(decodeURIComponent(new URL(request.url, 'http://localhost').pathname));
     const file = join(root(), path === '/' ? 'index.html' : path);

@@ -12,6 +12,7 @@
     "dev": "node scripts/engine.mjs && vite",
     "build": "node scripts/engine.mjs && tsc && vite build && node scripts/licenses.mjs && node scripts/offline.mjs",
     "windows": "node scripts/windows.mjs",
+    "preview": "node scripts/preview.mjs",
     "test": "node --test tests/*.test.mjs",
     "test:chrome": "node tests/chrome.mjs",
     "test:proof": "node tests/proof.mjs",
