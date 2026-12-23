@@ -9,35 +9,14 @@
 // PAGE names another folder than dist/, such as the page of an extracted zip.
 
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import { extname, join, normalize } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { chromium } from 'playwright-core';
+import { open, serve, write } from './browser.mjs';
 
-const dist = process.env.PAGE ?? fileURLToPath(new URL('../dist/', import.meta.url));
 const shots = process.argv[2];
 if (shots) mkdirSync(shots, { recursive: true });
-const TYPES = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css',
-  '.svg': 'image/svg+xml', '.json': 'application/json', '.woff2': 'font/woff2',
-};
-const server = createServer((request, response) => {
-  const path = normalize(decodeURIComponent(new URL(request.url, 'http://localhost').pathname));
-  const file = join(dist, path === '/' ? 'index.html' : path);
-  const headers = {
-    'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp',
-    'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-cache',
-  };
-  try {
-    const body = readFileSync(file);
-    response.writeHead(200, headers).end(body);
-  } catch {
-    response.writeHead(404, headers).end();
-  }
-});
-await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-const home = `http://localhost:${server.address().port}/`;
+const { server, home } = await serve();
 
 const options = process.getuid?.() === 0 ? ['--no-sandbox'] : []; // Chrome refuses to start as root with it
 const browser = await chromium.launch({ executablePath: process.env.CHROME, args: options });
@@ -72,16 +51,6 @@ const state = (page) => page.evaluate(() => document.body.dataset.state);
 const ended = (page) => page.waitForFunction(() => !['compile', 'run', 'loading'].includes(document.body.dataset.state), null, { timeout: 30000 });
 const output = (page) => page.locator('#output').textContent();
 const status = (page) => page.locator('#status').textContent();
-async function open(page, name) {
-  await page.click('#programs-button');
-  await page.locator('#examples button, #own-programs button').filter({ has: page.locator(`strong:text-is("${name}")`) }).click();
-}
-async function write(page, text) {
-  await page.click('.cm-content');
-  await page.keyboard.press('Control+A');
-  await page.evaluate((value) => navigator.clipboard.writeText(value), text);
-  await page.keyboard.press('Control+V');
-}
 async function run(page) {
   await page.click('#run');
   await ended(page);
@@ -114,7 +83,7 @@ await check('every example', async () => {
     said.push(`${name} = ${await status(page)}`);
     assert.equal(await state(page), name === 'Matrix product' ? 'crashed' : 'finished', said.at(-1));
   }
-  assert.equal(names.length, 12);
+  assert.equal(names.length, 13);
   return said.join('; ');
 });
 
@@ -230,12 +199,14 @@ await check('a program that may print wrong answers says so', async () => {
   assert(!await page.locator('#unguarded').isVisible());
 });
 
-await check('mistakes inside contracts are not found, and the page says so', async () => {
+await check('mistakes inside contracts are left to Prove, and the page says so', async () => {
   await write(page, '#![dialect(Rust)]\n\nfn one() -> u8\n    ensures { nonsense ≡≡ (( }\n{\n    1\n}\n\nfn main() {\n    println!("{}", one());\n}\n');
   await run(page);
   const said = await state(page);
+  await page.click('#tab-mistakes');
+  assert.match(await page.locator('#no-mistakes').innerText(), /Only Prove reads the contracts/);
   await page.click('#unproved');
-  assert.match(await page.locator('#unproved-note').innerText(), /requires and ensures either, so a mistake there goes unnoticed/);
+  assert.match(await page.locator('#unproved-note').innerText(), /Nothing here is proved yet/);
   await shot(page, 'desktop-not-proved');
   await page.keyboard.press('Escape');
   return `a contract full of mistakes: ${said}`;
@@ -288,8 +259,10 @@ await check('the keyboard alone', async () => {
   const at = () => page.evaluate(() => document.activeElement.id || document.activeElement.className || document.activeElement.tagName);
   const path = [];
   for (let n = 0; n < 5; n++) { await page.keyboard.press('Tab'); path.push(await at()); }
-  assert.deepEqual(path.slice(0, 4), ['programs-button', 'unproved', 'more-button', 'run']);
-  if (path[4] === 'check') { await page.keyboard.press('Tab'); path.push(await at()); }
+  assert.equal(path[4], 'run');
+  for (let n = 0; n < 6 && !/cm-|check/.test(path.at(-1)); n++) { await page.keyboard.press('Tab'); path.push(await at()); }
+  assert.deepEqual(path.slice(0, 4), ['programs-button', 'unproved', 'more-button', 'prove']);
+  if (path.at(-1) === 'check') { await page.keyboard.press('Tab'); path.push(await at()); }
   assert.match(path.at(-1), /cm-/);
   await page.keyboard.press('Control+Enter');
   await ended(page);
@@ -335,7 +308,7 @@ await check('the look can be chosen, and lasts', async () => {
 await check('licenses', async () => {
   await page.goto(`${home}licenses.html`);
   const text = await page.locator('main').textContent();
-  for (const part of ['not made or endorsed by Anthropic', 'rattle/NOTICE', 'tools/rattle-wasm/NOTICE', 'antt/NOTICE.md', '@codemirror/view', '@fontsource-variable/bricolage-grotesque', '@fontsource-variable/inter', '@fontsource-variable/jetbrains-mono', 'Apache License', 'SIL OPEN FONT LICENSE']) {
+  for (const part of ['not made or endorsed by Anthropic', 'rattle/NOTICE', 'tools/rattle-wasm/NOTICE', 'antt/NOTICE.md', '@codemirror/view', '@fontsource-variable/bricolage-grotesque', '@fontsource-variable/inter', '@fontsource-variable/jetbrains-mono', 'zstddec', 'num-bigint', 'rust-standard-library', 'Apache License', 'SIL OPEN FONT LICENSE']) {
     assert(text.includes(part), part);
   }
   await shot(page, 'licenses');
@@ -385,7 +358,7 @@ await check('"Not proved" is in sight at every size', async () => {
     const wrong = await any.page.evaluate(() => {
       const found = [];
       if (document.documentElement.scrollWidth > innerWidth) found.push('scrolls sideways');
-      for (const id of ['unproved', 'run', 'programs-button', 'more-button', 'code']) {
+      for (const id of ['unproved', 'prove', 'run', 'programs-button', 'more-button', 'code']) {
         const box = document.getElementById(id).getBoundingClientRect();
         const x = box.left + box.width / 2;
         const y = box.top + box.height / 2;
@@ -409,7 +382,7 @@ for (const width of [390, 360, 800]) {
     await shot(narrow.page, `narrow-${width}`);
     const wide = await narrow.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert(wide <= 0, `the page is ${wide} pixels too wide`);
-    const small = await narrow.page.evaluate(() => [...document.querySelectorAll('header button, #dock button, #run')].filter((one) => one.checkVisibility() && one.getBoundingClientRect().height < 40).map((one) => one.id));
+    const small = await narrow.page.evaluate(() => [...document.querySelectorAll('header button, #dock button, #run, #prove')].filter((one) => one.checkVisibility() && one.getBoundingClientRect().height < 40).map((one) => one.id));
     assert.deepEqual(small, []);
     await run(narrow.page);
     await narrow.page.waitForTimeout(300);

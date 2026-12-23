@@ -36,6 +36,10 @@ for (const [name, path] of Object.entries(sources)) {
       assert.equal(text(result.stdout), '2 people pay 42.25 each, 0 cents left\n3 people pay 28.16 each, 2 cents left\n4 people pay 21.12 each, 2 cents left\n5 people pay 16.90 each, 0 cents left\n6 people pay 14.08 each, 2 cents left\nThe larger of 12 and 30 is 30\n');
       return;
     }
+    if (name === 'halfway') {
+      assert.equal(text(result.stdout), 'Halfway from 10 to 20 is 15\nHalfway from 0 to 999 is 499\n');
+      return;
+    }
     const expected = ['../../expected.txt', '../expected.txt', '../output'].map((file) => new URL(file, path)).find((file) => existsSync(file));
     if (expected) assert.equal(text(result.stdout), readFileSync(expected, 'utf8'));
     else assert.equal(name, 'macros', `no answer to compare ${name} with`);
