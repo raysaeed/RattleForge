@@ -81,6 +81,13 @@ A step ends only when Run or Prove gave the wanted answer for the text in the ed
 
 ## The prover in the page
 
-It downloads 139 MB once, in 38 pieces, and unpacks them to 1.25 GB on the page's own disk space (OPFS). Each proof has workers of its own, which end with it, so their memory is free again. One proof took 1.5 to 1.7 GB for all of Chromium.
+Prove first checks the program's own code, then goes on to the final check of the whole program. A setting gives each a button of its own. `src/proof-report.ts` says what the page may claim after each.
+
+| | Download, once | On the page's own disk space (OPFS) | Memory, all of Chromium |
+|---|---|---|---|
+| The program's own code | 141 MB in 38 pieces | 1.28 GB | 1.5 to 1.7 GB |
+| The final check, on top of that | 149 MB in 55 pieces | 3.10 GB in all | up to 2.4 GB |
+
+Each step has a worker of its own, which ends with it, so its memory is free again. An edit during the final check ends it, as its answer would be about a text that is gone. The final check needs JavaScript Promise Integration (Chrome and Edge from version 137, by caniuse.com). Without it, the page still proves the program's own code and says so.
 
 A program's crate is always called `program`. Its other files are `specs/Lib.antt`, `proofs/Invariants.antt` and `proofs/Lib.antt`. Without the last one, the prover tries the library's tactic on each goal.

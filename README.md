@@ -26,7 +26,7 @@ fn halfway(low: u32, high: u32) -> u32
 This is the heart of the first program that you see in RattleForge. It runs and gives the right answers, but **Prove** refuses it: the sum of two large numbers doesn't fit. Write `low + (high - low) / 2` and it is accepted.
 
 - **Run** compiles the program and runs it, in the page.
-- **Prove** checks the promises in your code. The first time, it downloads the prover, about 139 MB.
+- **Prove** checks the promises in your code. Then it goes on to the **final check** of the whole program. The first time, it downloads the prover, about 141 MB, and the library's proofs for the final check, another 149 MB.
 - **Lessons** go from a first promise to an exact one, in five short steps.
 - **Share** puts the whole program into a link. Anyone with the link can see the code.
 - **Offline** it still works, once it is set up.
@@ -37,23 +37,22 @@ Your programs stay in your browser. They leave your device only if you share the
 
 **Contracts proved** means that AnTT accepted every contract and proof of exactly the text in the editor.
 
-It does not mean that the whole program is proved:
+It takes the standard library's contracts as true. **The final check** takes them away from that list: AnTT links your program with the library's own proofs, and accepts Rattle's statement about the whole program, with no axiom. It says that the program does nothing undefined, for every input.
 
-- The standard library's contracts are taken as true.
+Neither of the two covers these:
+
 - The page trusts the library results that it downloads. They were checked ahead of time.
-- The program that **Run** starts is made by `rattle-wasm`, which has no proof.
+- The program that **Run** starts is made by `rattle-wasm`, which has no proof. On x86-64 Linux, Rattle also proves the machine code. That part isn't here.
 - We changed AnTT, its checking kernel included, to run in a browser. [RATTLEFORGE-CHANGES.md](RATTLEFORGE-CHANGES.md) lists every changed file.
 - AnTT and Rattle have holes of their own. See [Rattle's threat model](rattle/docs/THREAT_MODEL.md).
 
-Rattle also has a final check of a whole program together with the library's proofs. It has passed in Chromium for five recorded programs. Adding it to the Prove button is still being finished.
-
 ## Browsers
 
-Running and proving need a computer with a recent browser. Proving needs Chrome or Edge 137 or later, about 2 GB of free memory and 1.3 GB of free disk space.
+Running and proving need a computer with a recent browser. Proving needs Chrome or Edge 137 or later, about 2.5 GB of free memory and 3.2 GB of free disk space. In Settings, two buttons let you prove your own code alone, which takes 1.3 GB of disk space.
 
 | Where | What was tried |
 |---|---|
-| Chromium 158 on Linux | The page's automated tests: running, proving, sharing, lessons and offline use |
+| Chromium 158 on Linux | The page's automated tests: running, proving, the final check, sharing, lessons and offline use |
 | Edge 159 on Windows 11 | A test page with two recorded proofs: it accepted the right one and refused the wrong one. An earlier version of the editor page, without Prove, also opened on Windows |
 | Prove with typed code on Windows; macOS, phones, Firefox and Safari | Not tried |
 
