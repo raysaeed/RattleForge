@@ -66,14 +66,22 @@ const at = (page) => page.evaluate(() => document.activeElement.id);
 const packs = () => requests.filter((path) => path.endsWith('.zst'));
 /** All of the prover's files, in MB. */
 const all = Math.round(readdirSync(PAGE, { recursive: true }).filter((path) => path.endsWith('.zst')).reduce((sum, path) => sum + statSync(join(PAGE, path)).size, 0) / 1e6);
+const WORDS = [
+  'Welcome to RattleForge',
+  'RattleForge lets you use Rattle, Anthropic’s new programming language, right in your browser. It works on Windows, Mac and your phone. Proofs work best on a computer.',
+  'It’s free, your code stays private on your device, and it works offline once it’s set up.',
+  'Try the example', 'Start the lessons', 'The first proof downloads 141 MB.',
+];
 const PHONE = { size: [390, 844], hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
 const link = home + await toLink({ name: 'From a friend', text: '#![dialect(Rust)]\n\nfn main() {\n    println!("shared");\n}\n', stdin: '', files: {} });
 
 if (process.env.PART !== 'proof') {
   await check('a newcomer is told where they are, and what the first proof downloads', () => visit({}, async (page) => {
     await sized(page);
+    // (the owner's words, on a phone too)
     const words = await page.locator('#welcome').innerText();
-    for (const part of [/for every input/, /Anthropic’s language/, /research preview/, /free and independent/, /stays on your device/, /Find the bug/, /Start the lessons/]) assert.match(words, part);
+    assert.deepEqual(words.split(/\n+/), WORDS);
+    assert.match(await page.locator('footer').innerText(), /not made or endorsed by Anthropic/);
     assert.equal(await title(page), 'Halfway');
     assert(!await shows(page, 'lessons-start'), 'one way to the lessons is enough');
     assert(!await shows(page, 'welcome-close'));
@@ -127,7 +135,7 @@ if (process.env.PART !== 'proof') {
       await visit({ ...settings, address: link }, async (page) => {
         await page.waitForFunction(() => document.getElementById('title').textContent === 'From a friend');
         await sized(page);
-        assert.equal(await note(page), `Somebody shared this program with you. The first proof downloads the prover, up to ${all} MB.`);
+        assert.equal(await note(page), `The first proof downloads up to ${all} MB.`);
         assert.equal(await page.locator('#welcome-prove').innerText(), 'Prove this program');
         assert(!await shows(page, 'welcome-lessons'), 'the lessons would take its place');
         await shot(page, settings.size ? 'phone-shared' : 'desktop-shared');
@@ -147,6 +155,7 @@ if (process.env.PART !== 'proof') {
     for (const look of ['dark', 'light']) {
       await visit({ ...PHONE, look }, async (page) => {
         await sized(page);
+        assert.deepEqual((await page.locator('#welcome').innerText()).split(/\n+/), WORDS);
         const [box, code] = await Promise.all(['#welcome', '#code'].map((id) => page.locator(id).boundingBox()));
         assert(box.y + box.height <= code.y);
         await shot(page, `phone-${look}`);
@@ -182,6 +191,8 @@ if (process.env.PART !== 'proof') {
           const wrong = await page.evaluate(() => {
             const found = [];
             if (document.documentElement.scrollWidth > innerWidth) found.push('scrolls sideways');
+            if (!document.querySelector('footer span').checkVisibility()) found.push('no footer');
+            for (const one of document.querySelectorAll('#welcome :is(h2, p)')) if (!one.checkVisibility()) found.push(`no ${one.textContent}`);
             for (const id of ['prove', 'run', 'welcome-prove', 'welcome-lessons', 'welcome-note']) {
               const it = document.getElementById(id);
               if (!it.checkVisibility()) continue;
@@ -194,7 +205,8 @@ if (process.env.PART !== 'proof') {
             if (!welcome.checkVisibility()) found.push('no welcome');
             if (welcome.scrollHeight > welcome.clientHeight + 1) found.push('the welcome is cut');
             const code = document.getElementById('code').clientHeight;
-            if (code < 100) found.push(`code is ${code} high`);
+            // (on the smallest phone a glimpse of the code has to do, until the welcome is closed)
+            if (code < (innerHeight < 600 ? 45 : 100)) found.push(`code is ${code} high`);
             return found;
           });
           assert.deepEqual(wrong, [], `${width} by ${height}`);
@@ -246,7 +258,7 @@ if (process.env.PART !== 'proof') {
 
 if (process.env.PART !== 'page') {
   const profile = mkdtempSync(join(tmpdir(), 'rattleforge-'));
-  await check('Find the bug finds it, by keyboard, and downloads what it said', () => visit({ profile }, async (page) => {
+  await check('Try the example finds the bug, by keyboard, and downloads what it said', () => visit({ profile }, async (page) => {
     await sized(page);
     const said = Number((await note(page)).match(/(\d+) MB/)[1]);
     await page.focus('#welcome-prove');

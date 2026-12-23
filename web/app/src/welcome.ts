@@ -28,16 +28,15 @@ export function createWelcome({ first, startLessons }: { first: boolean; startLe
   }
 
   function render() {
-    $('welcome-prove').textContent = shared ? 'Prove this program' : 'Find the bug';
+    $('welcome-prove').textContent = shared ? 'Prove this program' : 'Try the example';
     $('welcome-prove').hidden = !!cannot;
     // The lessons would take the place of a shared program, which isn't saved here.
     $('welcome-lessons').hidden = shared;
     $('welcome-lessons').classList.toggle('second', !cannot);
-    // A refused program never gets as far as the final check, so finding the bug takes only the first part.
+    // Prove finds a bug in the example, and a refused program never gets as far as the final check. So that takes only the first part.
     const size = download && (shared ? download.whole : download.own);
-    const first = size === null ? 'The first proof downloads the prover.' : size ? `The first proof downloads the prover, ${shared ? 'up to ' : ''}${megabytes(size)} MB.` : '';
-    const what = shared ? 'Somebody shared this program with you.' : 'The example has a bug that running it doesn’t show.';
-    $('welcome-note').textContent = `${what} ${cannot || first}`.trim();
+    const first = size === null ? 'The first proof needs a download.' : size ? `The first proof downloads ${shared ? 'up to ' : ''}${megabytes(size)} MB.` : '';
+    $('welcome-note').textContent = cannot || first;
   }
 
   /** Asks what this device can do. Of the prover, this gets no more than a list of its files. */
