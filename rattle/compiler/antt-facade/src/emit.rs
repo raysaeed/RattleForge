@@ -1,4 +1,4 @@
-// Copyright 2026 Anthropic PBC
+// Copyright 2026 RattleForge contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! Lossless recording and replay of [`Project`] proof obligations when `RATTLE_EMIT_ANTT` is set.

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified for RattleForge in December 2026: see RATTLEFORGE-CHANGES.md.
 
 //! The calls of the wire (docs/kernel/wire.md).
 

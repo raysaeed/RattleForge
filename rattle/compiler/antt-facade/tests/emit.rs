@@ -1,4 +1,4 @@
-// Copyright 2026 Anthropic PBC
+// Copyright 2026 RattleForge contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! Regression tests for `RATTLE_EMIT_ANTT`:

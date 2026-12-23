@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified for RattleForge in December 2026: see RATTLEFORGE-CHANGES.md.
 
 //! The reservation under an [`AppendVec`](crate::AppendVec): `cap` bytes of address space
 //! mapped `PROT_NONE` — committed nowhere, charged against no overcommit limit in any Linux

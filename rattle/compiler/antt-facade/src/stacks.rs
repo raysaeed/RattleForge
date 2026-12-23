@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified for RattleForge in December 2026: see RATTLEFORGE-CHANGES.md.
 
 //! Runs antt's parser on threads that have a large stack. They stay until a check begins, since starting one
 //! costs more than parsing most texts does.

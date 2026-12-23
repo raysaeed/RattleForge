@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified for RattleForge in December 2026: see RATTLEFORGE-CHANGES.md.
 
 //! What an error says, as data: a list of typed parts, which whoever shows the
 //! error spells in its own syntax. [`antt_syntax`] is antt's. A part is English words, a term, a term of which only the beginning is shown, a place

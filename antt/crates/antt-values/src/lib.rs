@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified for RattleForge in December 2026: see RATTLEFORGE-CHANGES.md.
 
 //! The values of the elaborator (docs/elaborator/crates.md): the evaluator, conversion and typing rules of `antt-judge`,
 //! copied, with blanks, a read-back to terms, and a writer of the wire's bytes. It is a copy so that the kernel links no

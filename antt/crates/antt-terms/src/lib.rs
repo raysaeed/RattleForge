@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified for RattleForge in December 2026: see RATTLEFORGE-CHANGES.md.
 
 //! What the elaborator and the programs share: terms, levels, the tables of a session, what is derived from a declaration, and the doors
 //! by which an item or a judgment is put to a kernel ([`behind`]). Nothing here types or evaluates a term.

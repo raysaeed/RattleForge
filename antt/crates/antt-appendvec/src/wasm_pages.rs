@@ -1,4 +1,4 @@
-// Copyright 2026 Anthropic PBC
+// Copyright 2026 RattleForge contributors
 // SPDX-License-Identifier: Apache-2.0
 //
 // Written for RattleForge's WebAssembly build of antt. Included by path (`#[path]`) into

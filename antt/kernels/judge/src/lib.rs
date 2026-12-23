@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified for RattleForge in December 2026: see RATTLEFORGE-CHANGES.md.
 
 //! A kernel for finished terms, which answers yes or no.
 // (`memory.grow` at 64 bits, which the standard library has not stabilized)

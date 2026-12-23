@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified for RattleForge in December 2026: see RATTLEFORGE-CHANGES.md.
 
 //! The typing rules: introductions are checked, eliminations inferred. The loader has held every text to the grammar of raw
 //! terms, so a place for a dimension or a cofibration holds one, and every reference has its levels.

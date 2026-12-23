@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified for RattleForge in December 2026: see RATTLEFORGE-CHANGES.md.
 
 //! Append-only vectors of FIXED capacity that exactly one thread appends to while any number
 //! of threads read the already-published prefix without a lock — the storage under antt's

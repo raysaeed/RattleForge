@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified for RattleForge in December 2026: see RATTLEFORGE-CHANGES.md.
 
 //! Abstract syntax (spec §3.2): a declaration's terms after scope checking and fixity
 //! resolution. Names are resolved — a variable is its binder's id, a global is an entry of the
