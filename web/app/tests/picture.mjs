@@ -270,7 +270,10 @@ await part('real', async (page) => {
     assert.deepEqual(requests.slice(before), [], 'a picture asks the network for nothing');
     return `${size}, final check ${await page.evaluate(() => document.body.dataset.whole)}`;
   };
-  await check('the first example', () => real('split-the-bill', 'split_bill'));
+  await check('an example', async () => {
+    await open(page, 'Split the bill');
+    return real('split-the-bill', 'split_bill');
+  });
   if (pictures) await page.screenshot({ path: join(pictures, 'page.png') });
   await check('its other function', async () => {
     await page.selectOption('#picture-function', { index: 1 });

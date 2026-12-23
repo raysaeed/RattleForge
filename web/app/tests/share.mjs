@@ -71,6 +71,7 @@ if (process.env.PART !== 'proof') {
   let mine = await visit();
 
   await check('the message, with the keyboard alone', async () => {
+    await open(mine, 'Split the bill');
     const before = await saved(mine);
     await mine.focus('#share-button');
     await mine.keyboard.press('Enter');
@@ -140,6 +141,8 @@ if (process.env.PART !== 'proof') {
     await mine.click('#new-program');
     await write(mine, '// my own work\n');
     await mine.click('#programs-button');
+    // (the list puts the reader in its search box a moment after it opens)
+    await mine.waitForFunction(() => document.activeElement.id === 'search');
     await mine.fill('#new-name', 'From a friend');
     await mine.keyboard.press('Enter');
     await write(mine, '// typed just now\n');

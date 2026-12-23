@@ -86,7 +86,7 @@ await part('do', async (page) => {
   const times = [];
   await check('a new reader sees Halfway, and a way to the lessons', async () => {
     assert.equal(await title(page), 'Halfway');
-    assert.equal(await page.locator('#lessons-start').innerText(), 'New here? Take five short lessons');
+    assert.equal(await page.locator('#lessons-start').innerText(), 'New here? Five lessons');
     await shot(page, '1-first-view');
     await page.click('#lessons-start');
     assert.equal(await title(page), lessons[0].name);
@@ -326,6 +326,8 @@ await part('around', async (first, context) => {
             if (box.left < 0 || box.right > innerWidth + .5) found.push(`${one.id || one.tagName} sticks out`);
             if (one.tagName === 'BUTTON' && innerWidth <= 820 && box.height < 32) found.push(`${one.id} is ${box.height} high`);
           }
+          const name = document.getElementById('title');
+          if (innerWidth >= 360 && name.scrollWidth > name.clientWidth) found.push('the title is cut');
           const room = document.getElementById('code').clientHeight;
           if (room < 110) found.push(`code is ${room} high`);
           return found;

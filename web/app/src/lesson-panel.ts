@@ -213,7 +213,7 @@ export function createLessons(options: LessonOptions) {
       // The invitation stands beside the examples, until all is done.
       const count = progress.done.length;
       $('lessons-start').hidden = !!lesson || !store.isExample(id) || count === lessons.length;
-      $('lessons-start').textContent = count || Object.keys(progress.at).length ? 'Go on with the lessons' : 'New here? Take five short lessons';
+      $('lessons-start').textContent = count || Object.keys(progress.at).length ? 'Go on with the lessons' : 'New here? Five lessons';
       if (!lesson) return;
       // Where the last thing written is gone, as after "Put this example back", the lesson starts over too.
       const at = progress.at[id] ?? 0;
