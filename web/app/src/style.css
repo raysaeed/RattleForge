@@ -410,6 +410,7 @@ footer button { padding: 0; line-height: inherit; text-decoration: underline; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .row:not(:has(> :not([hidden]))) { display: none; }
 #removed:not(:empty) { margin-top: 8px; }
+#removed:focus { outline: none; }
 [popover] h3 { font: 800 18px/1.3 var(--title-font); letter-spacing: -.02em; margin-bottom: 8px; }
 [popover] h2 { font: 800 24px/1.2 var(--title-font); letter-spacing: -.03em; margin-bottom: 16px; }
 [popover] p + p { margin-top: 10px; }

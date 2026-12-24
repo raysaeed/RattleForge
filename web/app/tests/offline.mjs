@@ -221,6 +221,8 @@ await part('prove', async (it) => {
     assert.equal(await page.locator('#offline-progress').isVisible(), false);
     const said = await rows(page);
     assert.match(said, /^\d+ of 141 MB is here \| Needs 149 MB, takes 1\.8 GB$/);
+    await page.locator('#remove-prover').waitFor(); // (a part of it can be removed too)
+    assert.equal(await text(page, 'removed'), '', 'that was about the last one');
     const before = it.requests.filter(({ path }) => path.endsWith('.zst')).length;
     await page.click('#get-prover');
     await untilRows(page, /^(Works offline|Needs 149 MB, takes 1\.8 GB)$/);
@@ -258,6 +260,7 @@ await part('prove', async (it) => {
     assert.equal(await text(page, 'offline-prove'), 'Works offline');
     await untilRows(page, /^Works offline$/);
     assert(!await page.locator('#get-library').isVisible());
+    assert(await page.locator('#remove-prover').isVisible());
     await shot(page, 'menu-ready');
     await close(page);
     const size = await page.evaluate(async () => (await navigator.storage.estimate()).usage);

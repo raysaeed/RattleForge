@@ -5,7 +5,7 @@
 // version at a time. The prover keeps its own, and only once somebody asked for it, as they are large.
 
 import { createProgress } from './progress.ts';
-import { PRIVATE, PROVER_CHANGED, SPACE, getProver, heldParts, isProving, lacksRoom, missing, type Held } from './prover.ts';
+import { PRIVATE, PROVER_CHANGED, SPACE, getProver, heldParts, isHere, isProving, lacksRoom, missing, type Held } from './prover.ts';
 import * as store from './store.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -75,7 +75,7 @@ export function createOffline({ ready, save }: { ready: Promise<unknown>; save: 
       yes: '',
       missing: 'Something cleared them. Open this page once with internet, and it gets them again.',
       failed: 'There may be too little disk space, or the connection broke off. It’s tried again each time you open the page.',
-      never: 'This browser doesn’t let pages work offline, or not in a private window.',
+      never: 'This browser doesn’t let pages work offline, or not in a private or incognito window.',
     }[kept];
     $('offline-note').textContent = words;
     if (!words && kept === 'yes' && !await navigator.storage?.persisted?.().catch(() => true)) {
@@ -86,6 +86,7 @@ export function createOffline({ ready, save }: { ready: Promise<unknown>; save: 
 
   /** The check of the library code is a choice of its own. It needs more files than Prove, and more of the browser. */
   async function sayProve() {
+    void sayRemove();
     if (getting) return;
     $('stop-prover').hidden = true;
     $('get-prover').hidden = $('get-library').hidden = true;
@@ -106,6 +107,15 @@ export function createOffline({ ready, save }: { ready: Promise<unknown>; save: 
     } catch {
       say('offline-prove', 'Needs internet first');
     }
+  }
+  /** There's a button to remove the prover while anything of it is here. */
+  async function sayRemove() {
+    const here = await isHere();
+    const button = $('remove-prover'), said = $('removed');
+    if (here) said.textContent = '';
+    // (what was just said of it comes next, for a keyboard and for who listens)
+    else if (document.activeElement === button) said.focus();
+    button.hidden = !here;
   }
   function sayHeld(id: string, { done, total }: Held, space: string) {
     if (done < total) say(id, done ? `${megabytes(done)} of ${megabytes(total)} MB is here` : `Needs ${megabytes(total)} MB, takes ${space}`);
@@ -132,7 +142,7 @@ export function createOffline({ ready, save }: { ready: Promise<unknown>; save: 
       const short = warned.has(part) ? '' : await lacksRoom(part);
       if (short) {
         warned.add(part);
-        throw Object.assign(new Error(short), { words: `${short} Make room, or press the button again to try anyway.` });
+        throw Object.assign(new Error(short), { words: `${short} Otherwise, make room, or press the button again to try anyway.` });
       }
       // (the prover counts its first part in the second, and that is here already)
       const first = part === 'own' ? 0 : (await heldParts()).own.total;
@@ -149,7 +159,7 @@ export function createOffline({ ready, save }: { ready: Promise<unknown>; save: 
       if (result.outcome === 'broke') {
         console.error(result.message);
         problem = {
-          disk: `There isn’t enough disk space. “Prover” below says how much it takes. ${PRIVATE} Make room, then try again.`,
+          disk: `There isn’t enough disk space. “Prover” below says how much it takes. ${PRIVATE} Otherwise, make room, then try again.`,
           memory: 'This device ran out of memory. Close other tabs, then try again.',
           network: 'The download broke off. Check your connection, then try again. It goes on where it stopped.',
           axioms: '',

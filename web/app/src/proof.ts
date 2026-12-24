@@ -299,7 +299,7 @@ export function createProof(options: ProofOptions) {
   }
 
   const WHY: Record<'disk' | 'memory' | 'network' | '', [string, string]> = {
-    disk: ['There isn’t enough disk space', `Prove needs ${SPACE.own} of free space. ${PRIVATE} Make room, then try again.`],
+    disk: ['There isn’t enough disk space', `Prove needs ${SPACE.own} of free space. ${PRIVATE} Otherwise, make room, then try again.`],
     memory: ['The prover ran out of memory', 'Close other tabs and apps, then try again. This says nothing about your program.'],
     network: ['The prover isn’t all on this device yet', 'The rest of it couldn’t be downloaded. Check your connection, then try again. It goes on where it stopped, and once it’s here, Prove needs no internet.'],
     '': ['The prover stopped working', 'This says nothing about your program. Close other tabs, then try again.'],
@@ -371,7 +371,7 @@ export function createProof(options: ProofOptions) {
 
   /** The offer to go on all the same, as the browser may be wrong about its room. */
   function tooLittleRoom(short: string) {
-    settle('failed', null, 'There may not be enough disk space', `${short} Make room, then try again.`);
+    settle('failed', null, 'There may not be enough disk space', `${short} Otherwise, make room, then try again.`);
     const go = element('button', 'Try anyway', 'ghost');
     go.onclick = () => { warned.add('own'); $('prove').click(); };
     $('proof-body').replaceChildren(go);
@@ -442,7 +442,7 @@ export function createProof(options: ProofOptions) {
     } else if (result.outcome === 'broke') {
       console.error(result.message);
       const why = {
-        disk: `It needs ${SPACE.library} more disk space. ${PRIVATE} Make room, then try again.`,
+        disk: `It needs ${SPACE.library} more disk space. ${PRIVATE} Otherwise, make room, then try again.`,
         memory: 'It ran out of memory. Close other tabs and apps, then try again.',
         network: 'The library’s proofs aren’t all on this device yet, and the rest couldn’t be downloaded. Check your connection, then try again. It goes on where it stopped.',
         axioms: 'Something that it rests on has no proof. The prover’s own words below say what.',

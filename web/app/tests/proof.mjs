@@ -115,6 +115,14 @@ const always = async (page, on) => {
   await page.setChecked('#always-library', on);
   await page.keyboard.press('Escape');
 };
+/** What the menu says of removing the prover: whether it has the button, and what stands under it. */
+async function removal(page) {
+  await page.click('#more-button');
+  await page.waitForTimeout(300);
+  const now = await page.evaluate(() => [document.getElementById('remove-prover').checkVisibility(), document.getElementById('removed').textContent]);
+  await page.keyboard.press('Escape');
+  return now;
+}
 const tooWide = (page) => page.evaluate(() => [...document.querySelectorAll('header *, #top *, .card-head *, #pane-proof *, footer *')]
   .filter((one) => one.checkVisibility() && one.getBoundingClientRect().right > innerWidth + 1).map((one) => one.id || one.className || one.tagName));
 
@@ -124,6 +132,7 @@ await part('right', async (page) => {
     await page.waitForFunction(() => document.body.dataset.state === 'finished');
     assert.deepEqual(requests.filter((path) => path.endsWith('.zst')), []);
     assert.equal(await page.locator('#seal-text').textContent(), 'Not proved yet');
+    assert.deepEqual(await removal(page), [false, ''], 'nothing to remove yet');
   });
   await check('an example is proved', async () => {
     assert.equal(await prove(page), 'proved', await pane(page));
@@ -501,9 +510,31 @@ await part('trouble', async (page, context) => {
   await check('the prover can be removed', async () => {
     const size = () => page.evaluate(async () => { let names = []; for await (const name of (await navigator.storage.getDirectory()).keys()) names.push(name); return names.length; });
     assert(await size() > 0);
+    assert.deepEqual(await removal(page), [true, '']);
+    await page.click('#more-button');
+    await page.focus('#remove-prover');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.getElementById('remove-prover').hidden);
+    assert.equal(await page.locator('#removed').innerText(), 'Removed. The next proof downloads it again.');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'removed', 'a keyboard keeps its place');
+    assert.equal(await size(), 0);
+    for (const [width, height] of [[390, 844], [320, 568]]) {
+      await page.setViewportSize({ width, height });
+      await page.locator('#removed').scrollIntoViewIfNeeded();
+      await shot(page, `removed-${width}`);
+    }
+    await page.setViewportSize({ width: 1440, height: 860 });
+    await page.keyboard.press('Escape');
+    assert.equal((await removal(page))[0], false, 'nor when the menu opens again');
+    // Whatever is left of it can be removed too, but not the empty file that asks for room.
+    const leave = (name) => page.evaluate(async (it) => { await (await navigator.storage.getDirectory()).getFileHandle(it, { create: true }); }, name);
+    await leave('prover-room');
+    assert.equal((await removal(page))[0], false);
+    await leave('prover-of-another-version');
+    assert.deepEqual(await removal(page), [true, '']);
     await page.click('#more-button');
     await page.click('#remove-prover');
-    await page.waitForFunction(() => document.getElementById('removed').textContent.startsWith('Removed'));
+    await page.waitForFunction(() => document.getElementById('remove-prover').hidden);
     assert.equal(await size(), 0);
     await page.keyboard.press('Escape');
   });
@@ -517,9 +548,20 @@ await part('trouble', async (page, context) => {
     const before = pieces();
     assert.equal(await prove(page), 'failed');
     assert.equal(await said(page), 'There may not be enough disk space');
-    assert.match(await page.locator('#proof-detail').textContent(), /^Prove needs 1\.3 GB of disk space, and this browser has (?:less than that|room for about \d+ MB)\. Private windows often have too little\. Make room, then try again\.$/);
+    assert.match(await page.locator('#proof-detail').textContent(), /^Prove needs 1\.3 GB of disk space, and this browser has (?:less than that|room for about \d+ MB)\. If this is a private or incognito window, open the page in a normal one, or try another browser\. Otherwise, make room, then try again\.$/);
     assert.equal(pieces(), before);
     await shot(page, 'no-room');
+    // It fits the smallest phones, with its button.
+    for (const [width, height] of [[360, 740], [320, 568]]) {
+      await page.setViewportSize({ width, height });
+      assert.deepEqual(await tooWide(page), []);
+      const go = page.locator('#proof-body button', { hasText: 'Try anyway' });
+      await go.scrollIntoViewIfNeeded();
+      const box = await go.boundingBox(), dock = await page.locator('#dock').boundingBox();
+      assert(box.x >= 0 && box.x + box.width <= width && box.y + box.height <= dock.y, JSON.stringify([box, dock]));
+      await shot(page, `no-room-${width}`);
+    }
+    await page.setViewportSize({ width: 1440, height: 860 });
     await page.click('#more-button');
     await page.click('#get-prover');
     await page.waitForFunction(() => /Prove needs 1\.3 GB of disk space, and[^]*press the button again to try anyway/.test(document.getElementById('offline-note').textContent));
@@ -529,12 +571,13 @@ await part('trouble', async (page, context) => {
     await page.locator('#proof-body button', { hasText: 'Try anyway' }).click();
     await page.waitForFunction(() => !['load', 'work'].includes(document.body.dataset.proof), null, { timeout: 90000 });
     assert.equal(await said(page), 'There isn’t enough disk space');
+    assert.match(await page.locator('#proof-detail').textContent(), /If this is a private or incognito window, open the page in a normal one, or try another browser\. Otherwise, make room/);
     assert(pieces() > before);
     await session.send('Storage.overrideQuotaForOrigin', { origin: home.slice(0, -1) });
   });
   await check('a private window, which has too little room, and a browser that says so itself', async () => {
     const other = await chromium.launch({ executablePath, args });
-    for (const [estimate, words] of [[null, /this browser has less than that\. Private windows often have too little\./], [{ quota: 500e6, usage: 100e6 }, /this browser has room for about 400 MB\. Private windows/]]) {
+    for (const [estimate, words] of [[null, /this browser has less than that\. If this is a private or incognito window, open the page in a normal one, or try another browser\./], [{ quota: 500e6, usage: 100e6 }, /this browser has room for about 400 MB\. If this is a private or incognito window/]]) {
       const alone = await other.newPage();
       if (estimate) await alone.addInitScript((it) => { StorageManager.prototype.estimate = async () => it; }, estimate);
       await alone.goto(home);
@@ -648,6 +691,7 @@ await part('library', async (page, context) => {
     await page.waitForFunction(() => document.body.dataset.whole === 'work');
     await page.click('#cancel-proof');
     await page.waitForFunction(() => document.body.dataset.whole === 'stopped');
+    await page.locator('#check-library').waitFor({ timeout: 1000 }); // (a moment later, once the page has looked at what is left to download)
     assert.deepEqual([await proof(page), await seal(page), await offered(page)], ['proved', 'Your code is proved', true]);
     assert.match(await wholePane(page), /canceled\s+Your code is still proved/);
     assert.equal(pieces(), before);

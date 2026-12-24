@@ -102,6 +102,7 @@ export async function heldParts(): Promise<{ own: Held; library: Held }> {
 const DISK = { own: 1.3e9, library: 1.83e9 };
 const gigabytes = (bytes: number) => (bytes < 0.95e9 ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`);
 
+const ROOM = 'prover-room';
 /**
  * Whether the browser would take a file of that size. It isn't written, only asked for, so that takes no time. This
  * goes by the browser's own limit, which `estimate` keeps from pages: Chrome says 10 GB there, also in a private window.
@@ -109,11 +110,10 @@ const gigabytes = (bytes: number) => (bytes < 0.95e9 ? `${Math.round(bytes / 1e6
 async function takes(size: number): Promise<boolean> {
   try {
     const root = await navigator.storage.getDirectory();
-    const name = 'prover-room';
     try {
-      const file = await (await root.getFileHandle(name, { create: true })).createWritable();
+      const file = await (await root.getFileHandle(ROOM, { create: true })).createWritable();
       try { await file.truncate(size); } finally { await file.abort(); }
-    } finally { await root.removeEntry(name); }
+    } finally { await root.removeEntry(ROOM); }
   } catch (error) {
     return (error as Error).name !== 'QuotaExceededError';
   }
@@ -136,7 +136,8 @@ export async function lacksRoom(part: 'own' | 'library'): Promise<string> {
 }
 /** The same for the reader. Wherever the size of a download stands, this comes right after it. */
 export const SPACE = { own: gigabytes(DISK.own), library: gigabytes(DISK.library) };
-export const PRIVATE = 'Private windows often have too little.';
+/** Such a window gets far less room than a normal one, and that's the likeliest reason. */
+export const PRIVATE = 'If this is a private or incognito window, open the page in a normal one, or try another browser.';
 
 /** A proof reads the file that a download writes, so only one of them can have it. */
 async function alone(work: () => Promise<ProofResult>): Promise<ProofResult> {
@@ -150,6 +151,14 @@ async function alone(work: () => Promise<ProofResult>): Promise<ProofResult> {
     if (result.times.load !== undefined) document.dispatchEvent(new Event(PROVER_CHANGED));
     return result;
   } finally { proofs--; }
+}
+
+/** Whether any file of the prover is on this device: all of it, a part, or what a download left when it broke off. */
+export async function isHere(): Promise<boolean> {
+  try {
+    for await (const name of (await navigator.storage.getDirectory()).keys()) if (name.startsWith('prover-') && name !== ROOM) return true;
+  } catch { /* a browser that keeps no files for pages */ }
+  return false;
 }
 
 export async function removeProver(): Promise<void> {
