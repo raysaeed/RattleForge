@@ -280,7 +280,7 @@ await part('around', async (first, context) => {
     await page.close();
   });
   for (const [name, init, words] of [
-    ['a browser that can’t prove', () => { WebAssembly.validate = () => false; }, /Prove doesn’t work in this browser/],
+    ['a browser that can’t prove', () => { WebAssembly.validate = () => false; }, /Prove needs a newer browser\./],
     ['a device with little memory', () => { Object.defineProperty(Navigator.prototype, 'deviceMemory', { get: () => 4 }); }, /about 4 GB of memory/],
   ]) {
     await check(`${name} says so, and can read every lesson to its end`, async () => {

@@ -359,7 +359,7 @@ async function start() {
   $('retry').hidden = true;
   const missing = missingFeature();
   if (missing) {
-    show('unavailable', 'Programs can’t run here', `${missing} You can still read and edit code. Use a current Chrome or Edge, and open the page the way its instructions say.`);
+    show('unavailable', 'Programs can’t run here', `${missing} You can still read and edit code. Use a current Chrome, Edge, Firefox or Safari, and open the page the way its instructions say.`);
     return;
   }
   document.body.style.setProperty('--loaded', '0');
@@ -381,7 +381,7 @@ async function start() {
     compilerCame();
     console.error(error);
     if (error instanceof WebAssembly.CompileError) {
-      show('unavailable', 'This browser is too old to run programs', 'Use a current Chrome or Edge. You can still read and edit code here.');
+      show('unavailable', 'This browser is too old to run programs', 'Update it, or use a current Chrome, Edge, Firefox or Safari. You can still read and edit code here.');
       return;
     }
     show('unavailable', 'The compiler didn’t load', 'Check your connection, then try again. Your code is still here.');

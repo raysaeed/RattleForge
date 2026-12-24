@@ -5,6 +5,7 @@
 // version at a time. The prover keeps its own, and only once somebody asked for it, as they are large.
 
 import { createProgress } from './progress.ts';
+import { needs } from './needs.ts';
 import { PRIVATE, PROVER_CHANGED, SPACE, getProver, heldParts, isHere, isProving, lacksRoom, missing, type Held } from './prover.ts';
 import * as store from './store.ts';
 
@@ -91,14 +92,14 @@ export function createOffline({ ready, save }: { ready: Promise<unknown>; save: 
     $('stop-prover').hidden = true;
     $('get-prover').hidden = $('get-library').hidden = true;
     try {
-      if ((await missing()).length) return say('offline-prove', 'Not in this browser');
+      if ((await missing()).length) return say('offline-prove', needs('own').short);
       const able = !(await missing('whole')).length;
       const { own, library } = await heldParts();
       if (getting) return;
       sayHeld('offline-prove', own, SPACE.own);
       $('offline-library-name').hidden = $('offline-library').hidden = !library.total;
       if (able) sayHeld('offline-library', library, SPACE.library);
-      else say('offline-library', 'Not in this browser');
+      else say('offline-library', needs('library').short);
       const ready = own.done === own.total;
       if (ready) store.write(HELD, PACKS);
       else store.drop(HELD);

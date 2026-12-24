@@ -10,6 +10,7 @@ import { withCode } from './editor.ts';
 import { hint, isDone, lessons, type Lesson, type Seen, type Step } from './lessons.ts';
 import type { ProofReport } from './proof-report.ts';
 import { ENOUGH_MEMORY } from './proof.ts';
+import { needs } from './needs.ts';
 import { SPACE, missing, toDownload } from './prover.ts';
 import * as store from './store.ts';
 import { byTouch } from './touch.ts';
@@ -140,7 +141,7 @@ export function createLessons(options: LessonOptions) {
     try {
       const lacks = await missing();
       const { deviceMemory: memory } = navigator as { deviceMemory?: number };
-      cannot = lacks.length ? 'Prove doesn’t work in this browser. You can still do the lessons here and read what it would say. To prove for real, use a current Chrome or Edge, on a computer or a phone with enough memory.'
+      cannot = lacks.length ? `${needs('own').title}. ${needs('own').how} You can still do the lessons here and read what it would say.`
         : memory !== undefined && memory < ENOUGH_MEMORY ? `Prove may not work on this device, which has about ${memory} GB of memory. You can still do the lessons here and read what it would say.` : '';
       download = lacks.length ? 0 : await toDownload('own');
     } catch {

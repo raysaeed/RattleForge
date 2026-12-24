@@ -49,14 +49,14 @@ Neither of the two covers these:
 
 ## Browsers
 
-Running and proving need a recent browser, on a computer or a phone with enough memory. Proving needs Chrome or Edge 137 or later, about 2 GB of free memory and 1.3 GB of free disk space. The library check takes up to 2.4 GB of memory and 1.8 GB more disk space.
+Running needs a recent browser. Proving needs Chrome or Edge 137, Firefox 134 or Safari 27.3 (iOS 27.3 on an iPhone), or later, on a computer or a phone with about 2 GB of free memory and 1.3 GB of free disk space. The library check takes up to 2.4 GB of memory and 1.8 GB more disk space.
 
 | Where | What was tried |
 |---|---|
 | Chromium 158 on Linux | The page's automated tests: running, proving, the library check, sharing, lessons and offline use |
 | Edge 159 on Windows 11 | A test page with two recorded proofs: it accepted the right one and refused the wrong one. An earlier version of the editor page, without Prove, also opened on Windows |
-| An Android phone | Running, and proving the Halfway example with the bug and without it, on the preview site |
-| Prove with typed code on Windows; macOS, iPhones, Firefox and Safari | Not tried |
+| An Android phone, in Chrome and in Firefox | Proving, on the preview site. In Chrome that was the Halfway example, with the bug and without it |
+| Prove with typed code on Windows; macOS, iPhones, Safari, and Firefox on a computer | Not tried |
 
 ## How it works
 

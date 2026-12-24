@@ -243,11 +243,11 @@ if (process.env.PART !== 'proof') {
   });
   await check('where Prove doesn’t work, it says so, and the rest works', async () => {
     for (const [init, words] of [
-      [() => { WebAssembly.validate = () => false; }, /Prove doesn’t work in this browser/],
+      [() => { WebAssembly.validate = () => false; }, /^Prove needs a newer browser\..* Run works without it\.$/],
       [() => { Object.defineProperty(Navigator.prototype, 'deviceMemory', { get: () => 4 }); }, /about 4 GB of memory/],
     ]) {
       await visit({ ...PHONE, init }, async (page) => {
-        await page.waitForFunction(() => /^Prove (doesn|may)/.test(document.getElementById('welcome-note').textContent));
+        await page.waitForFunction(() => /^Prove (needs a newer|may)/.test(document.getElementById('welcome-note').textContent));
         assert.match(await note(page), words);
         await shot(page, `phone-${String(words).includes('GB') ? 'small-memory' : 'cannot-prove'}`);
         await page.click('#welcome-lessons');

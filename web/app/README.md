@@ -22,6 +22,7 @@ Prove does the first. Then "Check the library code too" offers the second, which
 | `src/link.ts` | A program inside a link: how it is written, and how a link that anyone may have written is read |
 | `src/file.ts` | A program in a file: Save to a file, Open a file, and how a file that anyone may have written is read |
 | `src/report.ts` | What "Report a bug" in About writes into a new issue: the version, the browser and the system, and never the reader's code. Only the real site has that link |
+| `src/needs.ts` | What to do when a browser can't prove: which version is needed, and how to update |
 | `src/progress.ts` | The glowing bar of a wait: a download with its megabytes counting up, or work with no known end |
 | `src/share.ts` | The Share button, its message, and what the page says of a link that doesn't open |
 | `src/lessons.ts` | What the five lessons say, their programs, and what ends each step |
@@ -103,7 +104,7 @@ Prove checks the program's own code. The check of the library code comes after t
 | The program's own code | 141 MB in 38 pieces | 1.28 GB | 1.5 to 1.7 GB |
 | The library code, on top of that | 149 MB in 55 pieces | 3.10 GB in all | up to 2.4 GB |
 
-Each step has a worker of its own, which ends with it, so its memory is free again. An edit during the library check ends it, as its answer would be about a text that is gone. That check needs JavaScript Promise Integration (Chrome and Edge from version 137, by caniuse.com). Without it, the page still proves the program's own code and doesn't offer the button.
+Each step has a worker of its own, which ends with it, so its memory is free again. An edit during the library check ends it, as its answer would be about a text that is gone. That check needs JavaScript Promise Integration (Chrome and Edge from version 137, Firefox from 153 and Safari from 27, by MDN's data). Without it, the page still proves the program's own code and doesn't offer the button.
 
 Before a download, the page asks the browser whether it has room for the part that is needed now, and says so if not. `navigator.storage.estimate` alone won't do: Chromium 158 says 10 GB there, also in a private window that has far less. So the page also asks for an empty file of that size, and drops it. Browsers set their limits [by the size of the disk](https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria) and not by what is free on it, so none of this is exact. The reader can try anyway, and a disk that is full all the same ends the download with words of its own.
 

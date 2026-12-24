@@ -12,6 +12,7 @@ import { promisesNothing, readContracts, type Contracts } from './contracts.ts';
 import { MAIN, withCode } from './editor.ts';
 import { createProgress } from './progress.ts';
 import type { ProofReport } from './proof-report.ts';
+import { needs, type Need } from './needs.ts';
 import { PRIVATE, SPACE, getProver, lacksRoom, missing, removeProver, toDownload, type ProofResult, type ProofStage } from './prover.ts';
 import { readRefusal, startInvariants, type Reason } from './refusal.ts';
 import * as store from './store.ts';
@@ -120,7 +121,7 @@ export function createProof(options: ProofOptions) {
     // The library code can only be checked with the proof that was just made. A refusal is final, so that isn't asked twice.
     $('library').hidden = !!running || stale || !theorem || whole.state === 'passed' || whole.state === 'refused';
     $('check-library').hidden = librarySize === null;
-    $('library-note').textContent = librarySize === null ? 'To check that too, use a current Chrome or Edge.' : librarySize ? `Downloads ${megabytes(librarySize)} MB the first time and takes ${SPACE.library} of space.` : '';
+    $('library-note').textContent = librarySize === null ? `${needs('library').title}. ${needs('library').how}` : librarySize ? `Downloads ${megabytes(librarySize)} MB the first time and takes ${SPACE.library} of space.` : '';
     const more = stale ? [] : learnMore();
     $('proof-more').hidden = !more.length;
     $('proof-limits').replaceChildren(...more.map((text) => element('p', text)));
@@ -313,13 +314,16 @@ export function createProof(options: ProofOptions) {
     document.body.style.setProperty('--loaded', '0');
     let result: (ProofResult & { late: boolean }) | null = null;
     let problem = '';
+    let need: Need | null = null;
     try {
       const lacks = await missing();
       const short = lacks.length || warned.has('own') ? '' : await lacksRoom('own');
       if (running !== current) return false;
       if (short) return tooLittleRoom(short);
-      if (lacks.length) problem = `It lacks ${lacks.join(', ')}. Use Chrome or Edge, version 137 or later, on a computer or a phone with enough memory.`;
-      else {
+      if (lacks.length) {
+        console.info(`This browser lacks ${lacks.join(', ')}.`);
+        need = needs('own');
+      } else {
         const prover = await getProver();
         result = await limited(current, (signal) => prover.prove({ [MAIN]: now.text, ...now.files }, {
           signal,
@@ -347,7 +351,8 @@ export function createProof(options: ProofOptions) {
     found.contracts = contracts;
     if (result?.times.theorem !== undefined) found.ownSeconds = Math.round((result.times.theorem + (result.times.typing ?? 0)) / 1000);
 
-    if (!result) settle('failed', null, problem.startsWith('It lacks') ? 'This browser can’t prove programs' : 'The prover didn’t start', problem);
+    if (need) settle('failed', null, need.title, `${need.how} Run works without it.`);
+    else if (!result) settle('failed', null, 'The prover didn’t start', problem);
     else if (result.outcome === 'stopped') {
       if (result.late) settle('failed', now, 'Stopped after 8 minutes', 'This says nothing about your program. Smaller functions are faster to prove.');
       else settle('stopped', null, 'Canceled', 'Nothing was proved.');
@@ -430,8 +435,11 @@ export function createProof(options: ProofOptions) {
       $('whole-words').hidden = !text;
       $('whole-text').textContent = text.replaceAll('src/program/', '').trim();
     };
-    if (lacks.length) say('failed', 'This browser can’t check the library code', `It lacks ${lacks.join(', ')}. Use Chrome or Edge, version 137 or later. ${stands}`);
-    else if (short) {
+    if (lacks.length) {
+      console.info(`This browser lacks ${lacks.join(', ')}.`);
+      const { title, how } = needs('library');
+      say('failed', title, `${how} ${stands}`);
+    } else if (short) {
       warned.add('library');
       say('failed', 'There may not be enough disk space', `${short} Press the button again to try anyway. ${stands}`);
     } else if (!result) say('failed', 'The library check didn’t start', `Check your connection, then try again. ${stands}`);

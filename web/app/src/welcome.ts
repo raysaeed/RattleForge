@@ -5,6 +5,7 @@
 // once it's closed, in whatever way. Neither way to begin downloads the prover. Only Prove does that.
 
 import { ENOUGH_MEMORY } from './proof.ts';
+import { needs } from './needs.ts';
 import { SPACE, missing, toDownload } from './prover.ts';
 import * as store from './store.ts';
 
@@ -41,7 +42,7 @@ export function createWelcome({ first, run, startLessons }: WelcomeOptions) {
   async function look() {
     try {
       const { deviceMemory: memory } = navigator as { deviceMemory?: number };
-      if ((await missing()).length) cannot = 'Prove doesn’t work in this browser. It needs a current Chrome or Edge, on a computer or a phone with enough memory. The rest works here.';
+      if ((await missing()).length) cannot = `${needs('own').title}. ${needs('own').how} Run works without it.`;
       else if (memory !== undefined && memory < ENOUGH_MEMORY) cannot = `Prove may not work on this device, which has about ${memory} GB of memory. The rest works here.`;
       else download = await toDownload('own');
     } catch {

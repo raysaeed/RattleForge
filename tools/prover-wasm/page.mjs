@@ -11,13 +11,16 @@
 
 /**
  * What this browser lacks for `prove`, or for `verify` with 'whole'. Chrome and Edge have all of it from version 137 on,
- * Firefox from 153 and Safari from 27.3, by caniuse.com. A verdict can't do without fresh call stacks. `prove` can.
+ * Firefox from 153 (all that `prove` needs from 134) and Safari from 27.3, by MDN's data and caniuse.com. A verdict can't
+ * do without fresh call stacks. `prove` can.
  */
 export function missing(whole) {
   const module = (...it) => new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, ...it]), out = [];
   if (typeof WebAssembly !== "object") return ["WebAssembly"];
   // (a memory with 64-bit addresses, and a function with an empty try_table)
   if (!WebAssembly.validate(module(5, 3, 1, 4, 1))) out.push("64-bit memory");
+  // (two memories, as glue.mjs copies between the compiler's and AnTT's)
+  if (!WebAssembly.validate(module(5, 5, 2, 0, 1, 0, 1))) out.push("more than one memory");
   if (!WebAssembly.validate(module(1, 4, 1, 0x60, 0, 0, 3, 2, 1, 0, 10, 8, 1, 6, 0, 0x1f, 0x40, 0, 0x0b, 0x0b))) out.push("WebAssembly exceptions");
   if (whole && !(WebAssembly.promising && WebAssembly.Suspending)) out.push("WebAssembly stacks");
   if (!navigator.storage?.getDirectory || !navigator.locks) out.push("storage for pages");

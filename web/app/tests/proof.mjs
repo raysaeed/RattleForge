@@ -605,6 +605,40 @@ await part('trouble', async (page, context) => {
     assert.equal(await said(page), 'The prover isn’t all on this device yet');
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
+  await check('an older browser says which version Prove needs, with no download, and Run works', async () => {
+    const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1';
+    const FIREFOX = 'Mozilla/5.0 (Android 15; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0';
+    // (the first lacks only the second memory, which AnTT's side of the prover is joined with)
+    const OLD = [
+      ['iphone', IPHONE, (bytes) => bytes[8] !== 5 || bytes[10] !== 2, /Prove needs iOS 27\.3 or newer\s+To update, open Settings, General, Software Update\. Run works without it\./],
+      ['firefox', FIREFOX, (bytes) => bytes[8] !== 5 || bytes[11] !== 4, /Prove needs Firefox 134 or newer\s+Update your browser, then open this page again\. Run works without it\./],
+    ];
+    const before = requests.length;
+    for (const [name, agent, can, words] of OLD) {
+      for (const width of [390, 320]) {
+        const profile = mkdtempSync(join(tmpdir(), 'rattleforge-'));
+        const phone = await chromium.launchPersistentContext(profile, { executablePath, args, userAgent: agent, viewport: { width, height: width === 390 ? 844 : 568 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+        const other = await phone.newPage();
+        await other.addInitScript(`{ const usual = WebAssembly.validate, can = ${can}; WebAssembly.validate = (bytes) => can(bytes) && usual(bytes); }`);
+        await other.goto(home);
+        await other.waitForFunction(() => document.body.dataset.state === 'ready');
+        await other.waitForFunction(() => /^Prove needs/.test(document.getElementById('welcome-note').textContent));
+        await shot(other, `old-${name}-welcome-${width}`);
+        await other.click('#welcome-run');
+        await other.waitForFunction(() => document.body.dataset.state === 'finished');
+        assert.equal(await prove(other), 'failed');
+        assert.match(await pane(other), words);
+        assert.doesNotMatch(await pane(other), /64-bit|memory/);
+        assert(await other.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'it fits');
+        await shot(other, `old-${name}-${width}`);
+        await other.click('#more-button');
+        await other.waitForFunction((it) => document.getElementById('offline-prove').textContent === it, name === 'iphone' ? 'Needs iOS 27.3' : 'Needs Firefox 134');
+        await phone.close();
+        rmSync(profile, { recursive: true, force: true });
+      }
+    }
+    assert.deepEqual(requests.slice(before).filter((path) => path.endsWith('.zst')), []);
+  });
   await check('a browser without what the prover needs, and a small device', async () => {
     const other = await context.newPage();
     // Before 64-bit memory came, a browser refused a module with one.
@@ -613,7 +647,7 @@ await part('trouble', async (page, context) => {
     await other.waitForFunction(() => document.body.dataset.state === 'ready');
     await open(other, 'Split the bill');
     assert.equal(await prove(other), 'failed');
-    assert.match(await pane(other), /This browser can’t prove programs\s+It lacks 64-bit memory/);
+    assert.match(await pane(other), /Prove needs a newer browser\s+Update this one, or use Chrome or Edge 137, Firefox 134, or newer\. Run works without it\./);
     await other.addInitScript(() => Object.defineProperty(Navigator.prototype, 'deviceMemory', { get: () => 4 }));
     await other.reload();
     await other.waitForFunction(() => document.body.dataset.state === 'ready');
@@ -832,12 +866,12 @@ await part('broken', async (page, context) => {
     await other.goto(home);
     await other.waitForFunction(() => document.body.dataset.state === 'ready');
     assert.equal(await prove(other), 'proved', await pane(other));
-    await other.waitForFunction(() => /use a current Chrome or Edge/.test(document.getElementById('library-note').textContent));
+    await other.waitForFunction(() => /^The library check needs a newer browser\. Update this one, or use .* Firefox 153/.test(document.getElementById('library-note').textContent));
     assert.equal(await offered(other), false);
     await always(other, true);
     assert.equal(await checkLibrary(other, '#prove'), 'failed');
     assert.equal(await proof(other), 'proved');
-    assert.match(await wholePane(other), /This browser can’t check the library code\s+It lacks WebAssembly stacks/);
+    assert.match(await wholePane(other), /The library check needs a newer browser\s+Update this one[^]*Your code is still proved/);
     await shot(other, 'library-old-browser');
     await other.close();
   });

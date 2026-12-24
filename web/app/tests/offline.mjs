@@ -197,6 +197,8 @@ await part('prove', async (it) => {
     await page.click('#prove');
     await page.waitForFunction(() => document.body.dataset.proof === 'work', null, { timeout: 90000 });
     await menu(page);
+    // (as it opens, it looks at what is here by now, and the button goes if that is everything)
+    await page.waitForTimeout(500);
     if (await page.locator('#get-prover').isVisible()) {
       await page.click('#get-prover');
       assert.match(await text(page, 'offline-note'), /A proof is using the prover/);
