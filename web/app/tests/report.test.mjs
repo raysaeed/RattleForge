@@ -32,4 +32,5 @@ test('the issue, as GitHub reads it out of the address', () => {
   assert.deepEqual([...address.searchParams.keys()], ['body']);
   assert.equal(address.searchParams.get('body'), '**What happened?**\n\n\n\n**How can we see it again?**\n\n\n\n<!-- To show the code, you can add a share link. -->\n\nRattleForge 0.1.0 (beta)\nBrowser: Chrome 160\nSystem: Windows\n');
   assert(address.href.length < 1000);
+  assert.match(reportAddress(address.origin, '0.1.0', AGENTS[0][0], 0, 'abc1234 2026-12-24'), /RattleForge\+0\.1\.0\+%28beta%29%2C\+build\+abc1234\+2026-12-24%0A/);
 });

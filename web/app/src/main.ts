@@ -1154,4 +1154,4 @@ createOffline({ ready: started, save: saveNow });
 
 // Only the site that links its code has this one (scripts/launch.mjs).
 const report = document.querySelector<HTMLAnchorElement>('#report-bug');
-if (report) report.href = reportAddress(report.href, version, navigator.userAgent, navigator.maxTouchPoints);
+if (report) report.href = reportAddress(report.href, version, navigator.userAgent, navigator.maxTouchPoints, $('version').dataset.build);

@@ -206,13 +206,17 @@ export function createOffline({ ready, save }: { ready: Promise<unknown>; save: 
 
   // One version at a time
 
+  /** The version that the site has now, or undefined. The sign-in page of a public network answers every address too. */
+  async function onSite() {
+    const text = await fetch('./sw.js', { cache: 'no-store', signal: AbortSignal.timeout(20_000) }).then((it) => it.text()).catch(() => '');
+    return /^const BUILD = \{"version":"(\w+)"/m.exec(text)?.[1];
+  }
+
   /** Another version's worker answers this page. Without it, all comes from the site, and is of one version. */
   async function throwOut(old: string) {
     if (sessionStorage.getItem(THROWN) === VERSION) return sayRun('failed');
-    // What is here is only given up where the site really has another version. The sign-in page of a public
-    // network answers every address too.
-    const site = await fetch('./sw.js', { cache: 'no-store' }).then((it) => it.text(), () => '');
-    const theirs = /^const BUILD = \{"version":"(\w+)"/m.exec(site)?.[1];
+    // What is here is only given up where the site really has another version.
+    const theirs = await onSite();
     if (!theirs || theirs === old) return sayRun('missing');
     sessionStorage.setItem(THROWN, VERSION);
     save();
@@ -236,16 +240,97 @@ export function createOffline({ ready, save }: { ready: Promise<unknown>; save: 
 
   async function offer(worker: ServiceWorker) {
     newer = worker;
-    $('update').querySelector('span')!.textContent = await keepsProver(worker) ? '' : ' Prove has to download its files again after it.';
+    const words = await loses(worker);
+    if (checking || there) return; // (About tells of it)
+    $('update').querySelector('span')!.textContent = words;
     $('update').hidden = false;
   }
-  $('update').querySelector<HTMLButtonElement>('.ghost')!.onclick = () => { $('update').hidden = true; };
-  $('update').querySelector<HTMLButtonElement>('.go')!.onclick = async () => {
+  const loses = async (worker: ServiceWorker) => (await keepsProver(worker) ? '' : ' Prove has to download its files again after it.');
+
+  /** What the reader should know before the page goes. */
+  function stops() {
+    if (!store.canSave) return 'Your browser isn’t saving your code. Save it to a file first.';
+    if (isProving()) return 'A proof is running, and updating stops it.';
+    if (getting) return 'A download is running, and updating stops it.';
+    return ['compile', 'run'].includes(document.body.dataset.state!) ? 'Your program is running, and updating stops it.' : '';
+  }
+  let told = '';
+  /** Moves to the newer version, if nothing is in the way. Otherwise `tell` says what is. */
+  async function update(tell: (words: string) => void, name: string) {
     save();
-    const answer = newer && await ask<{ others: boolean }>(newer, { type: 'replace' }, 5000);
+    const lost = stops();
+    if (lost && told !== lost) {
+      told = lost;
+      return tell(`${lost} Press ${name} again to go on.`);
+    }
+    const worker = newer;
+    // (a page that no worker answers isn't told when one takes over)
+    if (!workers?.controller) worker?.addEventListener('statechange', () => { if (worker.state === 'activated') location.reload(); });
+    const answer = worker && await ask<{ others: boolean }>(worker, { type: 'replace' }, 5000);
     if (!answer) location.reload();
-    else if (answer.others) $('update').querySelector('span')!.textContent = ' Close RattleForge’s other tabs, then press Update.';
+    else if (answer.others) tell(`Close RattleForge’s other tabs, then press ${name}.`);
+  }
+  $('update').querySelector<HTMLButtonElement>('.ghost')!.onclick = () => { $('update').hidden = true; };
+  $('update').querySelector<HTMLButtonElement>('.go')!.onclick = () => update((words) => { $('update').querySelector('span')!.textContent = ` ${words}`; }, 'Update');
+
+  // The button in About. A newer version is found without it too, each time the page opens, and this asks now.
+
+  let checking = false;
+  /** Set once there is something to update to, be it a worker that waits or, without one, just the site. */
+  let there = false;
+  function sayUpdate(words: string, yes = false) {
+    say('update-said', words, yes);
+    const hadFocus = document.activeElement === $('check-update');
+    $('check-update').hidden = there;
+    $('update-now').hidden = !there;
+    if (hadFocus && there) $('update-now').focus();
+    if (words) $('version').scrollIntoView({ block: 'nearest' });
+  }
+  async function sayReady() {
+    there = true;
+    $('update').hidden = true;
+    sayUpdate(`A newer version is ready.${newer ? await loses(newer) : ''}`);
+  }
+
+  /** Gives what to say, or nothing if a newer version is ready. */
+  async function look(): Promise<string | undefined> {
+    const theirs = await onSite();
+    if (!theirs) return navigator.onLine ? 'The site didn’t answer. Check your connection, then try again.' : 'You’re offline. Connect, then try again.';
+    if (theirs === VERSION) return NEWEST;
+    const registration = await workers?.getRegistration('./');
+    if (!registration?.active) return; // (nothing is kept here, so a reload brings it)
+    await registration.update();
+    const worker = registration.installing ?? registration.waiting;
+    if (!worker) return 'A newer version is on its way. Try again in a few minutes.';
+    if (worker.state === 'installing') {
+      sayUpdate('Getting the newer version…');
+      await new Promise<void>((resolve) => worker.addEventListener('statechange', () => resolve(), { once: true }));
+    }
+    if (worker.state === 'redundant') return 'The newer version didn’t arrive whole. Try again in a few minutes.';
+    newer = worker;
+  }
+  const NEWEST = 'You have the newest version.';
+  $('check-update').hidden = !VERSION;
+  $('check-update').onclick = async () => {
+    if (checking) return;
+    checking = true;
+    sayUpdate('Checking…');
+    const words = await look().catch((error) => {
+      console.warn(error);
+      return 'The site didn’t answer. Check your connection, then try again.';
+    });
+    checking = false;
+    if (words) sayUpdate(words, words === NEWEST);
+    else if (newer && !$('about-page').matches(':popover-open')) void offer(newer);
+    else await sayReady();
   };
+  $('update-now').onclick = () => update(sayUpdate, 'Update now');
+  $('about-page').addEventListener('beforetoggle', (event) => {
+    if ((event as ToggleEvent).newState !== 'open' || checking || !VERSION) return;
+    told = '';
+    if (newer) void sayReady();
+    else sayUpdate(there ? 'A newer version is ready.' : '');
+  });
 
   async function start(workers: ServiceWorkerContainer) {
     let controlled = workers.controller;

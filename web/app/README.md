@@ -21,7 +21,7 @@ Prove does the first. Then "Check the library code too" offers the second, which
 | `src/refusal.ts` | Turns the prover's words into plain ones with a line. Its own words are always there too |
 | `src/link.ts` | A program inside a link: how it is written, and how a link that anyone may have written is read |
 | `src/file.ts` | A program in a file: Save to a file, Open a file, and how a file that anyone may have written is read |
-| `src/report.ts` | What "Report a bug" in About writes into a new issue: the version, the browser and the system, and never the reader's code. Only the real site has that link |
+| `src/report.ts` | What "Report a bug" in About writes into a new issue: the version, the build, the browser and the system, and never the reader's code. Only the real site has that link |
 | `src/needs.ts` | What to do when a browser can't prove: which version is needed, and how to update |
 | `src/progress.ts` | The glowing bar of a wait: a download with its megabytes counting up, or work with no known end |
 | `src/share.ts` | The Share button, its message, and what the page says of a link that doesn't open |
@@ -93,7 +93,7 @@ A step ends only when Run or Prove gave the wanted answer for the text in the ed
 
 - **The page, the editor and the compiler** (11 MB) are kept by the service worker at the first visit. `scripts/offline.mjs` gives it every file of `dist/` with its hash, whoever put it there, but for `*.zst` and `_headers`. A file with another hash is refused, and a version is used only once it's whole, so versions never mix. The build fails if this part passes 20 MB.
 - **The prover** keeps its own files, below. A visitor gets them with the first proof, or with "Make Prove work offline" in the menu, which proves nothing. The library's proofs are a choice of their own there, once Prove is ready. What is large and only for the prover has to be a `.zst` with its hash in its name.
-- **A newer version** is fetched beside the one in use and offered. It takes over when the reader presses Update, when all of the page's tabs were closed, or as the page opens again, unless it needs another prover than the one on the disk. Programs are in `localStorage` and aren't touched.
+- **A newer version** is fetched beside the one in use and offered. It takes over when the reader presses Update, when all of the page's tabs were closed, or as the page opens again, unless it needs another prover than the one on the disk. About also has a button that looks for one now, which asks the page's own site and nothing else. It shows the commit and the day of the build, as the version in `package.json` is the same for many builds. Programs are in `localStorage` and aren't touched.
 - **What is lost** (a browser may clear all of a site when the disk is full) is fetched again online. Offline, the menu says that it's gone.
 - **A start with files missing** ends in `src/guard.js`. If the worker gave the page, what it keeps is dropped before the reload, so a kept copy that lost its code can't stay stuck. Without a connection, nothing is dropped and nothing reloads.
 - `npm run dev` has none of this.

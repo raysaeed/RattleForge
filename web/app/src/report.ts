@@ -4,7 +4,7 @@
 /** The address of a new issue on GitHub that is filled in already. The reader sees all of it before they send it. It
  *  never has their code, the name of a program or its input, and nothing about their device but these two names.
  *  (https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/creating-an-issue) */
-export function reportAddress(issues: string, version: string, agent: string, touches = 0): string {
+export function reportAddress(issues: string, version: string, agent: string, touches = 0, build = ''): string {
   const address = new URL(issues);
   address.searchParams.set('body', `**What happened?**
 
@@ -16,7 +16,7 @@ export function reportAddress(issues: string, version: string, agent: string, to
 
 <!-- To show the code, you can add a share link. -->
 
-RattleForge ${version} (beta)
+RattleForge ${version} (beta)${build && `, build ${build}`}
 Browser: ${browserOf(agent)}
 System: ${systemOf(agent, touches)}
 `);

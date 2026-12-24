@@ -5,7 +5,7 @@
 //
 //   CHROME=path/to/chrome node tests/offline.mjs [SCREENSHOT_DIR]
 //
-// PART=use, PART=prove, PART=update or PART=cleared runs one part, so that they can run side by side.
+// PART=use, PART=prove, PART=update, PART=button or PART=cleared runs one part, so that they can run side by side.
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -410,6 +410,160 @@ await part('update', async (it) => {
     await isReady(page);
     assert.equal(await run(page), 'written offline\n');
     await it.on();
+  });
+});
+
+await part('button', async (it) => {
+  const [one, two, three, four] = ['one', 'two', 'three', 'four'].map((name) => build(`button-${name}`, marked(name)));
+  const five = build('button-five', (folder) => { marked('five')(folder); writeFileSync(join(folder, 'engine/prover-wasm/dist/prover-another.zst'), 'x'); });
+  it.use(one);
+  let page = await it.start();
+  await isKept(page);
+  const about = (page) => page.evaluate(() => document.getElementById('about-page').showPopover());
+  const says = (page, wanted) => page.waitForFunction((words) => document.getElementById('update-said').textContent === words, wanted, { timeout: 20000 });
+  const buttons = (page) => page.evaluate(() => ['check-update', 'update-now', 'update'].filter((id) => !document.getElementById(id).hidden).join(' '));
+  const NEWEST = 'You have the newest version.', READY = 'A newer version is ready.';
+  /** Looks for a newer version from the keyboard, and the focus is on what comes next. */
+  async function look(page, wanted) {
+    if (!await page.locator('#about-page').isVisible()) await about(page);
+    await page.focus('#check-update');
+    await page.keyboard.press('Enter');
+    await says(page, wanted);
+    assert.equal(await page.evaluate(() => document.activeElement.id), wanted.startsWith(READY) ? 'update-now' : 'check-update');
+  }
+
+  await check('the newest version already: it says so, and asked the site only for its list', async () => {
+    await about(page);
+    assert.match(await page.locator('#version').innerText(), /^Version \d+\.\d+\.\d+ \(beta\)\s+Build [0-9a-f]{7,}\+?, \w+ \d+, \d{4}\s+Check for updates$/);
+    it.requests.length = 0;
+    await look(page, NEWEST);
+    assert.equal(await buttons(page), 'check-update');
+    assert.deepEqual(it.requests.map(({ path }) => path), ['/sw.js']);
+    await shot(page, 'update-newest');
+    // Opened again, it doesn't still claim so.
+    await close(page);
+    await about(page);
+    assert.equal(await text(page, 'update-said'), '');
+  });
+  await check('offline, a site that is gone, and the sign-in page of a public network: calm words', async () => {
+    await it.off();
+    await look(page, 'You’re offline. Connect, then try again.');
+    await shot(page, 'update-offline');
+    await it.context.setOffline(false);
+    await look(page, 'The site didn’t answer. Check your connection, then try again.');
+    await it.on();
+    const portal = join(temporary, 'button-portal');
+    mkdirSync(portal);
+    for (const path of ['index.html', 'sw.js']) writeFileSync(join(portal, path), '<!doctype html><p>Sign in to the network</p>');
+    it.use(portal);
+    await look(page, 'The site didn’t answer. Check your connection, then try again.');
+    it.use(one);
+    await look(page, NEWEST);
+    await close(page);
+  });
+  await check('a newer one that arrives broken changes nothing', async () => {
+    const broken = join(temporary, 'button-broken');
+    cpSync(two, broken, { recursive: true });
+    appendFileSync(join(broken, 'engine/browser-run/compile-worker.mjs'), '\n// not what the list says\n');
+    it.use(broken);
+    await look(page, 'The newer version didn’t arrive whole. Try again in a few minutes.');
+    assert.equal(await buttons(page), 'check-update');
+    await close(page);
+    await page.reload();
+    await isReady(page);
+    assert.equal(await builds(page), 'one one');
+  });
+  await check('a newer one: Update now waits for another tab, then brings all of it, and keeps what was just typed', async () => {
+    it.use(two);
+    await page.click('#programs-button');
+    await page.click('#new-program');
+    const other = await it.context.newPage();
+    await other.goto(it.home);
+    await isReady(other);
+    await look(page, READY);
+    assert.equal(await buttons(page), 'update-now', 'said once, not at the foot of the page too');
+    await shot(page, 'update-ready');
+    await page.keyboard.press('Enter');
+    await says(page, 'Close RattleForge’s other tabs, then press Update now.');
+    assert.equal(await builds(page), 'one one');
+    await shot(page, 'update-tabs');
+    await other.close();
+    await close(page);
+    await write(page, HELLO);
+    // (typed less than a moment ago, so it isn't saved yet)
+    await page.evaluate(() => { document.getElementById('about-page').showPopover(); document.getElementById('update-now').click(); });
+    await isBuild(page, 'two');
+    assert.equal(await builds(page), 'two two');
+    assert.equal(await run(page), 'written offline\n');
+    await isKept(page);
+    assert.equal(await page.evaluate(async () => (await caches.keys()).length), 1);
+    await look(page, NEWEST);
+    await close(page);
+  });
+  await check('with the prover here, an update downloads none of it again, and Prove still works', async () => {
+    await menu(page);
+    await page.click('#get-prover');
+    await page.waitForFunction(() => document.getElementById('offline-prove').textContent === 'Works offline', null, { timeout: 120000 });
+    await close(page);
+    await open(page, 'Halfway');
+    it.requests.length = 0;
+    it.use(three);
+    await look(page, READY);
+    // A program that runs isn't stopped without a word.
+    await close(page);
+    await write(page, '#![dialect(Rust)]\n\nfn main() {\n    let mut n: u32 = 0;\n    loop { n = n.wrapping_add(1); if n == 0 { println!("round"); } }\n}\n');
+    await page.click('#run');
+    await page.waitForFunction(() => document.body.dataset.state === 'run', null, { timeout: 30000 });
+    await about(page);
+    await page.click('#update-now');
+    await says(page, 'Your program is running, and updating stops it. Press Update now again to go on.');
+    assert.equal(await builds(page), 'two two');
+    await page.click('#update-now');
+    await isBuild(page, 'three');
+    assert.equal(await builds(page), 'three three');
+    await open(page, 'Split the bill');
+    assert.equal(await prove(page), 'proved');
+    assert.deepEqual(it.requests.filter(({ path }) => path.endsWith('.zst')), []);
+  });
+  await check('while a proof runs it says so first, and one that needs another prover says that too', async () => {
+    it.use(five);
+    await look(page, `${READY} Prove has to download its files again after it.`);
+    await close(page);
+    await page.click('#prove');
+    await page.waitForSelector('#prove', { state: 'hidden' });
+    await about(page);
+    await page.click('#update-now');
+    await says(page, 'A proof is running, and updating stops it. Press Update now again to go on.');
+    await shot(page, 'update-proof');
+    await close(page);
+    await proofEnds(page);
+    await about(page);
+    await page.click('#update-now');
+    await isBuild(page, 'five');
+    assert.equal(await builds(page), 'five five');
+  });
+  await check('closed while it looks: the newer version is offered at the foot of the page', async () => {
+    it.use(four);
+    await about(page);
+    await page.evaluate(() => { document.getElementById('check-update').click(); document.getElementById('about-page').hidePopover(); });
+    await offered(page);
+    await about(page);
+    await says(page, READY);
+    assert.equal(await buttons(page), 'update-now');
+    await page.click('#update-now');
+    await isBuild(page, 'four');
+  });
+  await check('code that the browser can’t save isn’t given up without a word', async () => {
+    await page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); }; });
+    await write(page, HELLO);
+    await page.waitForTimeout(500);
+    it.use(three);
+    await about(page);
+    await page.click('#check-update');
+    await page.waitForSelector('#update-now', { state: 'visible', timeout: 20000 });
+    await page.click('#update-now');
+    await says(page, 'Your browser isn’t saving your code. Save it to a file first. Press Update now again to go on.');
+    assert.equal(await builds(page), 'four four');
   });
 });
 

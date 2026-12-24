@@ -270,6 +270,21 @@ await check('a kept copy that lost its code, where the site has a newer version:
   assert(opened() > before);
 }));
 
+await check('the button in About, where nothing is kept for offline use: the site is asked, and a reload brings the newer version', () => visit({ files: one }, async (page) => {
+  await ready(page);
+  const look = async (wanted) => {
+    await page.click('#check-update');
+    await page.waitForFunction((words) => document.getElementById('update-said').textContent === words, wanted);
+  };
+  await page.evaluate(() => document.getElementById('about-page').showPopover());
+  await look('You have the newest version.');
+  folder = two;
+  await look('A newer version is ready.');
+  await page.click('#update-now');
+  await page.waitForFunction(() => document.documentElement?.dataset.build === 'two');
+  await ready(page);
+}));
+
 await check('the message fits every screen, and can be read', async () => {
   const sizes = [[320, 568], [390, 844], [844, 390], [820, 1180], [1440, 860]];
   for (const [width, height] of sizes) {
