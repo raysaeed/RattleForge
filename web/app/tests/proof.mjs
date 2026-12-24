@@ -390,7 +390,8 @@ await part('trouble', async (page, context) => {
     await working(page);
     const after = await stopBar(page);
     // It starts from the pieces that were kept, not from nothing. (Each is about 4 MB.)
-    assert(after.first > 20 && after.first < before.last + 20, JSON.stringify([before, after]));
+    // The bar takes a moment to catch up with several that arrive at once, so it may have shown less than there was.
+    assert(after.first > 20 && after.first < before.last + 40, JSON.stringify([before, after]));
     assert.equal(after.total, 141);
     assert(before.steps + after.steps > 60, 'it moves smoothly');
     assert(after.spoken.length > 0 && after.spoken.length < 4 && after.spoken.every((it) => /^(25|50|75) percent downloaded$/.test(it)), JSON.stringify(after.spoken));
@@ -531,6 +532,43 @@ await part('trouble', async (page, context) => {
     await page.waitForFunction(() => document.getElementById('remove-prover').hidden);
     assert.equal(await size(), 0);
     await page.keyboard.press('Escape');
+  });
+  await check('some pieces come at once, and after a lost connection two tabs go on from what is there', async () => {
+    const packs = () => requests.filter((path) => path.endsWith('.zst'));
+    let now = 0, most = 0;
+    const count = (step) => (request) => { if (request.url().endsWith('.zst')) most = Math.max(most, now += step); };
+    const [started, ended] = [count(1), count(-1)];
+    context.on('request', started);
+    for (const end of ['requestfinished', 'requestfailed']) context.on(end, ended);
+    await open(page, 'Split the bill');
+    await slowly(context, 250);
+    const before = packs().length;
+    await page.click('#prove');
+    await page.waitForFunction(() => Number(getComputedStyle(document.body).getPropertyValue('--loaded')) > 0.4 && document.body.dataset.proof === 'load');
+    await context.setOffline(true);
+    await page.waitForFunction(() => document.body.dataset.proof === 'failed', null, { timeout: 20000 });
+    assert.match(await pane(page), /The rest of it couldn’t be downloaded\. Check your connection, then try again\. It goes on where it stopped/);
+    await context.setOffline(false);
+    const had = packs().length - before;
+    const together = most;
+    assert(together > 1 && together <= 5, `${together} at once`);
+    const other = await context.newPage();
+    await other.goto(home);
+    await other.waitForFunction(() => document.body.dataset.state === 'ready');
+    await open(other, 'Halfway');
+    await Promise.all([page.click('#prove'), other.click('#prove')]);
+    for (const [tab, wanted] of [[page, 'proved'], [other, 'open']]) await tab.waitForFunction((it) => document.body.dataset.proof === it, wanted, { timeout: 120000 });
+    await other.close();
+    await context.unroute(/\.zst$/);
+    const rest = packs().slice(before + had);
+    assert.equal(new Set(rest).size, rest.length, 'two tabs ask for no piece twice');
+    assert(rest.length < readdirCount() - 5, `${had} pieces, then ${rest.length}`);
+    // (what comes next is about a device that has no prover yet)
+    await page.click('#more-button');
+    await page.click('#remove-prover');
+    await page.waitForFunction(() => document.getElementById('remove-prover').hidden);
+    await page.keyboard.press('Escape');
+    return `at most ${together} at once, ${had} pieces before and ${rest.length} after`;
   });
   await check('no room on the disk', async () => {
     const session = await context.newCDPSession(page);
@@ -882,7 +920,7 @@ function readdirCount() {
 }
 
 await check('no errors in the console that aren’t meant', () => {
-  const meant = /quota|No space|could not grow|damaged|QuotaExceeded|disk|ZSTD|zst|memory access|Service Worker|reading 'waiting'/i;
+  const meant = /quota|No space|could not grow|damaged|QuotaExceeded|disk|ZSTD|zst|memory access|Service Worker|reading 'waiting'|^Failed to fetch$/i;
   assert.deepEqual([...new Set(problems)].filter((text) => !meant.test(text)), []);
 });
 console.log(`${passed} passed, ${failed} failed`);

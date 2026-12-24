@@ -12,6 +12,11 @@ import { step } from "./step.mjs";
 const say = (type, more = {}, transfer = []) => self.postMessage({ type, ...more }, transfer);
 const hex = (buffer) => Array.from(new Uint8Array(buffer), (it) => it.toString(16).padStart(2, "0")).join("");
 
+// Asking for one piece after the other leaves the network idle for a moment at each, which added up to a third or more of
+// the time. So the next one is asked for while what is still to come would arrive within a second. On a fast network
+// that makes a few at once, and on a slow one hardly ever more than two, since those that a cut leaves half done start over.
+const MOST = 5, EARLY = 1000;
+
 /** Downloads those of the first `until` pieces that aren't there yet. */
 async function install({ base, until, manifest: { id, piece, chunks, bytes: whole } }) {
   const root = await navigator.storage.getDirectory();
@@ -49,21 +54,33 @@ async function install({ base, until, manifest: { id, piece, chunks, bytes: whol
           bytes.set(part.value, at);
           at += part.value.length;
           done += part.value.length;
+          since ??= performance.now();
           say("download", { done, total: compressed });
+          ask();
         }
         if (at !== length) throw new Error(`${name} came incomplete`);
         return bytes;
       };
-      // One piece is on its way while the one before is unpacked.
-      let next = get(chunks[there]);
+      const began = done, coming = [];
+      let asked = there, since;
+      function ask() {
+        while (asked < until && coming.length < MOST) {
+          const left = size(asked) - done, speed = since ? (done - began) / (performance.now() - since) : 0;
+          if (left > speed * EARLY) return;
+          const next = get(chunks[asked++]);
+          next.catch(() => {}); // (it is told when its turn comes)
+          coming.push(next);
+        }
+      }
       while (there < until) {
-        const packed = await next, it = chunks[there];
-        next = there + 1 < until ? get(chunks[there + 1]) : null;
-        next?.catch(() => {}); // (it is told when its turn comes)
-        const bytes = decoder.decode(packed, it.bytes);
-        if (bytes.length !== it.bytes || hex(await crypto.subtle.digest("SHA-256", bytes)) !== it.sha256) throw new Error(`${it.name} is damaged`);
+        ask();
+        const packed = await coming[0], it = chunks[there];
+        coming.shift();
+        const bytes = decoder.decode(packed, it.bytes), right = crypto.subtle.digest("SHA-256", bytes);
+        // It is written while it's checked, and only counts as there once it is right.
         if (file.write(bytes, { at: there * piece }) !== bytes.length) throw new DOMException("the disk is full", "QuotaExceededError");
         file.flush();
+        if (bytes.length !== it.bytes || hex(await right) !== it.sha256) throw new Error(`${it.name} is damaged`);
         number.setUint32(0, ++there);
         count.write(seen, { at: 0 });
         count.flush();

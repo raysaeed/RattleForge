@@ -42,8 +42,9 @@ export function createProgress(place: HTMLElement): Progress {
     if (count.textContent !== text) count.textContent = text;
   }
   function step(now: number) {
-    shown += (arrived - shown) * (1 - Math.exp(-(now - last) / EASE));
-    last = now;
+    // (a frame's own time can lie before the moment that asked for it, which once made this "-1 of 141 MB" for a blink)
+    shown += (arrived - shown) * (1 - Math.exp(-Math.max(0, now - last) / EASE));
+    last = Math.max(last, now);
     if (arrived - shown < Math.min(MB / 4, all / 300)) shown = arrived;
     paint();
     frame = shown < arrived ? requestAnimationFrame(step) : 0;
