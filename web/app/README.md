@@ -6,7 +6,7 @@ An editor that compiles, runs and proves Rattle programs in the browser, with no
 
 **What "The library code is proved too" means:** upstream's final verdict, `IsVerified`, holds of the whole program and rests on no axiom. It links the program's proofs with the library's own, and checks the types of all that. The library's proofs were checked ahead of time by the same `antt.wasm`, which refuses any other's. It is about the program's MIR for x86-64 Linux. The WebAssembly that Run uses comes from `rattle-wasm`, which has no proof, and the page says that too. If this check fails or doesn't finish, the first result stands, and the page never says that the library code is proved.
 
-Prove does the first. Then "Check the library code too" offers the second, which goes on from the proof just made. A setting, off by default, does both each time.
+Prove does the first. Pressed again with nothing changed, it does the second, which goes on from the proof just made and asks before its download. "Check the library code too" does the same. After that, Prove says that there is nothing left to do. A setting, off by default, does both each time.
 
 | Path | What it is |
 |---|---|

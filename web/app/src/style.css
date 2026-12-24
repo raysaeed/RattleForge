@@ -298,9 +298,11 @@ symbol .s5 { fill-opacity: clamp(var(--floor, 1), (var(--loaded, 1) - .8) * 5, 1
 /* The offer to check the library code too, and what came of it. A line tells that apart from the program's own result. */
 #library { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; flex: none; padding: 4px 10px; }
 #library p { flex: 1 0 100%; }
-#library .ghost { display: flex; align-items: center; gap: 7px; min-height: 40px; }
-#library .i { color: var(--lime); }
-#library span { font-size: 14px; color: var(--soft); }
+/* Gold and green as Prove is, for the second of its checks. */
+#check-library { gap: 8px; min-height: 44px; padding: 0 20px; font-size: 15px; background: var(--gold); color: #2b1500; box-shadow: 0 6px 20px var(--gold-glow), inset 0 1px 0 rgb(255 255 255 / .4); }
+#check-library:hover:enabled { box-shadow: 0 9px 26px var(--gold-glow), inset 0 1px 0 rgb(255 255 255 / .4); }
+[data-whole='passed'] #check-library { background: var(--proved); color: var(--on-proved); box-shadow: 0 6px 20px var(--proved-glow), inset 0 1px 0 rgb(255 255 255 / .3); }
+#library-note, #library-hint { font-size: 14px; color: var(--soft); }
 #whole { flex: none; margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
 [data-whole='load'] #whole-state { --floor: .25; }
 #proof-body pre, #proof-text, #whole-text { margin: 0; padding: 14px 18px; overflow: auto; border: 1px solid var(--line); border-radius: 16px; background: var(--well); font: 13.5px/1.6 var(--code-font); font-variant-ligatures: none; }
@@ -395,7 +397,7 @@ footer button { padding: 0; line-height: inherit; text-decoration: underline; }
 #how-links ul { display: grid; gap: 8px; padding: 4px 0 2px 18px; list-style: disc; }
 #how-links button { padding: 0; font-weight: 650; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 #share-too-long .go { margin-top: 14px; min-height: 46px; padding: 0 20px; font-size: 15px; }
-#link-trouble, #remove-file, #welcome, #about-page, #how-page { inset: 0; margin: auto; height: fit-content; }
+#link-trouble, #remove-file, #ask-library, #welcome, #about-page, #how-page { inset: 0; margin: auto; height: fit-content; }
 #welcome, #about-page, #how-page { width: min(480px, calc(100vw - 24px)); }
 :is(#welcome, #about-page, #how-page) > .quiet { float: right; display: grid; place-items: center; width: 40px; height: 40px; margin: -6px -8px 0 0; padding: 0; }
 #about-page a { color: var(--ink); font-weight: 600; }
@@ -424,6 +426,7 @@ footer button { padding: 0; line-height: inherit; text-decoration: underline; }
 #how-page code { color: var(--yellow); white-space: nowrap; }
 #how-lessons { margin-top: 16px; min-height: 46px; font-size: 15px; box-shadow: none; }
 #link-close { margin-top: 14px; }
+#ask-library button { min-height: 44px; padding: 0 18px; font-size: 14px; box-shadow: none; }
 #file-kinds { display: grid; gap: 8px; margin-top: 14px; }
 #file-kinds button { display: grid; width: 100%; padding: 11px 15px; text-align: start; border: 1px solid var(--line); border-radius: 16px; background: var(--chip); }
 #file-kinds button:hover { background: var(--chip-hover); }
@@ -554,7 +557,7 @@ footer button { padding: 0; line-height: inherit; text-decoration: underline; }
 @media (max-width: 820px), (pointer: coarse) {
   .file .remove { width: 40px; height: 42px; }
   .file .remove .i { width: 14px; height: 14px; }
-  #remove-file .ghost { min-height: 44px; }
+  :is(#remove-file, #ask-library) .ghost { min-height: 44px; }
 }
 @media (max-width: 719px) { .help-link { display: none; } }
 
@@ -611,7 +614,7 @@ footer button { padding: 0; line-height: inherit; text-decoration: underline; }
   #site p { font-size: 14px; color: var(--soft); }
   [popover] { inset: 66px 12px auto; width: auto; max-height: calc(100dvh - 80px); padding: 16px; }
   #programs, #share { width: auto; left: 12px; right: 12px; top: 66px; }
-  #link-trouble, #remove-file, #welcome, #about-page, #how-page { inset: 66px 12px auto; width: auto; margin: 0; }
+  #link-trouble, #remove-file, #ask-library, #welcome, #about-page, #how-page { inset: 66px 12px auto; width: auto; margin: 0; }
   #programs ul { grid-template-columns: minmax(0, 1fr); }
   .search { flex-wrap: wrap; }
   #new-program { width: 100%; }

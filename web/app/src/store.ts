@@ -18,6 +18,7 @@ export interface Program {
 
 const PREFIX = 'rattleforge.program.';
 const OPEN = 'rattleforge.open';
+const WELCOME = 'rattleforge.welcome';
 const EXAMPLE = 'example-';
 const LESSON = 'lesson-';
 
@@ -138,7 +139,9 @@ export function create(): Program {
 }
 
 export const lastOpen = () => load(read(OPEN) ?? '') ?? original(EXAMPLE + examples[0].id)!;
-/** Nobody opened a program in this browser yet. Opening the first one ends that. */
-export const isFirstVisit = () => read(OPEN) === null;
+/** Nobody opened a program in this browser yet, or the welcome is still open, which a reload doesn't change. */
+export const isFirstVisit = () => read(OPEN) === null || read(WELCOME) !== null;
+/** Who was here before there was this mark has no welcome open. */
+export const setWelcome = (open: boolean) => (open ? write(WELCOME, 'open') : drop(WELCOME));
 export const setLastOpen = (id: string) => write(OPEN, id);
 export const exampleIds = () => examples.map((example) => ({ ...example, id: EXAMPLE + example.id }));

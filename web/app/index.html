@@ -120,8 +120,8 @@
       <div id="proof-body"></div>
       <details id="proof-words" hidden><summary>The prover’s own words</summary><pre id="proof-text" tabindex="0"></pre></details>
       <div id="library" hidden>
-        <p>This trusts that Rattle’s library code does what it says.</p>
-        <button id="check-library" class="ghost"><svg class="i small" aria-hidden="true"><use href="#i-whole"/></svg>Check the library code too</button>
+        <p id="library-trust">This trusts that Rattle’s library code does what it says.<span id="library-hint"> For the second tick, press Prove again.</span></p>
+        <button id="check-library" class="go"><svg class="i small" aria-hidden="true"><use href="#i-whole"/></svg><span></span></button>
         <span id="library-note"></span>
       </div>
       <section id="whole" aria-label="The library code" hidden>
@@ -229,6 +229,12 @@
   <h3 id="remove-title"></h3>
   <p id="remove-detail">What’s written in it goes too.</p>
   <div class="row"><button class="ghost" popovertarget="remove-file" popovertargetaction="hide" autofocus>Keep it</button><button id="remove-go" class="ghost">Remove</button></div>
+</div>
+
+<div id="ask-library" popover role="dialog" aria-labelledby="ask-library-title" aria-describedby="ask-library-detail">
+  <h3 id="ask-library-title">Check the library too?</h3>
+  <p id="ask-library-detail"></p>
+  <div class="row"><button class="ghost" popovertarget="ask-library" popovertargetaction="hide" autofocus>Not now</button><button id="ask-library-go" class="go">Download and check</button></div>
 </div>
 
 <div id="link-trouble" popover role="dialog" aria-labelledby="link-title" aria-describedby="link-detail">

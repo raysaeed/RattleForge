@@ -88,7 +88,7 @@ if (process.env.PART !== 'proof') {
     await shot(page, 'desktop-dark');
     return note(page);
   }));
-  await check('it closes with the x, with Escape and with a press beside it, for good', async () => {
+  await check('the x and Escape end it for good, and a press beside it only for now', async () => {
     for (const settings of [{}, TABLET, PHONE]) for (const way of ['x', 'Escape', 'beside']) {
       await visit(settings, async (page) => {
         assert(await shows(page));
@@ -102,10 +102,44 @@ if (process.env.PART !== 'proof') {
         assert(await shows(page, 'lessons-start'));
         await page.reload();
         await page.waitForFunction(() => document.body.dataset.state === 'ready');
-        assert.equal(await page.evaluate(() => window.seen), false);
+        assert.equal(await page.evaluate(() => window.seen), way === 'beside');
+        if (way !== 'beside') return;
+        await page.click('#welcome-close');
+        await page.reload();
+        await page.waitForFunction(() => document.body.dataset.state === 'ready');
+        assert.equal(await page.evaluate(() => window.seen), false, 'the x ends it then');
       });
     }
     assert.deepEqual(packs(), []);
+  });
+  await check('a reload or a second tab before that keeps it, until a button ends it everywhere', async () => {
+    for (const settings of [{}, PHONE]) for (const button of ['welcome-run', 'welcome-lessons']) await visit(settings, async (page, context) => {
+      for (let n = 0; n < 2; n++) {
+        await page.reload();
+        await page.waitForFunction(() => document.body.dataset.state === 'ready');
+        assert(await shows(page), `reload ${n + 1}`);
+      }
+      const other = await context.newPage();
+      await other.goto(home);
+      await other.waitForFunction(() => document.body.dataset.state === 'ready');
+      assert(await shows(other), 'a second tab');
+      await other.click(`#${button}`);
+      await other.waitForFunction(() => !document.getElementById('welcome').matches(':popover-open'));
+      await page.reload();
+      await page.waitForFunction(() => document.body.dataset.state === 'ready');
+      assert.equal(await page.evaluate(() => window.seen), false);
+    });
+  });
+  await check('closed by a press beside it, using the page ends it too', async () => {
+    for (const use of [(page) => page.click('#run'), (page) => open(page, 'Split the bill')]) await visit({}, async (page) => {
+      await page.mouse.click(300, 800);
+      await page.waitForFunction(() => !document.getElementById('welcome').matches(':popover-open'));
+      await use(page);
+      await page.waitForTimeout(300);
+      await page.reload();
+      await page.waitForFunction(() => document.body.dataset.state === 'ready');
+      assert.equal(await page.evaluate(() => window.seen), false);
+    });
   });
   await check('Try the example runs it, downloads nothing, and leads to Prove', async () => {
     for (const settings of [{}, PHONE]) await visit(settings, async (page) => {

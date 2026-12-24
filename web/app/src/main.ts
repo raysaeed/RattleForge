@@ -44,7 +44,7 @@ let settled: Promise<unknown> = Promise.resolve();
 // Results
 
 function show(state: State, status: string, detail = '') {
-  if (state === 'unavailable') welcome.close(); // (this comes first)
+  if (state === 'unavailable') welcome.hide(); // (this comes first)
   document.body.dataset.state = state;
   if ($('status').textContent !== status) $('status').textContent = status;
   $('detail').textContent = detail;

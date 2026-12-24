@@ -31,6 +31,9 @@ const UNFINISHED = 'rattleforge.proving';
 /** Whether the library code is checked after each proof. */
 const LIBRARY = 'rattleforge.library';
 
+/** What the page says while each part is at work. */
+const PROVING = { own: 'Proving your code', library: 'Checking the library' };
+
 /** What the prover says when a file of its own, or of the library, isn't as it was written. */
 const DAMAGED = /^error: (an interface|made\/\S+) is damaged/m;
 const AGAIN = 'Its files on this device have changed, so it didn’t trust them. Press Remove the prover in Settings, then try again. That downloads them again.';
@@ -125,15 +128,23 @@ export function createProof(options: ProofOptions) {
     $('cancel-proof').hidden = !running;
     const passed = !stale && whole.state === 'passed', proved = !stale && own.state === 'proved';
     // The library code can only be checked with the proof that was just made. A refusal is final, so that isn't asked twice.
-    $('library').hidden = !!running || stale || !theorem || whole.state === 'passed' || whole.state === 'refused';
-    $('check-library').hidden = librarySize === null;
+    $('library').hidden = !!running || stale || !theorem || whole.state === 'refused';
+    $('library-trust').hidden = $('library-note').hidden = passed;
+    const check = $<HTMLButtonElement>('check-library');
+    check.hidden = librarySize === null && !passed;
+    // Once it's done, it stays as a sign of that (style.css), with nothing left to press.
+    check.disabled = passed;
+    check.querySelector('span')!.textContent = passed ? 'Library checked' : 'Check the library code too';
+    $('library-hint').hidden = librarySize === null || own.state !== 'proved';
     $('library-note').textContent = librarySize === null ? `${needs('library').title}. ${needs('library').how}` : librarySize ? `Downloads ${megabytes(librarySize)} MB the first time and takes ${SPACE.library} of space.` : '';
     const more = stale ? [] : learnMore();
     $('proof-more').hidden = !more.length;
     $('proof-limits').replaceChildren(...more.map((text) => element('p', text)));
     // The button shows this with its color and its checks (style.css).
-    $('prove').setAttribute('aria-label', `Prove. ${proved ? `Your code is proved, and the library code ${passed ? 'is checked' : 'isn’t checked'}`
+    $('prove').setAttribute('aria-label', `Prove. ${proved ? `Your code is proved, and the library code ${passed ? 'is checked' : whole.state === 'refused' ? 'didn’t pass' : librarySize === null ? 'isn’t checked' : 'isn’t checked. Press again to check it'}`
       : passed ? 'Checked, but this code promises nothing' : stale ? 'Your code changed since the last proof' : 'Your code isn’t proved yet'}`);
+    // (while that one is away, this one is there)
+    $('cancel-proof').setAttribute('aria-label', `Cancel. ${['load', 'work'].includes(whole.state) ? PROVING.library : PROVING.own}`);
     options.onReport?.(report());
   }
 
@@ -349,7 +360,7 @@ export function createProof(options: ProofOptions) {
           },
           onStage(stage) {
             if (running !== current || stage === 'load') return;
-            own = { state: 'work', status: stage === 'typing' ? 'Checking the compiled code' : 'Proving', detail: own.detail };
+            own = { state: 'work', status: PROVING.own, detail: own.detail };
             if (stage === 'theorem') count((detail) => { own.detail = detail; render(); }, 'Most programs take 10 to 60 seconds.', 'You can keep working.');
             else render();
           },
@@ -412,12 +423,13 @@ export function createProof(options: ProofOptions) {
   }
 
   /** Checks the library code that the program uses, with the theorem of the text that is shown. */
-  async function proveWhole(current: AbortController, contracts: Contracts) {
+  async function proveWhole(current: AbortController, contracts: Contracts, goesOn: boolean) {
     const proved = own.state === 'proved';
     const stands = proved ? 'Your code is still proved.' : 'What’s above still stands.';
     document.body.style.setProperty('--loaded', '0');
     say('load', 'Getting the library check ready');
     bars.library.work();
+    if (goesOn) $('whole').scrollIntoView({ block: 'nearest' });
     let result: (ProofResult & { late: boolean }) | null = null;
     let lacks: string[] = [];
     let short = '';
@@ -437,7 +449,7 @@ export function createProof(options: ProofOptions) {
           },
           onStage(stage: ProofStage) {
             if (running !== current || stage !== 'verdict') return;
-            count((detail) => say('work', 'Checking the library code', detail), 'Most programs take 10 to 60 seconds.', 'A change to your code ends it.');
+            count((detail) => say('work', PROVING.library, detail), 'Most programs take 10 to 60 seconds.', 'A change to your code ends it.');
           },
         }));
       }
@@ -484,16 +496,35 @@ export function createProof(options: ProofOptions) {
     }
   }
 
+  /** Whether the prover accepted exactly the text that is in the editor now. */
+  const isAccepted = () => !!theorem && !!about && same(options.current(), about);
+
   /** The answer is there already, so the prover doesn't start. */
-  function sayAgain(checked: boolean) {
-    const done = `Already ${own.state === 'proved' ? 'proved' : 'checked'}. Nothing changed, so there’s no need to run it again.`;
-    // The second check on the button is still faint, and that may be why it was pressed.
-    const next = checked || librarySize === null ? '' : ` For the second tick, press “${$('check-library').textContent!.trim()}”.`;
+  function sayAgain(why = 'Nothing changed, so there’s no need to run it again.') {
     again = '';
-    render(); // (so that a third press is heard too)
-    again = done + (own.state === 'proved' ? next : '');
+    render(); // (so that the next press is heard too)
+    again = `Already ${own.state === 'proved' ? 'proved' : 'checked'}. ${why}`;
     requestAnimationFrame(render);
     $('proof-state').scrollIntoView({ block: 'nearest' });
+  }
+
+  /**
+   * What the Prove button does. The same text gives the same answer, so once the program is proved, it goes on to the
+   * library code, and after that there's nothing to do. What failed, or was stopped, runs again.
+   */
+  async function press() {
+    if (running) return;
+    if (!isAccepted()) return prove(always ? 'both' : 'own');
+    options.reveal();
+    if (whole.state === 'passed' || whole.state === 'refused') return sayAgain();
+    await sizeLibrary();
+    // Too little room is told of first. (`proveWhole` does so)
+    const short = librarySize && !warned.has('library') ? await lacksRoom('library').catch(() => '') : '';
+    if (running || !isAccepted()) return;
+    if (librarySize === null) return sayAgain(`${needs('library').title}. ${needs('library').how}`);
+    if (!librarySize || short || always) return prove('both');
+    $('ask-library-detail').textContent = `The second tick is for the library code that your program uses. That downloads ${megabytes(librarySize)} MB, only this once, and takes ${SPACE.library} of space.`;
+    if (!$('ask-library').matches(':popover-open')) $('ask-library').showPopover();
   }
 
   /** `parts` is what the reader asked for. The library code is always checked after the program's own. */
@@ -503,11 +534,7 @@ export function createProof(options: ProofOptions) {
     const { text, files } = options.current();
     const now: Text = { text, files: { ...files } };
     const contracts = readContracts(text);
-    // The same text gives the same answer. What failed, or was stopped, has no theorem and runs again.
-    const accepted = !!theorem && !!about && same(now, about);
-    const checked = whole.state === 'passed' || whole.state === 'refused';
-    if (accepted && (parts === 'own' || checked)) return sayAgain(checked);
-    const goesOn = accepted;
+    const goesOn = parts === 'both' && isAccepted();
     if (goesOn) {
       again = '';
       clearWhole();
@@ -536,7 +563,7 @@ export function createProof(options: ProofOptions) {
     if ((goesOn || await proveOwn(current, now, contracts)) && parts === 'both' && running === current && !stale) {
       store.write(UNFINISHED, 'whole');
       checksWhole = true;
-      await proveWhole(current, contracts);
+      await proveWhole(current, contracts, goesOn);
       if (running === current) await sizeLibrary();
     }
     if (running !== current) return;
@@ -545,14 +572,18 @@ export function createProof(options: ProofOptions) {
     const hadFocus = document.activeElement === $('cancel-proof');
     running = null;
     render();
-    if (hadFocus) $(fromLibrary && !$('library').hidden && !$('check-library').hidden ? 'check-library' : 'prove').focus();
+    if (hadFocus) $(fromLibrary && !$('library').hidden && !$('check-library').hidden && whole.state !== 'passed' ? 'check-library' : 'prove').focus();
   }
 
   function cancel() {
     running?.abort();
   }
 
-  $('prove').onclick = () => prove(always ? 'both' : 'own');
+  $('prove').onclick = press;
+  $('ask-library-go').onclick = () => {
+    $('ask-library').hidePopover(); // (the focus goes back to where it was)
+    if (isAccepted()) void prove('both');
+  };
   $('check-library').onclick = () => prove('both');
   const setting = $<HTMLInputElement>('always-library');
   setting.checked = always;
