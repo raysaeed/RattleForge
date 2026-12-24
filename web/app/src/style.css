@@ -273,6 +273,7 @@ symbol .s5 { fill-opacity: clamp(var(--floor, 1), (var(--loaded, 1) - .8) * 5, 1
 #compiler-wait { display: none; }
 #offline-progress { max-width: none; margin: 12px 0 0; }
 #proof-state > div, #whole-state > div { min-width: 0; }
+#proof-again:not(:empty) { margin-top: 6px; max-width: 60ch; font-weight: 600; animation: rise .25s ease-out; }
 [data-proof='load'] #proof-state > div { width: min(360px, 100%); }
 [data-proof='work'] #proof-state > div, [data-whole='load'] #whole-state > div, [data-whole='work'] #whole-state > div { flex: 1; }
 

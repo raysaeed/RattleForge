@@ -88,6 +88,8 @@ export function createProof(options: ProofOptions) {
   /** The rest of what `report` gives. */
   let found: { contracts: Contracts | null; reasons: Reason[]; ownSeconds: number | null; wholeSeconds: number | null } = { contracts: null, reasons: [], ownSeconds: null, wholeSeconds: null };
   let anyway = false;
+  /** What Prove says where it has nothing to do. */
+  let again = '';
   /** The same for the parts that there may be too little disk space for. */
   const warned = new Set<'own' | 'library'>();
   /** Set while the library code is checked. An edit ends that, as its answer would be about a text that is gone. */
@@ -116,6 +118,7 @@ export function createProof(options: ProofOptions) {
     // (what still runs shows that it does)
     dataset.whole = stale && !running && whole.state !== 'none' ? 'stale' : whole.state;
     put('proof', stale ? { state: 'stale', status: 'Changed since the last proof', detail: `What’s below is about the text before your change. Press Prove to check it again.` } : own);
+    if ($('proof-again').textContent !== again) $('proof-again').textContent = again;
     put('whole', whole);
     $('whole').hidden = whole.state === 'none';
     $('prove').hidden = !!running;
@@ -152,6 +155,7 @@ export function createProof(options: ProofOptions) {
     $('proof-words').hidden = true;
     about = null;
     theorem = null;
+    again = '';
     found = { contracts: null, reasons: [], ownSeconds: null, wholeSeconds: null };
     stale = false;
     clearWhole();
@@ -178,6 +182,7 @@ export function createProof(options: ProofOptions) {
     const now = !!about && !same(options.current(), about);
     if (now === stale) return;
     stale = now;
+    again = '';
     render();
     if (stale && checksWhole) running?.abort();
   }
@@ -479,6 +484,18 @@ export function createProof(options: ProofOptions) {
     }
   }
 
+  /** The answer is there already, so the prover doesn't start. */
+  function sayAgain(checked: boolean) {
+    const done = `Already ${own.state === 'proved' ? 'proved' : 'checked'}. Nothing changed, so there’s no need to run it again.`;
+    // The second check on the button is still faint, and that may be why it was pressed.
+    const next = checked || librarySize === null ? '' : ` For the second tick, press “${$('check-library').textContent!.trim()}”.`;
+    again = '';
+    render(); // (so that a third press is heard too)
+    again = done + (own.state === 'proved' ? next : '');
+    requestAnimationFrame(render);
+    $('proof-state').scrollIntoView({ block: 'nearest' });
+  }
+
   /** `parts` is what the reader asked for. The library code is always checked after the program's own. */
   async function prove(parts: 'own' | 'both') {
     if (running) return;
@@ -486,9 +503,15 @@ export function createProof(options: ProofOptions) {
     const { text, files } = options.current();
     const now: Text = { text, files: { ...files } };
     const contracts = readContracts(text);
-    const goesOn = parts === 'both' && theorem && about && same(now, about);
-    if (goesOn) clearWhole();
-    else {
+    // The same text gives the same answer. What failed, or was stopped, has no theorem and runs again.
+    const accepted = !!theorem && !!about && same(now, about);
+    const checked = whole.state === 'passed' || whole.state === 'refused';
+    if (accepted && (parts === 'own' || checked)) return sayAgain(checked);
+    const goesOn = accepted;
+    if (goesOn) {
+      again = '';
+      clearWhole();
+    } else {
       clear();
       if (contracts.outside) return settle('failed', now, 'This program can’t be proved here', 'It has an `extern` block, so it works with code from another language. The prover would take that code’s contract as true, and nothing here can check it.');
       if (parts === 'own' && promisesNothing(contracts) && options.guarded(text)) return promisedNothing(now, contracts);

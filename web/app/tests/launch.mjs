@@ -138,7 +138,7 @@ for (const [width, height] of [[1440, 860], [1024, 768], [720, 900], [390, 844],
   assert.deepEqual([...issue.searchParams.keys()], ['body']);
   const [asks, says] = issue.searchParams.get('body').split(/(?=^RattleForge )/m);
   assert.match(asks, /^\*\*What happened\?\*\*\s+\*\*How can we see it again\?\*\*\s+<!-- To show the code, you can add a share link\. -->\s+$/);
-  assert.match(says, small ? /^RattleForge \d+\.\d+\.\d+ \(beta\)\nBrowser: Chrome 160\nSystem: Android\n$/ : /^RattleForge \d+\.\d+\.\d+ \(beta\)\nBrowser: Chrome 160\nSystem: Windows\n$/);
+  assert.match(says, small ? /^RattleForge \d+\.\d+\.\d+ \(beta\), build [0-9a-f]{7,}\+? \d{4}-\d\d-\d\d\nBrowser: Chrome 160\nSystem: Android\n$/ : /^RattleForge \d+\.\d+\.\d+ \(beta\), build [0-9a-f]{7,}\+? \d{4}-\d\d-\d\d\nBrowser: Chrome 160\nSystem: Windows\n$/);
   assert.deepEqual(await report.evaluate((it) => [it.target, it.rel]), ['_blank', 'noopener noreferrer']);
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (shots) await page.screenshot({ path: join(shots, `launch-${width}.png`) });

@@ -529,6 +529,8 @@ await part('button', async (it) => {
     it.use(five);
     await look(page, `${READY} Prove has to download its files again after it.`);
     await close(page);
+    await page.click('.cm-content');
+    await page.keyboard.type(' ');
     await page.click('#prove');
     await page.waitForSelector('#prove', { state: 'hidden' });
     await about(page);

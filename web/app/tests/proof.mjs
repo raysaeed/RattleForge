@@ -86,6 +86,32 @@ async function writeFile(page, name, text) {
   } else await page.locator('#files .tab').filter({ hasText: new RegExp(`^${name}$`) }).click();
   await write(page, text);
 }
+/** A change that means nothing, after which Prove has something to do again. */
+async function touch(page) {
+  await page.click('.cm-content');
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' ');
+}
+const again = (page) => page.locator('#proof-again').textContent();
+/** Presses something that would prove, and nothing may start. Gives what the page says to it. */
+async function pressIdle(page, press) {
+  const before = requests.length;
+  await page.evaluate(() => {
+    window.began = 0;
+    window.watch = new MutationObserver(() => { if (['load', 'work'].includes(document.body.dataset.proof) || ['load', 'work'].includes(document.body.dataset.whole)) window.began++; });
+    window.watch.observe(document.body, { attributes: true });
+  });
+  await press();
+  await page.waitForFunction(() => document.getElementById('proof-again').textContent);
+  await page.waitForTimeout(700);
+  assert.equal(await page.evaluate(() => { window.watch.disconnect(); return window.began; }), 0, 'nothing started');
+  assert.equal(await page.locator('#cancel-proof').isVisible(), false);
+  assert.equal(await page.locator('#pane-proof').isVisible(), true, 'the Proof tab is open');
+  assert.deepEqual(requests.slice(before), []);
+  return again(page);
+}
+const ALREADY = 'Already proved. Nothing changed, so there’s no need to run it again.';
+const SECOND = ' For the second tick, press “Check the library code too”.';
 const fresh = async (page) => { await page.click('#programs-button'); await page.click('#new-program'); };
 const HALF = (body, contract = 'ensures { result * 2 ≤ n }') => `#![dialect(Rust)]\n\nfn half(n: u32) -> u32\n    ${contract}\n{\n    ${body}\n}\n\nfn main() {\n    println!("{}", half(7));\n}\n`;
 
@@ -147,6 +173,46 @@ await part('right', async (page) => {
     await page.click('#proof-more summary');
     return text.match(/Your code took \d+ seconds/)[0];
   });
+  await check('pressed again with nothing changed, it says so at once, by button, by key and on a phone', async () => {
+    assert.equal(await pressIdle(page, () => page.click('#prove')), ALREADY + SECOND);
+    assert.equal(await proof(page), 'proved');
+    await looks(page, 'proved', 'none');
+    assert.match(await pane(page), /result \* people ≤ cents/, 'the result still shows');
+    assert.equal(await offered(page), true);
+    await shot(page, 'again');
+    // From another tab of the results, it opens the result.
+    await page.click('#tab-output');
+    await page.click('.cm-content');
+    assert.equal(await pressIdle(page, () => page.keyboard.press('Alt+Enter')), ALREADY + SECOND);
+    const usual = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await pressIdle(page, () => page.click('#prove'));
+    assert.deepEqual(await tooWide(page), []);
+    assert(await page.locator('#proof-again').evaluate((it) => { const { top, bottom } = it.getBoundingClientRect(); return top >= 0 && bottom <= innerHeight; }), 'it’s on the screen');
+    await shot(page, 'phone-again');
+    await page.setViewportSize(usual);
+  });
+  await check('any change makes it run for real again, and a change that was undone doesn’t', async () => {
+    await touch(page);
+    assert.equal(await proof(page), 'stale');
+    assert.equal(await again(page), '');
+    await page.keyboard.press('Control+z');
+    assert.equal(await proof(page), 'proved');
+    assert.equal(await pressIdle(page, () => page.click('#prove')), ALREADY + SECOND);
+    // A proof file counts as much as the program.
+    await page.locator('#files .tab', { hasText: 'Invariants' }).click();
+    await touch(page);
+    await page.click('#prove');
+    await working(page);
+    assert.equal(await again(page), '');
+    // One that was canceled runs again, with the same text.
+    await page.click('#cancel-proof');
+    await page.waitForFunction(() => document.body.dataset.proof === 'stopped');
+    await page.keyboard.press('Control+z');
+    await page.locator('#files .tab', { hasText: 'Program' }).click();
+    assert.equal(await prove(page), 'proved');
+    assert.equal(await again(page), '');
+  });
   await check('a proved page fits a phone', async () => {
     const usual = page.viewportSize();
     for (const width of [430, 390, 360, 320]) {
@@ -198,6 +264,7 @@ await part('right', async (page) => {
     await page.locator('#files .tab', { hasText: 'Program' }).click();
   });
   await check('a second proof needs no download, and programs run while it works', async () => {
+    await touch(page);
     const before = requests.length;
     await page.click('#prove');
     await working(page);
@@ -316,6 +383,10 @@ await part('wrong', async (page) => {
     assert.equal(await prove(page), 'open');
     assert.match(await pane(page), /Line 6\s+The promise of half isn’t proved\s+result \* 2 ≤ n/);
     await shot(page, 'refused-promise');
+    // A refusal isn't an answer to keep: the same text can be tried again.
+    await page.click('#prove');
+    await working(page);
+    await page.waitForFunction(() => document.body.dataset.proof === 'open', null, { timeout: 90000 });
   });
   await check('a wrong promise', async () => {
     await write(page, HALF('n / 2', 'ensures { n ≤ result * 2 }'));
@@ -840,6 +911,13 @@ await part('always', async (page) => {
     await page.click('#prove');
     assert.equal(await proof(page), 'proved');
     assert.equal(await checkLibrary(page, null), 'passed');
+    // With both done, there's nothing left to do, whatever the setting says.
+    assert.equal(await pressIdle(page, () => page.click('#prove')), ALREADY);
+    await looks(page, 'proved', 'passed');
+    await shot(page, 'again-both');
+    await always(page, false);
+    assert.equal(await pressIdle(page, () => page.click('#prove')), ALREADY);
+    assert.equal(await whole(page), 'passed');
   });
 });
 
