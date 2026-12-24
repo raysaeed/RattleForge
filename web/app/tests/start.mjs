@@ -190,10 +190,10 @@ await check('nor for the sign-in page of a public network', () => visit({
   assert.equal(opened(), 1);
 }));
 
-await check('once the app runs, a missing file never reloads the page: what was typed stays, and Try again works', () => {
+await check('once the app runs, a missing file never reloads the page: what was typed stays, and Retry works', () => {
   let lost = true;
-  return visit({ before: (page) => page.route('**/browser-run/rattle.mjs', (route) => (lost ? route.fulfill({ status: 404, body: '' }) : route.continue())) }, async (page) => {
-    await page.waitForFunction(() => document.body.dataset.state === 'unavailable');
+  return visit({ before: (page) => page.route(/browser-run\/rattle\.mjs/, (route) => (lost ? route.fulfill({ status: 404, body: '' }) : route.continue())) }, async (page) => {
+    await page.waitForFunction(() => document.body.dataset.state === 'unavailable', null, { timeout: 60_000 }); // (it tries again by itself first)
     assert.equal(await page.locator('#status').textContent(), 'The compiler didn’t load');
     await page.evaluate(() => document.getElementById('welcome')?.hidePopover?.());
     await write(page, 'fn main() {} // typed meanwhile');
@@ -209,7 +209,7 @@ await check('once the app runs, a missing file never reloads the page: what was 
     assert.match(await page.locator('.cm-content').textContent(), /typed meanwhile/);
     lost = true;
     await page.reload();
-    await page.waitForFunction(() => document.body.dataset.state === 'unavailable');
+    await page.waitForFunction(() => document.body.dataset.state === 'unavailable', null, { timeout: 60_000 }); // (it tries again by itself first)
     const before = opened();
     lost = false;
     await page.click('#retry');

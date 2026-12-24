@@ -445,6 +445,11 @@ async function start() {
       document.body.style.setProperty('--loaded', String(total ? done / total : 0));
       waitForCompiler(done, total);
       $('detail').textContent = total && done >= total ? 'Almost there.' : '';
+    }, (lost) => {
+      if (over) return;
+      if (lost) for (const bar of compiler) bar.pause();
+      const status = lost ? 'Connection lost. Trying again…' : 'Getting the compiler ready';
+      if ($('status').textContent !== status) $('status').textContent = status;
     });
     compilerCame();
     ready();
@@ -457,7 +462,7 @@ async function start() {
       show('unavailable', 'This browser is too old to run programs', 'Update it, or use a current Chrome, Edge, Firefox or Safari. You can still read and edit code here.');
       return;
     }
-    show('unavailable', 'The compiler didn’t load', 'Check your connection, then try again. Your code is still here.');
+    show('unavailable', 'The compiler didn’t load', 'Check your connection, then press Retry. Your code is still here.');
     $('retry').hidden = false;
   }
 }

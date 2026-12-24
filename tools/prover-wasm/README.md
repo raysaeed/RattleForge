@@ -24,7 +24,7 @@ PLAN.md planned about 12 large calls between the two halves, since 141 small one
 | `long-results.mjs` | Keeps the library's largest results out of the compiler's 4 GiB |
 | `test-verdict.mjs` | What the final verdict accepts, and what it refuses |
 | `pack.mjs` | Packs the modules, the logic and the checked library for a page, in pieces under 25 MB |
-| `page.mjs`, `page-worker.mjs` | What a page calls to prove a program. `../../web/app` does |
+| `page.mjs`, `page-worker.mjs` | What a page calls to prove a program. `../../web/app` does. The download goes on where it broke off. If `prover.json` has `cut`, each piece `NAME.zst` comes as files `NAME.0.zst`, `NAME.1.zst` and so on, of that many bytes |
 | `licenses/` | Those of the packages in `antt.wasm`, and of Rust's standard library |
 | `programs/` | A small program with contracts, and three wrong versions of it |
 

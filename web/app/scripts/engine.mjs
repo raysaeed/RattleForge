@@ -7,7 +7,7 @@
 //   PROVER=path/to/dist   what tools/prover-wasm/pack.mjs made; it isn't either
 
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
@@ -56,7 +56,12 @@ for (const [name, { compressed, sha256 }] of Object.entries(files)) {
 }
 cpSync(join(built, 'manifest.json'), join(out, 'browser-run/dist/manifest.json'));
 
-const { chunks, compressed } = JSON.parse(readFileSync(join(prover, 'prover.json'), 'utf8'));
+// The host can't send the rest of a file that broke off (https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/),
+// so each piece goes there in files of at most this size, and a break costs no more than those that were under way.
+const CUT = 512 * 1024;
+const manifest = JSON.parse(readFileSync(join(prover, 'prover.json'), 'utf8'));
+const { chunks, compressed } = manifest;
+let cuts = 0;
 mkdirSync(join(out, 'prover-wasm/dist'));
 for (const { name, compressed: length } of chunks) {
   if (name !== basename(name)) throw new Error(`${name} is not a plain file name`);
@@ -64,8 +69,9 @@ for (const { name, compressed: length } of chunks) {
   // (the name has the hash of the packed bytes, and the page checks that of the unpacked ones)
   if (bytes.length !== length || !name.includes(createHash('sha256').update(bytes).digest('hex').slice(0, 20))) throw new Error(`${name} is not the file that prover.json names`);
   if (length > LIMIT) throw new Error(`${name} is over 25 MiB`);
-  cpSync(join(prover, name), join(out, 'prover-wasm/dist', name));
+  if (length > 31 * CUT) throw new Error(`${name} is too large for page-worker.mjs, which counts its files in 32 bits`);
+  for (let k = 0; k * CUT < length; k++, cuts++) writeFileSync(join(out, 'prover-wasm/dist', name.replace(/\.zst$/, `.${k}.zst`)), bytes.subarray(k * CUT, (k + 1) * CUT));
 }
-cpSync(join(prover, 'prover.json'), join(out, 'prover-wasm/dist/prover.json'));
-console.log(`the prover: ${chunks.length} pieces, ${(compressed / 1e6).toFixed(1)} MB`);
+writeFileSync(join(out, 'prover-wasm/dist/prover.json'), JSON.stringify({ ...manifest, cut: CUT }));
+console.log(`the prover: ${chunks.length} pieces in ${cuts} files, ${(compressed / 1e6).toFixed(1)} MB`);
 console.log(`public/engine: ${[...copied].join(', ')} and ${Object.keys(files).join(', ')}`);

@@ -41,11 +41,22 @@ async function get(path) {
   return new Response(bytes, { headers: { 'Content-Type': response.headers.get('Content-Type') ?? 'application/octet-stream', ...BUILD.headers } });
 }
 
+/** The same, with a few more tries where the line broke or the site was unwell. What is of another version stays so. */
+async function getPatiently(path) {
+  for (const wait of [1000, 4000, 10_000]) {
+    try { return await get(path); } catch (error) {
+      if (error instanceof OtherVersion || !self.navigator.onLine) throw error;
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+  return get(path);
+}
+
 /** Gets every file that isn't there yet, so one that broke off goes on where it was. */
 async function fill() {
   const cache = await caches.open(NAME);
   const there = new Set((await cache.keys()).map(({ url }) => url));
-  await Promise.all(Object.keys(BUILD.files).filter((path) => !there.has(address(path))).map(async (path) => cache.put(address(path), await get(path))));
+  await Promise.all(Object.keys(BUILD.files).filter((path) => !there.has(address(path))).map(async (path) => cache.put(address(path), await getPatiently(path))));
 }
 
 self.addEventListener('install', (event) => event.waitUntil(fill()));

@@ -3,6 +3,8 @@
 
 // The one place that knows the prover, tools/prover-wasm. Nothing of it loads before the first proof.
 
+import { patiently, type Patience } from './patient.ts';
+
 export interface ProofResult {
   outcome: 'accepted' | 'refused' | 'stopped' | 'broke';
   /** The prover's own words, where it refused. */
@@ -20,7 +22,9 @@ export type ProofStage = 'load' | 'theorem' | 'typing' | 'verdict';
 interface Options {
   signal: AbortSignal;
   onStage: (stage: ProofStage) => void;
-  onDownload: (done: number, total: number) => void;
+  /** Counts what is kept, so a break takes nothing back. While `lost`, the line is cut and it tries again by itself. */
+  onDownload: (done: number, total: number, lost?: boolean) => void;
+  onLost?: Patience['onLost'];
 }
 
 export interface Held { done: number; total: number }
@@ -35,7 +39,7 @@ export interface Prover {
    * Gets all that a program's own proofs need, and with `whole` what the check of the library does too. Proves nothing.
    * Later ones then need no network. A proof that starts meanwhile ends it, and it goes on from there next time.
    */
-  prepare(options: { whole: boolean; signal: AbortSignal; onDownload: Options['onDownload'] }): Promise<Omit<ProofResult, 'outcome'> & { outcome: 'ready' | 'stopped' | 'broke' }>;
+  prepare(options: { whole: boolean; signal: AbortSignal; onDownload: Options['onDownload']; onLost?: Options['onLost'] }): Promise<Omit<ProofResult, 'outcome'> & { outcome: 'ready' | 'stopped' | 'broke' }>;
   /** How much of the download is on this device already, in bytes. */
   held(): Promise<{ own: Held; whole: Held }>;
   /** The contracts and proofs of the program's own code. */
@@ -47,7 +51,7 @@ export interface Prover {
 interface Module {
   DEFAULT_PROOFS: string;
   missing(whole?: 'whole'): string[];
-  loadProver(options: { base: string }): Promise<Prover>;
+  loadProver(options: { base: string; again: typeof patiently }): Promise<Prover>;
   removeProver(): Promise<void>;
 }
 
@@ -59,9 +63,25 @@ let proofs = 0;
 /** Whether a proof or a check of the library is on its way. */
 export const isProving = () => proofs > 0;
 
+type Told = (lost: boolean) => void;
+/** Whoever waits for the prover's own code, which may have been asked for by someone else before. */
+const waiting = new Set<Told>();
+let lost = false;
+const tell: Told = (now) => {
+  lost = now;
+  for (const it of waiting) it(now);
+};
+/** Tells `it` when the line is cut while the prover's own code comes, and when it's back, until the answer is called. */
+export function watchLine(it: Told): () => void {
+  waiting.add(it);
+  if (lost) it(true);
+  return () => { waiting.delete(it); };
+}
+
 function load(): Promise<Module> {
-  module ??= import(/* @vite-ignore */ new URL('page.mjs', home).href);
-  module.catch(() => (module = null));
+  // (a browser may remember that an address gave nothing, so each try has one of its own)
+  module ??= patiently((n) => import(/* @vite-ignore */ new URL(`page.mjs${n ? `?${n}` : ''}`, home).href), { onLost: tell });
+  module.catch(() => { module = null; lost = false; });
   return module;
 }
 
@@ -70,7 +90,7 @@ export const missing = async (whole?: 'whole') => (await load()).missing(whole);
 
 export async function getProver(): Promise<Prover> {
   const { loadProver } = await load();
-  prover ??= loadProver({ base: new URL('dist/', home).href }).then((made) => ({
+  prover ??= loadProver({ base: new URL('dist/', home).href, again: (job, how) => patiently(job, { onLost: tell, ...how }) }).then((made) => ({
     ...made,
     prove: (sources, options) => alone(() => made.prove(sources, options)),
     verify: (theorem, options) => alone(() => made.verify(theorem, options)),
@@ -81,7 +101,7 @@ export async function getProver(): Promise<Prover> {
       }
     },
   }));
-  prover.catch(() => (prover = null));
+  prover.catch(() => { prover = null; lost = false; });
   return prover;
 }
 

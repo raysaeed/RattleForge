@@ -309,7 +309,7 @@ if (process.env.PART !== 'proof') {
     await page.waitForFunction(() => document.body.dataset.state === 'finished');
     await page.click('#prove');
     await page.waitForFunction(() => document.body.dataset.proof === 'failed');
-    assert.match(await page.locator('#proof-status').textContent(), /isn’t all on this device yet/);
+    assert.match(await page.locator('#proof-status').textContent(), /^Connection lost$/);
     assert(!await shows(page));
     // The browser's own words about a file that it couldn't get.
     problems.splice(before);

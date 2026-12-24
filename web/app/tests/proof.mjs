@@ -68,7 +68,7 @@ async function looks(page, own, library) {
   });
   const proved = own === 'proved';
   assert.deepEqual([green, checks, second === 1], [proved, proved, library === 'passed'], `${own}, ${library}`);
-  assert.equal(label, `Prove. ${proved ? `Your code is proved, and the library code ${library === 'passed' ? 'is checked' : library === 'refused' ? 'didn’t pass' : `isn’t checked${await page.locator('#check-library').isHidden() ? '' : '. Press again to check it'}`}`
+  assert.equal(label, `Prove. ${proved ? `Your code is proved, and the library code ${library === 'passed' ? 'is checked' : library === 'refused' ? 'didn’t pass' : `isn’t checked${await page.locator('#check-library').isHidden() && await page.locator('#whole-retry').isHidden() ? '' : '. Press again to check it'}`}`
     : library === 'passed' ? 'Checked, but this code promises nothing' : own === 'stale' ? 'Your code changed since the last proof' : 'Your code isn’t proved yet'}`);
 }
 async function prove(page) {
@@ -76,7 +76,8 @@ async function prove(page) {
   await page.waitForFunction(() => !['load', 'work'].includes(document.body.dataset.proof), null, { timeout: 150000 });
   const now = await proof(page);
   if (await page.locator('#prove').isVisible()) await looks(page, now, await whole(page));
-  assert.equal(await page.locator('#proof-progress').isVisible(), false);
+  // (it stays with what is saved where the download broke off)
+  assert.equal(await page.locator('#proof-progress').isVisible(), await page.locator('#proof-retry').isVisible());
   return now;
 }
 async function writeFile(page, name, text) {
@@ -134,7 +135,7 @@ async function checkLibrary(page, button = '#check-library') {
   await page.waitForFunction(() => !document.getElementById('prove').hidden, null, { timeout: 240000 });
   const now = await whole(page), own = await proof(page);
   await looks(page, own, now);
-  assert.equal(await page.locator('#whole-progress').isVisible(), false);
+  assert.equal(await page.locator('#whole-progress').isVisible(), await page.locator('#whole-retry').isVisible());
   return now;
 }
 /** Both parts, one after the other. */
@@ -177,7 +178,7 @@ await part('right', async (page) => {
     assert.match(await pane(page), /^Your code is proved\s+It keeps each of these promises for every input[^]*result \* people ≤ cents[^]*This trusts that Rattle’s library code does what it says/);
     assert.doesNotMatch(await pane(page), /may still run forever/, 'that is behind Learn more');
     assert.equal(await whole(page), 'none');
-    const only = later();
+    const only = files('library');
     assert(!requests.some((path) => only.has(path.split('/').at(-1))), 'the library’s proofs weren’t downloaded');
     await page.waitForFunction(() => /^Downloads 149 MB the first time and takes 1\.8 GB of space\.$/.test(document.getElementById('library-note').textContent));
     await libraryButton(page, false);
@@ -506,7 +507,7 @@ await part('trouble', async (page, context) => {
     assert(before.steps + after.steps > 60, 'it moves smoothly');
     assert(after.spoken.length > 0 && after.spoken.length < 4 && after.spoken.every((it) => /^(25|50|75) percent downloaded$/.test(it)), JSON.stringify(after.spoken));
     await context.unroute(/\.zst$/);
-    const pieces = readdirCount();
+    const pieces = files('own').size;
     const all = requests.filter((path) => path.endsWith('.zst')).length;
     assert(had > 2 && all - had < pieces, `${had} pieces, then ${all - had} of ${pieces}`);
     return `${had} pieces before, ${all - had} after. The bar went from ${before.first} to ${before.last} MB, then from ${after.first} to ${after.last}`;
@@ -656,23 +657,23 @@ await part('trouble', async (page, context) => {
     await page.click('#prove');
     await page.waitForFunction(() => Number(getComputedStyle(document.body).getPropertyValue('--loaded')) > 0.4 && document.body.dataset.proof === 'load');
     await context.setOffline(true);
-    await page.waitForFunction(() => document.body.dataset.proof === 'failed', null, { timeout: 20000 });
-    assert.match(await pane(page), /The rest of it couldn’t be downloaded\. Check your connection, then try again\. It goes on where it stopped/);
-    await context.setOffline(false);
+    await page.waitForFunction(() => document.body.dataset.proof === 'failed', null, { timeout: 60000 });
+    assert.match(await pane(page), /Connection lost\s+\d+ of 141 MB\s+(?:\d+ percent downloaded\s+)?You’re offline\. \d+ of 141 MB is saved, and Retry goes on from there\.\s+Retry/);
     const had = packs().length - before;
     const together = most;
-    assert(together > 1 && together <= 5, `${together} at once`);
+    assert(together > 1 && together <= 24, `${together} at once`);
     const other = await context.newPage();
     await other.goto(home);
     await other.waitForFunction(() => document.body.dataset.state === 'ready');
     await open(other, 'Halfway');
-    await Promise.all([page.click('#prove'), other.click('#prove')]);
+    // (the first goes on by itself)
+    await Promise.all([context.setOffline(false), other.click('#prove')]);
     for (const [tab, wanted] of [[page, 'proved'], [other, 'open']]) await tab.waitForFunction((it) => document.body.dataset.proof === it, wanted, { timeout: 120000 });
     await other.close();
     await context.unroute(/\.zst$/);
     const rest = packs().slice(before + had);
     assert.equal(new Set(rest).size, rest.length, 'two tabs ask for no piece twice');
-    assert(rest.length < readdirCount() - 5, `${had} pieces, then ${rest.length}`);
+    assert(rest.length < files('own').size - 5, `${had} pieces, then ${rest.length}`);
     // (what comes next is about a device that has no prover yet)
     await page.click('#more-button');
     await page.click('#remove-prover');
@@ -744,7 +745,8 @@ await part('trouble', async (page, context) => {
       } catch { /* the page has given up already */ }
     });
     assert.equal(await prove(page), 'failed');
-    assert.equal(await said(page), 'The prover isn’t all on this device yet');
+    assert.equal(await said(page), 'The download arrived damaged');
+    assert.equal(await page.locator('#proof-retry').isVisible(), true);
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
   await check('an older browser says which version Prove needs, with no download, and Run works', async () => {
@@ -831,7 +833,7 @@ await part('library', async (page, context) => {
     assert.equal(await page.locator('#cancel-proof').getAttribute('aria-label'), 'Cancel. Checking the library');
     await shot(page, 'library-working');
     assert.equal(await checkLibrary(page, null), 'passed', await pane(page));
-    assert.equal(pieces() - before, later().size);
+    assert.equal(pieces() - before, files('library').size);
     assert.match(await wholePane(page), /^The library code is proved too\s+Your code and all the library code it uses were checked together\.$/);
     assert.equal(await offered(page), false);
     assert.doesNotMatch(await pane(page), /This trusts that|second tick|Downloads/, 'nothing is taken on trust now');
@@ -994,7 +996,7 @@ await part('always', async (page) => {
 await part('broken', async (page, context) => {
   await check('a damaged download of the library’s proofs', async () => {
     await page.route(/\.zst$/, async (route) => {
-      if (!later().has(route.request().url().split('/').at(-1))) return route.continue();
+      if (!files('library').has(route.request().url().split('/').at(-1))) return route.continue();
       try {
         const response = await route.fetch();
         const body = await response.body();
@@ -1004,7 +1006,7 @@ await part('broken', async (page, context) => {
     });
     assert.equal(await proveBoth(page), 'failed');
     assert.equal(await proof(page), 'proved');
-    assert.match(await wholePane(page), /The library check didn’t finish[^]*Your code is still proved/);
+    assert.match(await wholePane(page), /The download arrived damaged[^]*Your code is still proved/);
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
   await check('no memory left for it', async () => {
@@ -1060,14 +1062,11 @@ function manifest() {
   const root = process.env.PAGE ?? new URL('../dist/', import.meta.url).pathname;
   return JSON.parse(readFileSync(join(root, 'engine/prover-wasm/dist/prover.json'), 'utf8'));
 }
-/** The pieces that only the check of the library needs. */
-function later() {
-  const { chunks, parts } = manifest();
-  return new Set(chunks.slice(parts.own).map(({ name }) => name));
-}
-function readdirCount() {
-  const root = process.env.PAGE ?? new URL('../dist/', import.meta.url).pathname;
-  return JSON.parse(readFileSync(join(root, 'engine/prover-wasm/dist/prover.json'), 'utf8')).parts.own;
+/** The names of the files that the prover's pieces are cut into: those that Prove needs, or those that only the check of the library does. */
+function files(part) {
+  const { chunks, parts, cut } = manifest();
+  return new Set((part === 'own' ? chunks.slice(0, parts.own) : chunks.slice(parts.own)).flatMap(({ name, compressed }) =>
+    Array.from({ length: Math.ceil(compressed / cut) }, (_, k) => name.replace(/(?=\.zst$)/, `.${k}`))));
 }
 
 await check('no errors in the console that aren’t meant', () => {

@@ -4,6 +4,8 @@
 // The shape of the compile-and-run function, as tools/browser-run documents it. The page knows the
 // compiler only through this file.
 
+import { patiently, unwell, type Patience } from './patient.ts';
+
 export interface Mistake {
   message: string;
   /** Lines and columns start at 1. Columns and lengths count code points. */
@@ -55,32 +57,42 @@ interface Module {
 }
 
 /** Loads the compiler from the page's own files, and counts the bytes as they come. */
-export async function loadEngine(onProgress: Progress): Promise<Engine> {
+export async function loadEngine(onProgress: Progress, onLost?: Patience['onLost']): Promise<Engine> {
   const home = new URL('./engine/browser-run/', document.baseURI);
-  const { guarded, loadRattle }: Module = await import(/* @vite-ignore */ new URL('rattle.mjs', home).href);
+  const { guarded, loadRattle }: Module = await patiently((n) => import(/* @vite-ignore */ new URL(`rattle.mjs${n ? `?${n}` : ''}`, home).href), { onLost });
   let done = 0;
   let total = 0;
   const { run } = await loadRattle({
-    async load(name) {
+    load: (name) => patiently(async () => {
       const isManifest = name === 'manifest.json';
       // The names stay the same from one version to the next, so the browser has to ask whether its copy is still
       // right. Once sw.js has the page's files, it answers, and nothing is asked. It asks for the same addresses,
       // so a first visit downloads each file once.
       const response = await fetch(new URL(`dist/${name}`, home), { cache: 'no-cache' });
-      if (!response.ok || !response.body) throw new Error(`can't load ${name}: ${response.status}`);
+      if (!response.ok || !response.body) throw unwell(response.status, `can't load ${name}: ${response.status}`);
       const chunks: Uint8Array<ArrayBuffer>[] = [];
-      for (const reader = response.body.getReader(); ; ) {
-        const part = await reader.read();
-        if (part.done) break;
-        chunks.push(part.value);
-        if (isManifest) continue;
-        done += part.value.length;
+      let came = 0;
+      const count = (bytes: number) => {
+        if (isManifest) return;
+        came += bytes;
+        done += bytes;
         onProgress(Math.min(done, total), total);
+      };
+      try {
+        for (const reader = response.body.getReader(); ; ) {
+          const part = await reader.read();
+          if (part.done) break;
+          chunks.push(part.value);
+          count(part.value.length);
+        }
+      } catch (error) {
+        count(-came); // (it comes again as a whole)
+        throw error;
       }
       const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer());
       if (isManifest) ({ download: total } = JSON.parse(new TextDecoder().decode(bytes)));
       return bytes;
-    },
+    }, { onLost }),
   });
   return { guarded, run };
 }

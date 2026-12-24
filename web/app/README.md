@@ -55,6 +55,7 @@ npm run build                                   # to dist/
 npm test                                        # colors, and every example against Rattle's own answers
 CHROME=path/to/chrome npm run test:chrome       # the built page in a real browser, with times
 CHROME=path/to/chrome npm run test:proof        # proofs there, right and wrong ones, and what can go wrong
+CHROME=path/to/chrome npm run test:line         # Prove's download on a bad line: failing files, a cut, silence, very slow
 CHROME=path/to/chrome npm run test:share        # links to programs, also long, damaged and nasty ones
 CHROME=path/to/chrome npm run test:picture     # the picture of a proof: when it may be had, what it says, its size
 CHROME=path/to/chrome npm run test:lessons      # every step of every lesson, with the page's own Run and Prove
@@ -108,6 +109,8 @@ Prove checks the program's own code. The check of the library code comes after t
 | The library code, on top of that | 149 MB in 55 pieces | 3.10 GB in all | up to 2.4 GB |
 
 Each step has a worker of its own, which ends with it, so its memory is free again. An edit during the library check ends it, as its answer would be about a text that is gone. That check needs JavaScript Promise Integration (Chrome and Edge from version 137, Firefox from 153 and Safari from 27, by MDN's data). Without it, the page still proves the program's own code and doesn't offer the button.
+
+A piece comes in files of at most 512 KB, which `scripts/engine.mjs` cuts, as Cloudflare's static files answer a request for a part with the whole file. Each file is written down as it arrives, so a line that breaks loses only the files under way. The download then tries again by itself, for about half a minute, and the bar stays where it is. After that the reader sees "Connection lost" with what is saved and a Retry button, and it also goes on once the browser says that it's online again. A line that is silent for 25 seconds counts as cut, and one that is slow may take as long as it needs: the limit of 8 minutes begins with the proof. The compiler and the prover's own code are tried again in the same way (`src/patient.ts`).
 
 Before a download, the page asks the browser whether it has room for the part that is needed now, and says so if not. `navigator.storage.estimate` alone won't do: Chromium 158 says 10 GB there, also in a private window that has far less. So the page also asks for an empty file of that size, and drops it. Browsers set their limits [by the size of the disk](https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria) and not by what is free on it, so none of this is exact. The reader can try anyway, and a disk that is full all the same ends the download with words of its own.
 

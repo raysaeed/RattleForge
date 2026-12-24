@@ -100,7 +100,7 @@
           <p id="status" role="status"></p>
           <div id="compiler-progress" hidden></div>
           <p id="detail"></p>
-          <button id="retry" class="go" hidden>Try again</button>
+          <button id="retry" class="go" hidden>Retry</button>
         </div>
       </div>
       <p id="unguarded" hidden><strong>The output may be wrong.</strong> This program doesn’t start with <code>#![dialect(Rust)]</code>, so overflows and out-of-range indexes aren’t caught while it runs. Press Prove to rule them out.</p>
@@ -114,6 +114,7 @@
           <p id="proof-status" role="status"></p>
           <div id="proof-progress" hidden></div>
           <p id="proof-detail"></p>
+          <button id="proof-retry" class="go retry" hidden>Retry</button>
           <p id="proof-again" role="status"></p>
         </div>
       </div>
@@ -131,6 +132,7 @@
             <p id="whole-status" role="status"></p>
             <div id="whole-progress" hidden></div>
             <p id="whole-detail"></p>
+            <button id="whole-retry" class="go retry" hidden>Retry</button>
           </div>
         </div>
         <details id="whole-words" hidden><summary>The prover’s own words</summary><pre id="whole-text" tabindex="0"></pre></details>

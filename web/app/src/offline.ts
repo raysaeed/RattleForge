@@ -6,7 +6,8 @@
 
 import { createProgress } from './progress.ts';
 import { needs } from './needs.ts';
-import { PRIVATE, PROVER_CHANGED, SPACE, getProver, heldParts, isHere, isProving, lacksRoom, missing, type Held } from './prover.ts';
+import { PRIVATE, PROVER_CHANGED, SPACE, getProver, heldParts, isHere, isProving, lacksRoom, missing, watchLine, type Held } from './prover.ts';
+import { unlessCanceled } from './patient.ts';
 import * as store from './store.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -44,6 +45,9 @@ export function createOffline({ ready, save }: { ready: Promise<unknown>; save: 
   type Kept = 'saving' | 'yes' | 'missing' | 'failed' | 'never';
   let kept: Kept = workers ? 'saving' : 'never';
   let getting: AbortController | null = null;
+  /** The part whose download ended without a connection. Its bar stays, and its button says Retry. */
+  let cut: 'own' | 'library' | null = null;
+  const lostNote = () => `Connection lost. ${navigator.onLine ? '' : 'You’re offline. '}What’s here is saved, and Retry goes on from there.`;
   /** The reader has read that there may be too little room for these, and goes on. */
   const warned = new Set<'own' | 'library'>();
   let prompt: InstallPrompt | null = null;
@@ -103,6 +107,12 @@ export function createOffline({ ready, save }: { ready: Promise<unknown>; save: 
       const ready = own.done === own.total;
       if (ready) store.write(HELD, PACKS);
       else store.drop(HELD);
+      if (cut && (cut === 'own' ? ready : library.done === library.total)) {
+        cut = null;
+        progress.hide();
+      }
+      $('get-prover').textContent = cut === 'own' ? 'Retry' : 'Make Prove work offline';
+      $('get-library').textContent = cut === 'library' ? 'Retry' : 'Make the library check work offline';
       $('get-prover').hidden = ready;
       $('get-library').hidden = !ready || !able || library.done === library.total;
     } catch {
@@ -136,44 +146,50 @@ export function createOffline({ ready, save }: { ready: Promise<unknown>; save: 
     $('stop-prover').hidden = false;
     $('stop-prover').focus();
     say(row, 'Starting…');
-    progress.work();
+    if (!cut) progress.work();
+    cut = null;
     void persist();
     let problem = '';
+    const unwatch = watchLine((lost) => { say(row, lost ? 'Connection lost. Trying again…' : 'Starting…'); });
     try {
-      const short = warned.has(part) ? '' : await lacksRoom(part);
+      const short = warned.has(part) ? '' : await unlessCanceled(current.signal, lacksRoom(part));
       if (short) {
         warned.add(part);
         throw Object.assign(new Error(short), { words: `${short} Otherwise, make room, or press the button again to try anyway.` });
       }
       // (the prover counts its first part in the second, and that is here already)
       const first = part === 'own' ? 0 : (await heldParts()).own.total;
-      const result = await (await getProver()).prepare({
+      const result = await (await unlessCanceled(current.signal, getProver())).prepare({
         whole: part === 'library',
         signal: current.signal,
-        onDownload(done, total) {
+        onDownload(done, total, lost) {
           if (done < total) progress.show(done - first, total - first);
           else progress.work();
-          const words = done < total ? 'Downloading' : 'Getting it ready';
+          if (lost) progress.pause();
+          const words = lost ? 'Connection lost. Trying again…' : done < total ? 'Downloading' : 'Getting it ready';
           if ($(row).textContent !== words) say(row, words);
         },
       });
       if (result.outcome === 'broke') {
         console.error(result.message);
+        if (result.kind === 'network') cut = part;
         problem = {
           disk: `There isn’t enough disk space. “Prover” below says how much it takes. ${PRIVATE} Otherwise, make room, then try again.`,
           memory: 'This device ran out of memory. Close other tabs, then try again.',
-          network: 'The download broke off. Check your connection, then try again. It goes on where it stopped.',
+          network: lostNote(),
           axioms: '',
           '': 'The prover couldn’t be made ready. Close other tabs, then try again.',
         }[result.kind];
       }
     } catch (error) {
       const { words } = error as { words?: string };
-      if (!words) console.error(error);
-      problem = words ?? 'The prover didn’t load. Check your connection, then try again.';
-    }
+      if (!words && !current.signal.aborted) console.error(error);
+      if (error instanceof TypeError) cut = part;
+      problem = words ?? (current.signal.aborted ? '' : cut ? lostNote() : 'The prover didn’t load. Press the button again.');
+    } finally { unwatch(); }
     getting = null;
-    progress.hide();
+    if (cut) progress.pause();
+    else progress.hide();
     const hadFocus = document.activeElement === $('stop-prover');
     await sayProve();
     await sayNote(problem);
@@ -182,6 +198,8 @@ export function createOffline({ ready, save }: { ready: Promise<unknown>; save: 
   $('get-prover').onclick = () => get('own');
   $('get-library').onclick = () => get('library');
   $('stop-prover').onclick = () => getting?.abort();
+  // Whoever waits for the line here needn't press Retry once it's back.
+  addEventListener('online', () => { if (cut && !getting && $('more').matches(':popover-open')) void get(cut); });
   $('more').addEventListener('toggle', (event) => { if ((event as ToggleEvent).newState === 'open') void sayProve(); });
   document.addEventListener(PROVER_CHANGED, () => void sayProve());
 

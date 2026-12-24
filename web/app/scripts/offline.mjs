@@ -46,7 +46,8 @@ for (const name of ['Cross-Origin-Opener-Policy', 'Cross-Origin-Embedder-Policy'
 const worker = readFileSync(join(app, 'sw.js'), 'utf8');
 delete files['']; // (it gets its version from the others)
 const page = readFileSync(join(dist, 'index.html'), 'utf8').replace(/<meta name="version" [^>]*>/, '<meta name="version" content="">');
-const packed = sha256(packs.join('\n')).slice(0, 16);
+// (by the names of its pieces, however many files each of them comes in)
+const packed = sha256([...new Set(packs.map((path) => path.replace(/\.\d+\.zst$/, '.zst')))].join('\n')).slice(0, 16);
 const version = sha256(JSON.stringify([page, files, headers, packed, worker])).slice(0, 16);
 const marked = page.replace('<meta name="version" content="">', `<meta name="version" content="${version}" data-packs="${packed}">`);
 if (marked === page) throw new Error('index.html has no place for its version');

@@ -9,7 +9,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, cpSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -158,7 +158,7 @@ await part('use', async (it) => {
   await check('Prove says plainly that it isn’t there yet', async () => {
     await open(page, 'Halfway');
     assert.equal(await prove(page), 'failed');
-    assert.match(await page.locator('#pane-proof').innerText(), /The prover isn’t all on this device yet\s+The rest of it couldn’t be downloaded/);
+    assert.match(await page.locator('#pane-proof').innerText(), /Connection lost\s+0 of 141 MB\s+(?:You’re offline\. )?Press Retry once you’re connected\.\s+Retry/);
     await shot(page, 'offline-no-prover');
     await menu(page);
     await untilRows(page, /^Needs \d+ MB, takes 1\.[38] GB$/);
@@ -249,8 +249,8 @@ await part('prove', async (it) => {
     await page.click('#check-library');
     await proofEnds(page);
     assert.deepEqual([await page.evaluate(() => document.body.dataset.proof), await whole(page)], ['proved', 'failed']);
-    assert.match(await page.locator('#whole').innerText(), /The library’s proofs aren’t all on this device yet[^]*Your code is still proved/);
-    assert(await page.locator('#check-library').isVisible());
+    assert.match(await page.locator('#whole').innerText(), /Connection lost\s+0 of 149 MB\s+(?:You’re offline\. )?Press Retry once you’re connected\. Your code is still proved\.\s+Retry/);
+    assert(await page.locator('#whole-retry').isVisible());
     await shot(page, 'library-offline');
   });
   await it.on();
@@ -302,8 +302,9 @@ await part('prove', async (it) => {
 function build(name, change) {
   const folder = join(temporary, name);
   cpSync(PAGE, folder, { recursive: true, preserveTimestamps: true, filter: (path) => !path.endsWith('.zst') });
-  for (const { name: piece } of JSON.parse(readFileSync(join(PAGE, 'engine/prover-wasm/dist/prover.json'), 'utf8')).chunks) {
-    try { linkSync(join(PAGE, 'engine/prover-wasm/dist', piece), join(folder, 'engine/prover-wasm/dist', piece)); } catch { cpSync(join(PAGE, 'engine/prover-wasm/dist', piece), join(folder, 'engine/prover-wasm/dist', piece)); }
+  const pieces = 'engine/prover-wasm/dist';
+  for (const piece of readdirSync(join(PAGE, pieces)).filter((name) => name.endsWith('.zst'))) {
+    try { linkSync(join(PAGE, pieces, piece), join(folder, pieces, piece)); } catch { cpSync(join(PAGE, pieces, piece), join(folder, pieces, piece)); }
   }
   change(folder);
   execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/offline.mjs', import.meta.url)), folder]);
@@ -429,7 +430,8 @@ await part('button', async (it) => {
     await page.focus('#check-update');
     await page.keyboard.press('Enter');
     await says(page, wanted);
-    assert.equal(await page.evaluate(() => document.activeElement.id), wanted.startsWith(READY) ? 'update-now' : 'check-update');
+    const next = wanted.startsWith(READY) ? 'update-now' : 'check-update';
+    await page.waitForFunction((id) => document.activeElement.id === id, next, { timeout: 5000 }).catch(() => assert.fail(`the focus isn’t on ${next}`));
   }
 
   await check('the newest version already: it says so, and asked the site only for its list', async () => {
@@ -594,7 +596,7 @@ await part('cleared', async (it) => {
     await it.off();
     await page.reload();
     await page.waitForFunction(() => document.body.dataset.state === 'unavailable');
-    assert.match(await page.locator('#pane-output').innerText(), /The compiler didn’t load\s+Check your connection, then try again\. Your code is still here/);
+    assert.match(await page.locator('#pane-output').innerText(), /The compiler didn’t load\s+Check your connection, then press Retry\. Your code is still here/);
     await it.on();
     await page.reload();
     await isReady(page);

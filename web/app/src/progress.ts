@@ -12,6 +12,8 @@ const MB = 1e6;
 export interface Progress {
   show: (done: number, total: number) => void;
   work: () => void;
+  /** Stays where it is, and nothing moves in it, until `show` or `work`. */
+  pause: () => void;
   hide: () => void;
 }
 
@@ -59,7 +61,7 @@ export function createProgress(place: HTMLElement): Progress {
   return {
     show(done, total) {
       const first = place.hidden || place.classList.contains('works');
-      place.classList.remove('works');
+      place.classList.remove('works', 'paused');
       bar.setAttribute('aria-label', 'Download');
       arrived = Math.min(Math.max(0, done), total);
       all = total;
@@ -80,14 +82,18 @@ export function createProgress(place: HTMLElement): Progress {
       }
     },
     work() {
-      if (!place.hidden && place.classList.contains('works')) return;
+      if (!place.hidden && place.classList.contains('works') && !place.classList.contains('paused')) return;
       rest();
+      place.classList.remove('paused');
       place.classList.add('works');
       place.hidden = false;
       bar.setAttribute('aria-label', 'At work');
       bar.removeAttribute('aria-valuenow');
       fill.style.width = '';
       count.textContent = '';
+    },
+    pause() {
+      if (!place.hidden) place.classList.add('paused');
     },
     hide() {
       if (place.hidden) return;

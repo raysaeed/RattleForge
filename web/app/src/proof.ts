@@ -13,13 +13,14 @@ import { MAIN, withCode } from './editor.ts';
 import { createProgress } from './progress.ts';
 import type { ProofReport } from './proof-report.ts';
 import { needs, type Need } from './needs.ts';
-import { PRIVATE, SPACE, getProver, lacksRoom, missing, removeProver, toDownload, type ProofResult, type ProofStage } from './prover.ts';
+import { unlessCanceled } from './patient.ts';
+import { PRIVATE, SPACE, getProver, lacksRoom, missing, removeProver, toDownload, watchLine, type ProofResult, type ProofStage } from './prover.ts';
 import { readRefusal, startInvariants, type Reason } from './refusal.ts';
 import * as store from './store.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-/** A proof that takes longer is stopped. */
+/** A proof that takes longer is stopped. What comes before it, such as the download, may take as long as it needs. */
 const TIME_LIMIT = 8 * 60_000;
 /** What a proof takes, in the words of the page. */
 const MEMORY = '2 GB';
@@ -93,6 +94,10 @@ export function createProof(options: ProofOptions) {
   let anyway = false;
   /** What Prove says where it has nothing to do. */
   let again = '';
+  /** The part whose download ended without a connection, and waits for Retry. */
+  let cut: 'own' | 'library' | null = null;
+  /** What was last known to be kept of each download, in bytes. A bar that comes back goes on from there. */
+  const saved: Record<'own' | 'library', { done: number; total: number } | null> = { own: null, library: null };
   /** The same for the parts that there may be too little disk space for. */
   const warned = new Set<'own' | 'library'>();
   /** Set while the library code is checked. An edit ends that, as its answer would be about a text that is gone. */
@@ -114,10 +119,17 @@ export function createProof(options: ProofOptions) {
     // (a download shows its own bar: see downloading)
     for (const [bar, { state }] of [[bars.own, own], [bars.library, whole]] as const) {
       if (state === 'work') bar.work();
-      else if (state !== 'load') bar.hide();
+      else if (state !== 'load' && !(cut && bar === bars[cut])) bar.hide();
     }
     const { dataset } = document.body;
     dataset.proof = stale ? 'stale' : own.state;
+    if (cut) dataset.cut = cut;
+    else delete dataset.cut;
+    // (where only the download failed, the prover hasn't said anything)
+    $('proof-words').querySelector('summary')!.textContent = cut === 'own' ? 'Technical details' : 'The prover’s own words';
+    $('whole-words').querySelector('summary')!.textContent = cut === 'library' ? 'Technical details' : 'The prover’s own words';
+    $('proof-retry').hidden = cut !== 'own';
+    $('whole-retry').hidden = cut !== 'library';
     // (what still runs shows that it does)
     dataset.whole = stale && !running && whole.state !== 'none' ? 'stale' : whole.state;
     put('proof', stale ? { state: 'stale', status: 'Changed since the last proof', detail: `What’s below is about the text before your change. Press Prove to check it again.` } : own);
@@ -128,7 +140,7 @@ export function createProof(options: ProofOptions) {
     $('cancel-proof').hidden = !running;
     const passed = !stale && whole.state === 'passed', proved = !stale && own.state === 'proved';
     // The library code can only be checked with the proof that was just made. A refusal is final, so that isn't asked twice.
-    $('library').hidden = !!running || stale || !theorem || whole.state === 'refused';
+    $('library').hidden = !!running || cut === 'library' || stale || !theorem || whole.state === 'refused';
     $('library-trust').hidden = $('library-note').hidden = passed;
     const check = $<HTMLButtonElement>('check-library');
     check.hidden = librarySize === null && !passed;
@@ -159,6 +171,7 @@ export function createProof(options: ProofOptions) {
     found.wholeSeconds = null;
     whole = { state: 'none', status: '', detail: '' };
     $('whole-words').hidden = true;
+    if (cut === 'library') cut = null;
   }
 
   function clear() {
@@ -167,6 +180,7 @@ export function createProof(options: ProofOptions) {
     about = null;
     theorem = null;
     again = '';
+    cut = null;
     found = { contracts: null, reasons: [], ownSeconds: null, wholeSeconds: null };
     stale = false;
     clearWhole();
@@ -301,32 +315,56 @@ export function createProof(options: ProofOptions) {
   }
 
   /** Shows how far a download is, and gives what to say of it. */
-  function downloading(part: 'own' | 'library', done: number, total: number): string {
+  function downloading(part: 'own' | 'library', done: number, total: number, lost = false): string {
     document.body.style.setProperty('--loaded', String(done / total));
+    saved[part] = { done, total };
     if (done < total) bars[part].show(done, total);
     else bars[part].work();
+    if (lost) {
+      bars[part].pause();
+      return `${amount(part)} is saved, and it goes on from there.`;
+    }
     return done < total ? `It takes ${SPACE[part]} of space, and is only needed the first time.` : 'The download is done. Now it’s being made ready.';
   }
 
-  /** Runs one part of the work, and stops it if it takes too long. */
-  async function limited(current: AbortController, work: (signal: AbortSignal) => Promise<ProofResult>): Promise<ProofResult & { late: boolean }> {
+  /** Rounded down, as the bar does. */
+  const amount = (part: 'own' | 'library') => (saved[part] ? `${Math.floor(saved[part].done / 1e6)} of ${megabytes(saved[part].total)} MB` : '');
+  const TRYING = 'Connection lost. Trying again…';
+
+  /** A download that ended without a connection, after some tries. The bar stays, with what is saved. */
+  function cutOff(part: 'own' | 'library', message: string): [string, string] {
+    cut = part;
+    if (saved[part]) bars[part].show(saved[part].done, saved[part].total);
+    else bars[part].hide();
+    bars[part].pause();
+    const words = $(part === 'own' ? 'proof-words' : 'whole-words');
+    words.hidden = false;
+    $(part === 'own' ? 'proof-text' : 'whole-text').textContent = message;
+    const goesOn = saved[part]?.done ? `${amount(part)} is saved, and Retry goes on from there.` : 'Press Retry once you’re connected.';
+    if (/ is damaged$/.test(message)) return ['The download arrived damaged', goesOn];
+    if (/^can't load \S+: \d+$/.test(message)) return ['The download stopped', `The site didn’t send one of the files. ${goesOn}`];
+    return ['Connection lost', `${navigator.onLine ? '' : 'You’re offline. '}${goesOn}`];
+  }
+
+  /** Runs one part of the work, and stops it if the proof takes too long. `begin` says that the download is behind it. */
+  async function limited(current: AbortController, work: (signal: AbortSignal, begin: () => void) => Promise<ProofResult>): Promise<ProofResult & { late: boolean }> {
     const part = new AbortController();
     let late = false;
-    const limit = window.setTimeout(() => { late = true; part.abort(); }, TIME_LIMIT);
+    let limit = 0;
+    const begin = () => { limit ||= window.setTimeout(() => { late = true; part.abort(); }, TIME_LIMIT); };
     const stop = () => part.abort();
     current.signal.addEventListener('abort', stop);
     if (current.signal.aborted) part.abort();
-    try { return { ...await work(part.signal), late }; } finally {
+    try { return { ...await work(part.signal, begin), late }; } finally {
       clearTimeout(limit);
       clearInterval(clock);
       current.signal.removeEventListener('abort', stop);
     }
   }
 
-  const WHY: Record<'disk' | 'memory' | 'network' | '', [string, string]> = {
+  const WHY: Record<'disk' | 'memory' | '', [string, string]> = {
     disk: ['There isn’t enough disk space', `Prove needs ${SPACE.own} of free space. ${PRIVATE} Otherwise, make room, then try again.`],
     memory: ['The prover ran out of memory', 'Close other tabs and apps, then try again. This says nothing about your program.'],
-    network: ['The prover isn’t all on this device yet', 'The rest of it couldn’t be downloaded. Check your connection, then try again. It goes on where it stopped, and once it’s here, Prove needs no internet.'],
     '': ['The prover stopped working', 'This says nothing about your program. Close other tabs, then try again.'],
   };
 
@@ -334,31 +372,44 @@ export function createProof(options: ProofOptions) {
   async function proveOwn(current: AbortController, now: Text, contracts: Contracts): Promise<boolean> {
     own = { state: 'load', status: 'Getting the prover ready', detail: '' };
     render();
-    bars.own.work();
-    document.body.style.setProperty('--loaded', '0');
+    if (saved.own && saved.own.done < saved.own.total) bars.own.show(saved.own.done, saved.own.total);
+    else {
+      bars.own.work();
+      document.body.style.setProperty('--loaded', '0');
+    }
+    const onLost = (lost: boolean) => {
+      if (running !== current || own.state !== 'load') return;
+      if (lost) bars.own.pause();
+      own = { ...own, status: lost ? TRYING : 'Getting the prover ready' };
+      render();
+    };
+    const unwatch = watchLine(onLost);
     let result: (ProofResult & { late: boolean }) | null = null;
-    let problem = '';
+    let problem = '', connection = false;
     let need: Need | null = null;
     try {
-      const lacks = await missing();
-      const short = lacks.length || warned.has('own') ? '' : await lacksRoom('own');
+      const lacks = await unlessCanceled(current.signal, missing());
+      const short = lacks.length || warned.has('own') ? '' : await unlessCanceled(current.signal, lacksRoom('own'));
       if (running !== current) return false;
       if (short) return tooLittleRoom(short);
       if (lacks.length) {
         console.info(`This browser lacks ${lacks.join(', ')}.`);
         need = needs('own');
       } else {
-        const prover = await getProver();
-        result = await limited(current, (signal) => prover.prove({ [MAIN]: now.text, ...now.files }, {
+        const prover = await unlessCanceled(current.signal, getProver());
+        result = await limited(current, (signal, begin) => prover.prove({ [MAIN]: now.text, ...now.files }, {
           signal,
-          onDownload(done, total) {
+          onLost,
+          onDownload(done, total, lost) {
             if (running !== current) return;
-            const detail = downloading('own', done, total);
-            if (detail === own.detail) return;
-            own = { state: 'load', status: done < total ? 'Downloading the prover' : 'Getting the prover ready', detail };
+            const detail = downloading('own', done, total, lost);
+            const status = lost ? TRYING : done < total ? 'Downloading the prover' : 'Getting the prover ready';
+            if (detail === own.detail && status === own.status) return;
+            own = { state: 'load', status, detail };
             render();
           },
           onStage(stage) {
+            if (stage !== 'load') begin();
             if (running !== current || stage === 'load') return;
             own = { state: 'work', status: PROVING.own, detail: own.detail };
             if (stage === 'theorem') count((detail) => { own.detail = detail; render(); }, 'Most programs take 10 to 60 seconds.', 'You can keep working.');
@@ -367,24 +418,30 @@ export function createProof(options: ProofOptions) {
         }));
       }
     } catch (error) {
-      console.error(error);
-      problem = 'The prover didn’t load. Check your connection, then try again.';
-    }
+      if (!current.signal.aborted) console.error(error);
+      connection = error instanceof TypeError;
+      problem = error instanceof Error ? error.message : String(error);
+    } finally { unwatch(); }
     // If another program was opened meanwhile, this isn't about it.
     if (running !== current) return false;
     found.contracts = contracts;
     if (result?.times.theorem !== undefined) found.ownSeconds = Math.round((result.times.theorem + (result.times.typing ?? 0)) / 1000);
 
     if (need) settle('failed', null, need.title, `${need.how} Run works without it.`);
+    else if (current.signal.aborted && !result) settle('stopped', null, 'Canceled', 'Nothing was proved.');
+    else if (!result && connection) settle('failed', null, ...cutOff('own', problem));
     else if (!result) settle('failed', null, 'The prover didn’t start', problem);
     else if (result.outcome === 'stopped') {
-      if (result.late) settle('failed', now, 'Stopped after 8 minutes', 'This says nothing about your program. Smaller functions are faster to prove.');
+      if (result.late) settle('failed', now, 'The proof took over 8 minutes, so it was stopped', 'This says nothing about your program. Press Prove to try again, or split it into smaller functions, which are faster to prove.');
       else settle('stopped', null, 'Canceled', 'Nothing was proved.');
     } else if (result.outcome === 'broke') {
       console.error(result.message);
-      settle('failed', null, ...WHY[result.kind === 'axioms' ? '' : result.kind]);
-      $('proof-words').hidden = false;
-      $('proof-text').textContent = result.message;
+      if (result.kind === 'network') settle('failed', null, ...cutOff('own', result.message));
+      else {
+        settle('failed', null, ...WHY[result.kind === 'axioms' ? '' : result.kind]);
+        $('proof-words').hidden = false;
+        $('proof-text').textContent = result.message;
+      }
     } else if (result.outcome === 'refused') refused(now, result, contracts);
     else {
       theorem = result.theorem;
@@ -427,33 +484,47 @@ export function createProof(options: ProofOptions) {
     const proved = own.state === 'proved';
     const stands = proved ? 'Your code is still proved.' : 'What’s above still stands.';
     document.body.style.setProperty('--loaded', '0');
+    cut = null;
     say('load', 'Getting the library check ready');
-    bars.library.work();
+    if (saved.library && saved.library.done < saved.library.total) bars.library.show(saved.library.done, saved.library.total);
+    else bars.library.work();
+    const onLost = (lost: boolean) => {
+      if (running !== current || whole.state !== 'load') return;
+      if (lost) bars.library.pause();
+      say('load', lost ? TRYING : 'Getting the library check ready', whole.detail);
+    };
+    const unwatch = watchLine(onLost);
     if (goesOn) $('whole').scrollIntoView({ block: 'nearest' });
     let result: (ProofResult & { late: boolean }) | null = null;
     let lacks: string[] = [];
-    let short = '';
+    let short = '', problem = '';
     try {
-      lacks = await missing('whole');
+      lacks = await unlessCanceled(current.signal, missing('whole'));
       if (!lacks.length && !warned.has('library')) short = await lacksRoom('library');
       if (!lacks.length && !short) {
-        const prover = await getProver();
+        const prover = await unlessCanceled(current.signal, getProver());
         // (the prover counts its first part too, which is here already)
-        const { own: { total: first } } = await prover.held();
-        result = await limited(current, (signal) => prover.verify(theorem!, {
+        const { own: { total: first } } = await unlessCanceled(current.signal, prover.held());
+        result = await limited(current, (signal, begin) => prover.verify(theorem!, {
           signal,
-          onDownload(done, total) {
+          onLost,
+          onDownload(done, total, lost) {
             if (running !== current) return;
-            const detail = downloading('library', done - first, total - first);
-            if (detail !== whole.detail) say('load', done < total ? 'Downloading the library’s proofs' : 'Getting the library check ready', detail);
+            const detail = downloading('library', done - first, total - first, lost);
+            const status = lost ? TRYING : done < total ? 'Downloading the library’s proofs' : 'Getting the library check ready';
+            if (detail !== whole.detail || status !== whole.status) say('load', status, detail);
           },
           onStage(stage: ProofStage) {
+            if (stage !== 'load') begin();
             if (running !== current || stage !== 'verdict') return;
             count((detail) => say('work', PROVING.library, detail), 'Most programs take 10 to 60 seconds.', 'A change to your code ends it.');
           },
         }));
       }
-    } catch (error) { console.error(error); }
+    } catch (error) {
+      if (!current.signal.aborted) console.error(error);
+      if (error instanceof TypeError) problem = error.message;
+    } finally { unwatch(); }
     if (running !== current) return;
 
     const words = (text: string) => {
@@ -467,9 +538,12 @@ export function createProof(options: ProofOptions) {
     } else if (short) {
       warned.add('library');
       say('failed', 'There may not be enough disk space', `${short} Press the button again to try anyway. ${stands}`);
-    } else if (!result) say('failed', 'The library check didn’t start', `Check your connection, then try again. ${stands}`);
-    else if (result.outcome === 'stopped') {
-      if (result.late) say('failed', 'The library check didn’t finish', `It was stopped after 8 minutes, which says nothing about your program. ${stands}`);
+    } else if (problem || result?.outcome === 'broke' && result.kind === 'network') {
+      const [title, detail] = cutOff('library', problem || result!.message);
+      say('failed', title, `${detail} ${stands}`);
+    } else if (!result && !current.signal.aborted) say('failed', 'The library check didn’t start', `Press the button to try again. ${stands}`);
+    else if (!result || result.outcome === 'stopped') {
+      if (result?.late) say('failed', 'The library check took over 8 minutes, so it was stopped', `This says nothing about your program. Press Prove to try it again. ${stands}`);
       else if (stale) say('stopped', 'The library check was stopped', 'You changed your code, and this was about the text before that. Press Prove to start again.');
       else say('stopped', 'The library check was canceled', stands);
     } else if (result.outcome === 'broke') {
@@ -477,10 +551,9 @@ export function createProof(options: ProofOptions) {
       const why = {
         disk: `It needs ${SPACE.library} more disk space. ${PRIVATE} Otherwise, make room, then try again.`,
         memory: 'It ran out of memory. Close other tabs and apps, then try again.',
-        network: 'The library’s proofs aren’t all on this device yet, and the rest couldn’t be downloaded. Check your connection, then try again. It goes on where it stopped.',
         axioms: 'Something that it rests on has no proof. The prover’s own words below say what.',
         '': 'The prover stopped working. Close other tabs, then try again.',
-      }[result.kind];
+      }[result.kind as Exclude<ProofResult['kind'], 'network'>];
       say('failed', 'The library check didn’t finish', `${why} ${stands}`);
       words(result.text || result.message);
     } else if (result.outcome === 'refused') {
@@ -555,7 +628,7 @@ export function createProof(options: ProofOptions) {
     const fromLibrary = document.activeElement === $('check-library');
     const current = (running = new AbortController());
     store.write(UNFINISHED, 'own');
-    if (fromLibrary || document.activeElement === $('prove')) {
+    if (fromLibrary || [$('prove'), $('proof-retry'), $('whole-retry')].includes(document.activeElement as HTMLElement)) {
       // The button that was pressed goes away now, and a keyboard would lose its place.
       render();
       $('cancel-proof').focus();
@@ -580,6 +653,15 @@ export function createProof(options: ProofOptions) {
   }
 
   $('prove').onclick = press;
+  /** Goes on with what the lost connection ended. */
+  function retry() {
+    if (running || !cut) return;
+    if (cut === 'library') void prove('both');
+    else void press();
+  }
+  $('proof-retry').onclick = $('whole-retry').onclick = retry;
+  // Whoever waits for the line needn't press anything once it's back.
+  addEventListener('online', retry);
   $('ask-library-go').onclick = () => {
     $('ask-library').hidePopover(); // (the focus goes back to where it was)
     if (isAccepted()) void prove('both');
@@ -598,6 +680,7 @@ export function createProof(options: ProofOptions) {
     try {
       if (running) throw new Error('a proof runs');
       await removeProver();
+      saved.own = saved.library = null;
       said.textContent = 'Removed. The next proof downloads it again.';
     } catch { said.textContent = 'It’s in use. Cancel the proof, or close RattleForge’s other tabs.'; }
   };
