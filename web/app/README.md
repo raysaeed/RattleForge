@@ -28,6 +28,7 @@ Prove does the first. Then "Check the library code too" offers the second, which
 | `src/lessons.ts` | What the five lessons say, their programs, and what ends each step |
 | `src/lesson-panel.ts`, `src/lessons.css` | Shows them above the code, and keeps the reader's place |
 | `src/welcome.ts`, `src/welcome.css` | What a newcomer reads first, in a popup |
+| `src/guard.js`, `scripts/guard.mjs` | What runs if the app doesn't: a file that it starts with is missing. One reload by itself, then a message. It is inside the page |
 | `src/engine.ts` | The one place that knows the compiler, `../../tools/browser-run` |
 | `src/offline.ts`, `sw.js` | What works with no internet, newer versions, and installing |
 | `src/touch.ts` | Whether this is a phone or a tablet, where keyboard shortcuts are of no use |
@@ -59,6 +60,7 @@ CHROME=path/to/chrome npm run test:picture     # the picture of a proof: when it
 CHROME=path/to/chrome npm run test:lessons      # every step of every lesson, with the page's own Run and Prove
 CHROME=path/to/chrome npm run test:welcome      # the first visit, at every size, and that nobody else sees its welcome
 CHROME=path/to/chrome npm run test:offline      # with the site gone, and from one version to the next
+CHROME=path/to/chrome npm run test:start        # with a file missing that the page starts with, and never more than one reload by itself
 npm run windows                                 # to release/RattleForge-windows.zip
 npm run preview -- FOLDER                       # what the branch rattleforge-preview holds
 npm run launch -- FOLDER [--github]             # the real site's folder; --github links the code and a new issue, once anyone can open them
@@ -93,6 +95,7 @@ A step ends only when Run or Prove gave the wanted answer for the text in the ed
 - **The prover** keeps its own files, below. A visitor gets them with the first proof, or with "Make Prove work offline" in the menu, which proves nothing. The library's proofs are a choice of their own there, once Prove is ready. What is large and only for the prover has to be a `.zst` with its hash in its name.
 - **A newer version** is fetched beside the one in use and offered. It takes over when the reader presses Update, when all of the page's tabs were closed, or as the page opens again, unless it needs another prover than the one on the disk. Programs are in `localStorage` and aren't touched.
 - **What is lost** (a browser may clear all of a site when the disk is full) is fetched again online. Offline, the menu says that it's gone.
+- **A start with files missing** ends in `src/guard.js`. If the worker gave the page, what it keeps is dropped before the reload, so a kept copy that lost its code can't stay stuck. Without a connection, nothing is dropped and nothing reloads.
 - `npm run dev` has none of this.
 
 ## The prover in the page

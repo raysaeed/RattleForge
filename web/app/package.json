@@ -22,6 +22,7 @@
     "test:lessons": "node tests/lessons.mjs",
     "test:welcome": "node tests/welcome.mjs",
     "test:offline": "node tests/offline.mjs",
+    "test:start": "node tests/start.mjs",
     "test:launch": "node tests/launch.mjs"
   },
   "dependencies": {

@@ -3,6 +3,7 @@
 
 import { defineConfig } from 'vite';
 import { version } from './package.json';
+import { withGuard } from './scripts/guard.mjs';
 
 // Programs run on shared memory, which browsers allow only on pages served with these two. The copies
 // for real hosting are in public/_headers and windows/serve.ps1.
@@ -12,8 +13,11 @@ const headers = {
 };
 
 export default defineConfig({
-  // About shows the version of package.json, which is the only place to raise it.
-  plugins: [{ name: 'version', transformIndexHtml: { order: 'pre', handler: (html) => html.replace('%VERSION%', version) } }],
+  plugins: [
+    // About shows the version of package.json, which is the only place to raise it.
+    { name: 'version', transformIndexHtml: { order: 'pre', handler: (html) => html.replace('%VERSION%', version) } },
+    { name: 'guard', transformIndexHtml: { order: 'post', handler: withGuard } },
+  ],
   // Relative, so the page works at any address and inside a desktop app.
   base: './',
   server: { headers, fs: { allow: ['../..'] } },
