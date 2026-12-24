@@ -1,0 +1,19 @@
+{
+  "id": "rattleforge",
+  "name": "RattleForge",
+  "short_name": "RattleForge",
+  "description": "Write, run and prove Rattle programs in your browser.",
+  "lang": "en",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#120d24",
+  "theme_color": "#120d24",
+  "categories": ["developer", "education"],
+  "icons": [
+    { "src": "icons/192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

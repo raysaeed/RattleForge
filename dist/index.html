@@ -1,0 +1,517 @@
+<!doctype html>
+<!-- Copyright 2026 RattleForge contributors. SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-YBK1IhnMz+jW4fDnYoGOGnSYSke1fjdV8nH8JHuHE4A='; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<title>RattleForge</title>
+<meta name="description" content="Write, run and prove Rattle programs in your browser.">
+<meta name="color-scheme" content="dark light">
+<meta name="version" content="2cd76d2503994d42" data-packs="a9341eadb318815c">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icons/apple-180.png">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<script>// Copyright 2026 RattleForge contributors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Runs if the app doesn't: when one of the files that the page starts with is missing or broken. That happens in the few
+// seconds in which a new version reaches some of the host's servers and not yet others
+// (https://developers.cloudflare.com/workers/versions-and-deployments/version-skew/), or when the connection drops.
+// The page then reloads by itself, once, and after that it shows a message with a button.
+//
+// vite.config.ts puts this inside index.html, so it is there whenever the page is. It uses only what old browsers know,
+// and none of the page's style, which may be what is missing. It stores nothing on the device: the browser itself knows
+// that a page was reloaded, and the mark on the tab's own history entry is for one that doesn't say so.
+(function () {
+  'use strict';
+  var box = null, title, words, button;
+  var SAVED = ' Programs you saved are still here.';
+  var MISSING = ['The app didn’t load', 'Some of its files didn’t arrive. If reloading doesn’t help, wait a minute or update your browser.' + SAVED];
+  var OFFLINE = ['You’re offline', 'The app needs the internet to load. Connect, then press Reload.' + SAVED];
+
+  /** src/main.ts sets this as it starts. */
+  function runs() { return !!(document.body && document.body.getAttribute('data-state')); }
+
+  function reloaded() {
+    try {
+      var visit = performance.getEntriesByType('navigation')[0];
+      return !visit || visit.type === 'reload' || !!(history.state && history.state.again);
+    } catch (error) { return true; }
+  }
+
+  function make(kind, style, parent) {
+    var it = document.createElement(kind);
+    it.style.cssText = style;
+    parent.appendChild(it);
+    return it;
+  }
+  /** Covers the page, whose buttons do nothing, so nothing can be typed that a reload would lose. */
+  function say(text, canReload) {
+    if (!box) {
+      box = make('div', 'position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(10,6,22,.82);color-scheme:dark;font:16px/1.5 Inter,system-ui,sans-serif', document.documentElement);
+      box.id = 'no-start';
+      var card = make('div', 'box-sizing:border-box;width:100%;max-width:400px;padding:24px;border:1px solid #453a63;border-radius:24px;background:#201936;color:#f4f0ff;text-align:center', box);
+      card.setAttribute('role', 'alert');
+      title = make('p', 'margin:0 0 8px;font-size:22px;font-weight:700;line-height:1.25', card);
+      words = make('p', 'margin:0;color:#c9c0e0', card);
+      button = make('button', 'min-height:48px;margin:20px 0 0;padding:0 32px;border:0;border-radius:24px;background:linear-gradient(90deg,#d42a83,#7c4dea);color:#fff;font:inherit;font-weight:700;cursor:pointer', card);
+      button.type = 'button';
+      button.textContent = 'Reload';
+      button.onclick = function () {
+        button.disabled = true;
+        site().then(function (there) {
+          if (there || navigator.onLine !== false) return again(there);
+          button.disabled = false;
+          say(OFFLINE, true);
+        });
+      };
+      cover();
+      document.addEventListener('DOMContentLoaded', cover);
+    }
+    title.textContent = text[0];
+    words.textContent = text[1];
+    button.style.display = canReload ? '' : 'none';
+    if (canReload) button.focus();
+  }
+  function cover() { if (document.body) document.body.setAttribute('inert', ''); }
+
+  /** Whether the site answers, and not the sign-in page of a public network. (sw.js never answers for itself.) */
+  function site() {
+    return new Promise(function (done) {
+      setTimeout(done, 8000, false);
+      fetch('./sw.js', { cache: 'no-store' }).then(function (it) { return it.text(); })
+        .then(function (text) { done(/^const BUILD = /m.test(text)); }, function () { done(false); });
+    });
+  }
+
+  /** If sw.js gave this page, what it keeps is what doesn't start. So all comes from the site, and is kept anew. */
+  function again(there) {
+    var kept = there && navigator.serviceWorker && navigator.serviceWorker.controller
+      ? navigator.serviceWorker.getRegistration('./').then(function (it) { return it && it.unregister(); }) : Promise.resolve();
+    kept.catch(function () {}).then(function () {
+      try { history.replaceState({ again: true }, ''); } catch (error) { /* the browser's own word has to do */ }
+      location.reload();
+    });
+  }
+
+  function fail() {
+    if (box) return;
+    if (navigator.onLine === false) return say(OFFLINE, true);
+    if (runs() || reloaded()) return say(MISSING, true);
+    say(['One moment', 'Loading the app again.'], false);
+    // The other servers need a moment too.
+    setTimeout(function () {
+      site().then(function (there) {
+        if (there) again(true);
+        else say(navigator.onLine === false ? OFFLINE : MISSING, true);
+      });
+    }, 1500);
+  }
+
+  addEventListener('error', function (event) {
+    var from = event.target;
+    if (from && (from.tagName === 'SCRIPT' || (from.tagName === 'LINK' && from.rel === 'stylesheet'))) fail();
+  }, true);
+  // (a script that came, but is cut short or is another version's)
+  addEventListener('load', function () { if (!runs()) fail(); });
+})();
+</script>
+<script src="./theme.js"></script>
+  <script type="module" crossorigin src="./assets/index-CXmnHXaI.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-Bu9YcpPi.css">
+<link rel="canonical" href="https://rattleforge.raysaeed.com/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="RattleForge">
+<meta property="og:url" content="https://rattleforge.raysaeed.com/">
+<meta property="og:title" content="RattleForge: write, run and prove Rattle code in your browser">
+<meta property="og:description" content="Free, and your code stays on your device. An independent project, in beta.">
+<meta property="og:image" content="https://rattleforge.raysaeed.com/link-preview.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The words “Write, run and prove Rattle code in your browser” beside a short function marked “Your code is proved”.">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body data-view="code">
+<div id="glow" aria-hidden="true"></div>
+
+<header>
+  <h1><span class="tile"><svg viewBox="0 0 20 30" aria-hidden="true"><use href="#rattle"/></svg></span><span class="word">RattleForge</span> <span class="beta">Beta</span></h1>
+  <button id="programs-button" class="pill" popovertarget="programs" aria-haspopup="dialog"><svg class="i yellow" aria-hidden="true"><use href="#i-grid"/></svg>Programs<svg class="i small" aria-hidden="true"><use href="#i-down"/></svg></button>
+  <button class="pill help-link" popovertarget="about-page" aria-haspopup="dialog">About</button>
+  <button class="pill help-link" popovertarget="how-page" aria-haspopup="dialog">How to use</button>
+  <span class="gap"></span>
+  <button id="share-button" class="pill" popovertarget="share" aria-haspopup="dialog"><svg class="i cyan" aria-hidden="true"><use href="#i-share"/></svg>Share</button>
+  <!-- On a phone it also has what the bar and the foot of the page have elsewhere, so there it's a menu. -->
+  <button id="more-button" class="pill" popovertarget="more" aria-haspopup="dialog"><svg class="i for-wide" aria-hidden="true"><use href="#i-gear"/></svg><span class="for-wide">Settings</span><svg class="i for-phone" aria-hidden="true"><use href="#i-menu"/></svg><span class="for-phone spoken">Menu</span></button>
+</header>
+
+<div id="top">
+  <div class="title">
+    <h2 id="title"></h2>
+    <p id="about"></p>
+    <button id="lessons-start" hidden></button>
+  </div>
+  <div id="file-buttons">
+    <button id="new-button" class="go second" aria-label="New program" title="New program"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span>New program</span></button>
+    <button id="open-file" class="go second" aria-label="Open a file" title="Open a program that was saved to a file"><svg class="i" aria-hidden="true"><use href="#i-open"/></svg><span>Open a file</span></button>
+    <button id="save-button" class="go second save-file" aria-label="Save to a file" title="Save your code, proof files and input to a file"><svg class="i" aria-hidden="true"><use href="#i-save"/></svg><span>Save to a file</span></button>
+    <input id="file-picker" type="file" aria-label="File to open" hidden>
+  </div>
+  <button id="run" class="go" disabled><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Run</span><kbd id="run-key"></kbd></button>
+  <button id="stop" class="go" hidden><svg class="i" aria-hidden="true"><use href="#i-stop"/></svg><span>Stop</span></button>
+  <button id="prove" class="go"><svg class="i checks" viewBox="0 0 28 20" aria-hidden="true"><path d="m2.500 10.800 4.200 4.200 8.300-9.800"/><path d="m14.300 13.300 1.700 1.700 8.300-9.800"/></svg><span>Prove</span><kbd id="prove-key"></kbd></button>
+  <button id="cancel-proof" class="go second" hidden><svg class="i" aria-hidden="true"><use href="#i-stop"/></svg><span>Cancel</span></button>
+</div>
+
+<main>
+  <section id="lesson" class="card" aria-label="Lesson" tabindex="-1" hidden>
+    <span class="tile" aria-hidden="true"><svg viewBox="0 0 20 30"><use href="#rattle"/></svg></span>
+    <div id="lesson-words">
+      <p id="lesson-text" aria-live="polite"></p>
+      <div class="acts">
+        <code id="lesson-code" hidden></code>
+        <button id="lesson-write" class="ghost" hidden>Write it for me</button>
+        <button id="lesson-read" class="ghost" hidden>Read the answer</button>
+        <button id="lesson-next" class="go" hidden><span id="lesson-next-name"></span></button>
+      </div>
+      <p id="lesson-note" aria-live="polite" hidden></p>
+    </div>
+    <div id="lesson-nav">
+      <div id="lesson-list" role="group" aria-label="Lessons"></div>
+      <button id="lesson-again" class="quiet" hidden>Start again</button>
+      <button id="lesson-leave" class="quiet">Leave</button>
+    </div>
+  </section>
+
+  <section id="code-card" class="card" aria-label="Code">
+    <div class="card-head">
+      <div id="files" role="group" aria-label="Files of this program"></div>
+      <button id="add-file" class="ghost" popovertarget="new-file" aria-haspopup="dialog" aria-label="Add a proof file"><svg class="i small" aria-hidden="true"><use href="#i-plus"/></svg><span>Proofs</span></button>
+      <button id="check" data-check="none"></button>
+    </div>
+    <div id="code"></div>
+    <div class="card-foot"><div id="compiler-wait" hidden>Compiler<div id="compiler-progress-too" hidden></div></div><span id="cursor"></span><span id="saved"></span><button id="keep" class="ghost" hidden>Save</button></div>
+  </section>
+
+  <div id="divider" role="separator" tabindex="0" aria-label="Width of the code" aria-orientation="vertical" aria-valuemin="30" aria-valuemax="72"><i></i></div>
+
+  <section id="results" class="card" aria-label="Results">
+    <div class="card-head">
+      <div class="tabs" role="tablist" aria-label="Results">
+        <button role="tab" id="tab-output" aria-controls="pane-output">Output</button>
+        <button role="tab" id="tab-proof" aria-controls="pane-proof">Proof</button>
+        <button role="tab" id="tab-mistakes" aria-controls="pane-mistakes">Mistakes<b id="mistake-count" hidden></b></button>
+        <button role="tab" id="tab-input" aria-controls="pane-input">Input<b id="input-size" hidden></b></button>
+      </div>
+      <button id="copy" class="ghost" hidden>Copy</button>
+    </div>
+
+    <div role="tabpanel" id="pane-output" aria-labelledby="tab-output">
+      <div id="state">
+        <span class="tile big" aria-hidden="true"><svg viewBox="0 0 20 30"><use href="#rattle"/></svg></span>
+        <div>
+          <p id="status" role="status"></p>
+          <div id="compiler-progress" hidden></div>
+          <p id="detail"></p>
+          <button id="retry" class="go" hidden>Retry</button>
+        </div>
+      </div>
+      <p id="unguarded" hidden><strong>The output may be wrong.</strong> This program doesn’t start with <code>#![dialect(Rust)]</code>, so overflows and out-of-range indexes aren’t caught while it runs. Press Prove to rule them out.</p>
+      <pre id="output" tabindex="0" aria-label="Output" hidden></pre>
+    </div>
+
+    <div role="tabpanel" id="pane-proof" aria-labelledby="tab-proof" hidden>
+      <div id="proof-state">
+        <span class="tile big" aria-hidden="true"><svg viewBox="0 0 20 30"><use href="#rattle"/></svg></span>
+        <div>
+          <p id="proof-status" role="status"></p>
+          <div id="proof-progress" hidden></div>
+          <p id="proof-detail"></p>
+          <button id="proof-retry" class="go retry" hidden>Retry</button>
+          <p id="proof-again" role="status"></p>
+        </div>
+      </div>
+      <div id="proof-body"></div>
+      <details id="proof-words" hidden><summary>The prover’s own words</summary><pre id="proof-text" tabindex="0"></pre></details>
+      <div id="library" hidden>
+        <p id="library-trust">This trusts that Rattle’s library code does what it says.<span id="library-hint"> For the second tick, press Prove again.</span></p>
+        <button id="check-library" class="go"><svg class="i small" aria-hidden="true"><use href="#i-whole"/></svg><span></span></button>
+        <span id="library-note"></span>
+      </div>
+      <section id="whole" aria-label="The library code" hidden>
+        <div id="whole-state">
+          <span class="tile big" aria-hidden="true"><svg viewBox="0 0 20 30"><use href="#rattle"/></svg></span>
+          <div>
+            <p id="whole-status" role="status"></p>
+            <div id="whole-progress" hidden></div>
+            <p id="whole-detail"></p>
+            <button id="whole-retry" class="go retry" hidden>Retry</button>
+          </div>
+        </div>
+        <details id="whole-words" hidden><summary>The prover’s own words</summary><pre id="whole-text" tabindex="0"></pre></details>
+      </section>
+      <details id="proof-more" hidden><summary>Learn more</summary><div id="proof-limits"></div></details>
+      <section id="picture" aria-labelledby="picture-title" hidden>
+        <canvas id="picture-canvas" role="img" width="1200" height="675"></canvas>
+        <div>
+          <h3 id="picture-title">Show it to others</h3>
+          <p>A picture for a post. Add a share link to it, so that others can prove your code themselves.</p>
+          <label id="picture-choice">Function <select id="picture-function"></select></label>
+          <div class="buttons">
+            <button id="save-picture" class="ghost">Save picture</button>
+            <button id="copy-picture" class="ghost">Copy picture</button>
+            <button id="picture-share" class="ghost" popovertarget="share" aria-haspopup="dialog">Share link</button>
+          </div>
+          <p id="picture-said" role="status"></p>
+        </div>
+      </section>
+    </div>
+
+    <div role="tabpanel" id="pane-mistakes" aria-labelledby="tab-mistakes" hidden>
+      <p id="no-mistakes"></p>
+      <ol id="mistakes"></ol>
+    </div>
+
+    <div role="tabpanel" id="pane-input" aria-labelledby="tab-input" hidden>
+      <label for="stdin">What your program reads while it runs. Fill it in before you press Run. Most programs don’t need it.</label>
+      <textarea id="stdin" spellcheck="false" placeholder="Nothing yet"></textarea>
+    </div>
+  </section>
+</main>
+
+<nav id="dock" aria-label="What to show">
+  <button id="show-code" aria-pressed="true">Code</button>
+  <button id="show-results" aria-pressed="false">Results</button>
+</nav>
+
+<footer>
+  <span id="copyright">© 2026 Ray Saeed. Open source under Apache 2.0.</span>
+  <span>RattleForge is an independent project, not made or endorsed by Anthropic.</span>
+  <span class="links"><button popovertarget="about-page" aria-haspopup="dialog">About</button> <a href="./privacy.html">Privacy and disclaimer</a> <a href="./licenses.html">Licenses</a> <a href="https://github.com/raysaeed/RattleForge" target="_blank" rel="noopener noreferrer">GitHub</a></span>
+</footer>
+
+<div id="programs" popover role="dialog" aria-label="Programs" tabindex="-1">
+  <div class="search"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input id="search" type="search" placeholder="What do you want to open?" aria-label="Search programs" autocomplete="off"><button id="new-program" class="go"><svg class="i small" aria-hidden="true"><use href="#i-plus"/></svg>New program</button></div>
+  <div id="own-section">
+    <h3>Your programs</h3>
+    <ul id="own-programs"></ul>
+  </div>
+  <p id="deleted" role="status"></p>
+  <div id="this-program">
+    <button id="reset-example" class="ghost">Put this example back as it was</button>
+  </div>
+  <ul id="lessons-row"></ul>
+  <section id="to-prove-section">
+    <h3>Try Prove on these</h3>
+    <ul id="to-prove"></ul>
+  </section>
+  <section id="examples-section">
+    <h3>More to run</h3>
+    <ul id="examples"></ul>
+  </section>
+  <p id="nothing-found" hidden>No program has that name.</p>
+</div>
+
+<div id="new-file" popover role="dialog" aria-label="Add a proof file">
+  <h3>Help the prover</h3>
+  <p>Many programs need none of these. They’re written in AnTT, the language of Rattle’s proofs.</p>
+  <ul id="file-kinds"></ul>
+</div>
+
+<div id="share" popover role="dialog" aria-labelledby="share-title">
+  <div id="share-ready">
+    <h3 id="share-title">Share this program</h3>
+    <div class="link"><input id="share-link" readonly aria-label="Link to this program"><button id="copy-link" class="go" aria-live="polite" autofocus>Copy link</button></div>
+    <p>Anyone with this link can see your code.</p>
+    <div id="share-notes"></div>
+    <details id="how-links">
+      <summary>How do links work?</summary>
+      <ul>
+        <li>Your code is inside the link. Nothing is uploaded.</li>
+        <li>The link is a snapshot. If you change your code, share a new link.</li>
+        <li>Links hold up to about 2,200 lines. For bigger code, use <button class="save-file">Save to a file</button> instead.</li>
+      </ul>
+    </details>
+  </div>
+  <div id="share-too-long" hidden>
+    <h3>Too long for a link</h3>
+    <p>The program is inside the link itself, and browsers don’t show links this long. Save it to a file and send that instead. Others open it with Open a file.</p>
+    <button class="go save-file">Save to a file</button>
+  </div>
+</div>
+
+<div id="remove-file" popover role="dialog" aria-labelledby="remove-title" aria-describedby="remove-detail">
+  <h3 id="remove-title"></h3>
+  <p id="remove-detail">What’s written in it goes too.</p>
+  <div class="row"><button class="ghost" popovertarget="remove-file" popovertargetaction="hide" autofocus>Keep it</button><button id="remove-go" class="ghost">Remove</button></div>
+</div>
+
+<div id="ask-library" popover role="dialog" aria-labelledby="ask-library-title" aria-describedby="ask-library-detail">
+  <h3 id="ask-library-title">Check the library too?</h3>
+  <p id="ask-library-detail"></p>
+  <div class="row"><button class="ghost" popovertarget="ask-library" popovertargetaction="hide" autofocus>Not now</button><button id="ask-library-go" class="go">Download and check</button></div>
+</div>
+
+<div id="link-trouble" popover role="dialog" aria-labelledby="link-title" aria-describedby="link-detail">
+  <h3 id="link-title"></h3>
+  <p id="link-detail"></p>
+  <button id="link-close" class="ghost" autofocus>OK</button>
+</div>
+
+<div id="more" popover role="dialog" aria-labelledby="settings-title">
+  <!-- On a phone, this takes the place of what stands at the foot of the page. -->
+  <section id="site">
+    <h2>RattleForge</h2>
+    <div class="row">
+      <button class="ghost" data-opens="about-page" aria-haspopup="dialog">About</button>
+      <button class="ghost" data-opens="how-page" aria-haspopup="dialog">How to use</button>
+      <a class="ghost" href="https://github.com/raysaeed/RattleForge" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a class="ghost" href="./privacy.html">Privacy and disclaimer</a>
+      <a class="ghost" href="./licenses.html">Licenses</a>
+    </div>
+    <p>An independent project, not made or endorsed by Anthropic. © 2026 Ray Saeed. Open source under Apache 2.0.</p>
+  </section>
+  <h2 id="settings-title">Settings</h2>
+  <h3>Offline</h3>
+  <dl id="offline">
+    <dt>Edit and run</dt><dd id="offline-run" role="status"></dd>
+    <dt>Prove</dt><dd id="offline-prove" role="status"></dd>
+    <dt id="offline-library-name" hidden>Library check</dt><dd id="offline-library" role="status" hidden></dd>
+  </dl>
+  <div id="offline-progress" hidden></div>
+  <p id="offline-note" hidden></p>
+  <div class="row">
+    <button id="get-prover" class="ghost" hidden>Make Prove work offline</button>
+    <button id="get-library" class="ghost" hidden>Make the library check work offline</button>
+    <button id="stop-prover" class="ghost" hidden>Cancel</button>
+    <button id="install" class="ghost" hidden>Install RattleForge</button>
+  </div>
+  <h3>Look</h3>
+  <div id="theme" role="radiogroup" aria-label="Look">
+    <label><input type="radio" name="theme" value="dark"><span>Dark</span></label>
+    <label><input type="radio" name="theme" value="light"><span>Light</span></label>
+    <label><input type="radio" name="theme" value="system"><span>Like this device</span></label>
+  </div>
+  <label class="switch"><input type="checkbox" id="live"><span>Find mistakes while I type</span></label>
+  <label class="switch"><input type="checkbox" id="always-library" aria-describedby="always-library-about"><span>Always check the library code too</span></label>
+  <p id="always-library-about">Prove then goes on to the library code that your program uses. That takes longer. The first time, it also downloads 149 MB and takes 1.8 GB of space.</p>
+  <h3>Keys</h3>
+  <dl id="keys"></dl>
+  <h3>Prover</h3>
+  <p>Prove takes 1.3 GB on this device’s disk once you’ve used it. The library check takes 1.8 GB more.</p>
+  <button id="remove-prover" class="ghost" hidden>Remove the prover</button>
+  <p id="removed" role="status" tabindex="-1"></p>
+  <div id="site-again">
+    <h3>About</h3>
+    <div class="row"><button class="ghost" data-opens="about-page" aria-haspopup="dialog">About RattleForge</button> <button class="ghost" data-opens="how-page" aria-haspopup="dialog">How to use</button></div>
+  </div>
+</div>
+
+<div id="welcome" popover role="dialog" aria-labelledby="welcome-title" tabindex="-1" autofocus>
+  <button id="welcome-close" class="quiet" aria-label="Close the welcome"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button>
+  <span class="tile big" aria-hidden="true"><svg viewBox="0 0 20 30"><use href="#rattle"/></svg></span>
+  <h2 id="welcome-title">Welcome to RattleForge</h2>
+  <p>RattleForge lets you use Rattle, Anthropic’s new programming language, right in your browser. It works on Windows, Mac and your phone. Proofs work best on a computer.</p>
+  <p>Run tries your code once. Prove checks that it keeps its promises for every input.</p>
+  <p>It’s free, your code stays private on your device, and it works offline once it’s set up.</p>
+  <div class="acts">
+    <button id="welcome-run" class="go"></button>
+    <button id="welcome-lessons" class="go second">Start the lessons</button>
+  </div>
+  <p id="welcome-note" class="note"></p>
+</div>
+
+<div id="how-page" popover role="dialog" aria-labelledby="how-title">
+  <button class="quiet" popovertarget="how-page" popovertargetaction="hide" aria-label="Close" autofocus><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button>
+  <h2 id="how-title">How to use</h2>
+  <ol>
+    <li><h3>Pick a program</h3><p>Open Programs and choose Halfway, or press New program and write your own. Click its name to change it.</p></li>
+    <li><h3>Press Run</h3><p>It tries your code once and shows what it prints.<span class="keys-only"> Or press <span data-keys="run">Ctrl+Enter</span>.</span></p></li>
+    <li><h3>Press Prove</h3><p>It checks that your code keeps its promises for every input. A promise is a line like <code>ensures { result ≤ price }</code>. The first time, Prove downloads 141 MB and takes 1.3 GB of space.<span class="keys-only"> Or press <span data-keys="prove">Alt+Enter</span>.</span></p></li>
+    <li><h3>Fix what it finds</h3><p>If something isn’t proved, you see the line and the reason. Change it, then press Prove again.</p></li>
+    <li><h3>Share it</h3><p>Press Share for a link. Anyone with this link can see your code. For bigger code or a backup, use Save to a file. The file holds your code, proof files and input. Open a file brings it all back, also on another device.</p></li>
+  </ol>
+  <p>Proofs work best on a computer. Prove needs Chrome or Edge 137, Firefox 134, Safari 27.3, or newer.</p>
+  <button id="how-lessons" class="go">Start the lessons</button>
+  <h3 id="signs-title">Signs in promises</h3>
+  <p class="long">A promise has some signs of its own, as in <code>ensures { a ≤ result × b ≤ result }</code>. Type the short form, then press Enter.</p>
+  <ul class="signs" aria-labelledby="signs-title">
+    <li><code>≤</code> <span>at most</span> <kbd>\le</kbd></li>
+    <li><code>≥</code> <span>at least</span> <kbd>\ge</kbd></li>
+    <li><code>≡</code> <span>equal, for <code>==</code></span> <kbd>\eq</kbd></li>
+    <li><code>≢</code> <span>not equal, for <code>!=</code></span> <kbd>\ne</kbd></li>
+    <li><code>×</code> <span>and, for <code>&amp;&amp;</code></span> <kbd>\and</kbd></li>
+    <li><code>⊎</code> <span>or, for <code>||</code></span> <kbd>\or</kbd></li>
+    <li><code>→</code> <span>if this, then that</span> <kbd>\to</kbd></li>
+    <li><code>¬</code> <span>not, for <code>!</code></span> <kbd>\not</kbd></li>
+  </ul>
+  <p>Numbers that can go below zero, such as <code>i32</code>, need <code>ℤ</code> after the sign: <code>≤ℤ</code>, <code>&lt;ℤ</code>, <code>+ℤ</code>. Beside them, <code>5</code> is written <code>pos 5</code>. Type <kbd>\int</kbd> for <code>ℤ</code>.</p>
+  <h3>What are the tabs?</h3>
+  <ul>
+    <li><b>Program:</b> your code and its promises. Run uses only this one.</li>
+    <li><b>Specs:</b> definitions of your own that your promises can use.</li>
+    <li><b>Invariants:</b> what is true each time a loop starts a turn.</li>
+    <li><b>Proofs:</b> steps that you prove by hand when the prover gets stuck.</li>
+    <li><b>Input:</b> what your program reads while it runs. Fill it in before you press Run. Most programs don’t need it.</li>
+  </ul>
+  <p>In the editor, promises are in slanted yellow until they’re proved, then in green. Any change makes them yellow again.</p>
+  <p>Many programs only need Program. The + button above your code adds Specs, Invariants and Proofs, and the x on a tab removes it.</p>
+</div>
+
+<div id="about-page" popover role="dialog" aria-labelledby="about-title">
+  <button class="quiet" popovertarget="about-page" popovertargetaction="hide" aria-label="Close" autofocus><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button>
+  <h2 id="about-title">About RattleForge</h2>
+  <h3>What is this?</h3>
+  <p>A free place to write, run and prove Rattle code in your browser. Rattle is Anthropic’s new programming language. <a id="to-rattle" href="https://github.com/anthropics/rattle" target="_blank" rel="noopener noreferrer">See Rattle on GitHub</a>.</p>
+  <h3>What does Prove do?</h3>
+  <p>Run tries your code once. Prove checks that your code keeps its promises for every input.</p>
+  <h3>Is my code private?</h3>
+  <p>Yes. It stays on your device unless you share it.</p>
+  <h3>Is it finished?</h3>
+  <p>No, it’s a beta, and Rattle is a research preview, so expect some bugs.</p>
+  <h3>Who made it?</h3>
+  <p><a href="https://raysaeed.com" target="_blank" rel="noopener">Ray Saeed</a>, with Claude and Neon, and tested with Hermes. It isn’t made or endorsed by Anthropic.</p>
+  <p id="reach" class="links"><a href="https://x.com/RaySaeedTech" target="_blank" rel="noopener noreferrer">Follow me on X</a> <a id="report-bug" href="https://github.com/raysaeed/RattleForge/issues/new" target="_blank" rel="noopener noreferrer">Report a bug</a></p>
+  <div id="version" data-build="ae9e84c 2026-12-24">
+    <p>Version 0.1.0 (beta) <small>Build ae9e84c, December 24, 2026</small></p>
+    <button id="check-update" class="ghost" hidden>Check for updates</button><button id="update-now" class="go" hidden>Update now</button>
+    <p id="update-said" role="status"></p>
+  </div>
+  <p>© 2026 Ray Saeed. Open source under Apache 2.0.</p>
+  <p class="links"><a href="./privacy.html">Privacy and disclaimer</a> <a href="./licenses.html">Licenses</a> <a href="https://github.com/raysaeed/RattleForge" target="_blank" rel="noopener noreferrer">GitHub</a></p>
+</div>
+
+<div id="update" role="status" hidden><p>A newer RattleForge is ready.<span></span></p><button class="ghost">Later</button><button class="go">Update</button></div>
+<div id="toast" role="status" hidden><span></span><button>Undo</button></div>
+
+<svg hidden>
+  <!-- A rattle, from its tip down. While something loads, the segments fill one by one. -->
+  <symbol id="rattle" viewBox="0 0 20 30">
+    <path class="s5" d="M7.600 4.400C7.600 1.800 8.400.8 10 .8s2.400 1 2.400 3.600z"/>
+    <path class="s4" d="M6.200 5.700h7.600c1.200 0 1.600 3.900 0 3.900H6.200c-1.600 0-1.200-3.900 0-3.900z"/>
+    <path class="s3" d="M5 10.900h10c1.500 0 2 4.500 0 4.500H5c-2 0-1.500-4.500 0-4.500z"/>
+    <path class="s2" d="M3.900 16.700h12.200c1.800 0 2.300 5.100 0 5.100H3.900c-2.300 0-1.800-5.100 0-5.100z"/>
+    <path class="s1" d="M2.900 23.100h14.200c2 0 2.500 6 0 6H2.900c-2.500 0-2-6 0-6z"/>
+  </symbol>
+  <symbol id="i-grid" viewBox="0 0 20 20"><rect x="3" y="3" width="5.500" height="5.500" rx="1.200"/><rect x="11.500" y="3" width="5.500" height="5.500" rx="1.200"/><rect x="3" y="11.500" width="5.500" height="5.500" rx="1.200"/><rect x="11.500" y="11.500" width="5.500" height="5.500" rx="1.200"/></symbol>
+  <symbol id="i-bin" viewBox="0 0 20 20"><path d="M4 6h12M8 6V4.200A1.200 1.200 0 0 1 9.200 3h1.600A1.200 1.200 0 0 1 12 4.200V6M5.500 6l.700 9.700A1.400 1.400 0 0 0 7.600 17h4.800a1.400 1.400 0 0 0 1.400-1.300L14.500 6M8.500 9v5M11.500 9v5"/></symbol>
+  <symbol id="i-down" viewBox="0 0 20 20"><path d="m5 7.500 5 5 5-5"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 20 20"><path d="M4 6.500h12M4 13.500h12"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 20 20"><path d="M8.43 4.31L8.68 2.31L11.32 2.31L11.57 4.31L12.91 4.87L14.50 3.63L16.37 5.50L15.13 7.09L15.69 8.43L17.69 8.68L17.69 11.32L15.69 11.57L15.13 12.91L16.37 14.50L14.50 16.37L12.91 15.13L11.57 15.69L11.32 17.69L8.68 17.69L8.43 15.69L7.09 15.13L5.50 16.37L3.63 14.50L4.87 12.91L4.31 11.57L2.31 11.32L2.31 8.68L4.31 8.43L4.87 7.09L3.63 5.50L5.50 3.63L7.09 4.87z"/><circle cx="10" cy="10" r="2.500"/></symbol>
+  <symbol id="i-open" viewBox="0 0 20 20"><path d="M3 15.500v-10A1.500 1.500 0 0 1 4.500 4h3.300l1.900 2h5.800A1.500 1.500 0 0 1 17 7.500v1M3 15.500l2.200-6a1.500 1.500 0 0 1 1.400-1h11l-2.300 6.500a1.500 1.500 0 0 1-1.400 1H3.500z"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 20 20"><path d="m4 16 .8-3.400L13.500 4a1.600 1.600 0 0 1 2.300 0l.3.300a1.600 1.600 0 0 1 0 2.300L7.400 15.200z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 20 20"><path d="M6.500 4.200v11.600l9-5.800z" fill="currentColor"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10" rx="2" fill="currentColor"/></symbol>
+  <symbol id="i-code" viewBox="0 0 20 20"><path d="m7 5.500-4.500 4.500L7 14.500M13 5.500l4.500 4.500-4.500 4.500"/></symbol>
+  <symbol id="i-whole" viewBox="0 0 20 20"><path d="M10 2.500 16.500 5v5c0 3.800-2.700 6.300-6.500 7.500C6.200 16.300 3.500 13.800 3.500 10V5z"/><path d="m7.200 9.900 2 2 3.700-4.100"/></symbol>
+  <symbol id="i-search" viewBox="0 0 20 20"><circle cx="9" cy="9" r="5.500"/><path d="m13.200 13.200 3.800 3.800"/></symbol>
+  <symbol id="i-save" viewBox="0 0 20 20"><path d="M4 5a1.500 1.500 0 0 1 1.500-1.500h7.300L16 6.700V15a1.500 1.500 0 0 1-1.500 1.500h-9A1.500 1.500 0 0 1 4 15zM7 3.500v3.700h5V3.500M6.800 16.500v-5h6.400v5"/></symbol>
+  <symbol id="i-share" viewBox="0 0 20 20"><path d="M10 12.500V3M6.500 6.200 10 2.800l3.500 3.400M6 9.500H4.500v7.500h11V9.500H14"/></symbol>
+  <symbol id="i-close" viewBox="0 0 20 20"><path d="m5.500 5.500 9 9M14.500 5.500l-9 9"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></symbol>
+</svg>
+<noscript><p class="noscript">RattleForge needs JavaScript, because the compiler runs in this page.</p></noscript>
+</body>
+</html>

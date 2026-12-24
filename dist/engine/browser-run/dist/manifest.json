@@ -1,0 +1,128 @@
+{
+ "upstream": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+ "download": 7504660,
+ "files": {
+  "rattle-frontend.wasm.gz": {
+   "bytes": 9152182,
+   "compressed": 3367062,
+   "sha256": "eec51f5780870f7c9cfb7c5bfc3c79c597506dcbdd4619437e1a819e6db1a17b"
+  },
+  "rattle-wasm.wasm.gz": {
+   "bytes": 668159,
+   "compressed": 240003,
+   "sha256": "d8d9163437bc5deb5b6780bbcc96eda1a408edc989cde9e67d8aff347954f4bd"
+  },
+  "library.pack.gz": {
+   "bytes": 9530407,
+   "compressed": 3897595,
+   "sha256": "b0881759390379c7591b9d49001654f57ff1251d1efa27742dadbf87feda2ce8"
+  }
+ },
+ "library": [
+  {
+   "name": "core.interface",
+   "offset": 0,
+   "bytes": 1107264
+  },
+  {
+   "name": "core.codegen-interface",
+   "offset": 1107264,
+   "bytes": 517518
+  },
+  {
+   "name": "core.rtm",
+   "offset": 1624782,
+   "bytes": 3246742
+  },
+  {
+   "name": "os.interface",
+   "offset": 4871524,
+   "bytes": 4197
+  },
+  {
+   "name": "os.codegen-interface",
+   "offset": 4875721,
+   "bytes": 1274
+  },
+  {
+   "name": "os.rtm",
+   "offset": 4876995,
+   "bytes": 11317
+  },
+  {
+   "name": "access.interface",
+   "offset": 4888312,
+   "bytes": 7530
+  },
+  {
+   "name": "access.codegen-interface",
+   "offset": 4895842,
+   "bytes": 791
+  },
+  {
+   "name": "access.rtm",
+   "offset": 4896633,
+   "bytes": 69
+  },
+  {
+   "name": "global.interface",
+   "offset": 4896702,
+   "bytes": 1908
+  },
+  {
+   "name": "global.codegen-interface",
+   "offset": 4898610,
+   "bytes": 545
+  },
+  {
+   "name": "global.rtm",
+   "offset": 4899155,
+   "bytes": 196
+  },
+  {
+   "name": "alloc.interface",
+   "offset": 4899351,
+   "bytes": 170010
+  },
+  {
+   "name": "alloc.codegen-interface",
+   "offset": 5069361,
+   "bytes": 25535
+  },
+  {
+   "name": "alloc.rtm",
+   "offset": 5094896,
+   "bytes": 178605
+  },
+  {
+   "name": "heap.interface",
+   "offset": 5273501,
+   "bytes": 3977
+  },
+  {
+   "name": "heap.codegen-interface",
+   "offset": 5277478,
+   "bytes": 1740
+  },
+  {
+   "name": "heap.rtm",
+   "offset": 5279218,
+   "bytes": 81441
+  },
+  {
+   "name": "std.interface",
+   "offset": 5360659,
+   "bytes": 956214
+  },
+  {
+   "name": "std.codegen-interface",
+   "offset": 6316873,
+   "bytes": 292454
+  },
+  {
+   "name": "std.rtm",
+   "offset": 6609327,
+   "bytes": 2921080
+  }
+ ]
+}
