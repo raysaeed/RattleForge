@@ -248,7 +248,7 @@ await part('around', async (first, context) => {
     await page.click('#programs-button');
     assert.deepEqual(await page.locator('#own-programs strong').allTextContents(), ['Mine']);
     assert.match(await page.locator('#lessons-row').innerText(), /1 of 5 done/);
-    assert(!await page.locator('#rename').isVisible());
+    assert.equal(await page.locator('#name').count(), 0, 'a lesson keeps its name');
     await page.keyboard.press('Escape');
     await page.reload();
     await ready(page);
@@ -300,7 +300,7 @@ await part('around', async (first, context) => {
           await page.waitForFunction(() => !document.getElementById('lesson-read').hidden);
           await page.click('#lesson-read');
           assert.equal(await noted(page), plain(`Prove would say: ${step.answer}`));
-          assert.equal(await page.locator('#seal-text').textContent(), 'Not proved yet');
+          assert.equal(await page.locator('#prove').getAttribute('aria-label'), 'Prove. Your code isn’t proved yet');
         }
         assert.equal(await said(page), plain(lesson.end));
         if (lesson !== lessons.at(-1)) await page.click('#lesson-next');

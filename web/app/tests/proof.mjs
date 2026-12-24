@@ -75,8 +75,6 @@ async function prove(page) {
   await page.click('#prove');
   await page.waitForFunction(() => !['load', 'work'].includes(document.body.dataset.proof), null, { timeout: 150000 });
   const now = await proof(page);
-  // The seal, the title and the color of the contracts have to agree.
-  assert.equal(await page.locator('#seal-text').textContent(), now === 'proved' ? 'Your code is proved' : now === 'open' ? 'Not proved' : 'Not proved yet');
   if (await page.locator('#prove').isVisible()) await looks(page, now, await whole(page));
   assert.equal(await page.locator('#proof-progress').isVisible(), false);
   return now;
@@ -93,13 +91,12 @@ const HALF = (body, contract = 'ensures { result * 2 ≤ n }') => `#![dialect(Ru
 
 /** How the check of the library code ended, by whichever button it's done. */
 const whole = (page) => page.evaluate(() => document.body.dataset.whole);
-const seal = (page) => page.locator('#seal-text').textContent();
+const seal = async (page) => (await page.locator('#prove').getAttribute('aria-label')).replace('Prove. ', '');
 const wholePane = (page) => page.locator('#whole').innerText();
 async function checkLibrary(page, button = '#check-library') {
   if (button) await page.click(button);
   await page.waitForFunction(() => !document.getElementById('prove').hidden, null, { timeout: 240000 });
   const now = await whole(page), own = await proof(page);
-  assert.equal(await seal(page), own === 'proved' ? (now === 'passed' ? 'Code and library proved' : 'Your code is proved') : now === 'passed' ? 'Checked' : own === 'open' ? 'Not proved' : 'Not proved yet');
   await looks(page, own, now);
   assert.equal(await page.locator('#whole-progress').isVisible(), false);
   return now;
@@ -131,7 +128,7 @@ await part('right', async (page) => {
     await page.click('#run');
     await page.waitForFunction(() => document.body.dataset.state === 'finished');
     assert.deepEqual(requests.filter((path) => path.endsWith('.zst')), []);
-    assert.equal(await page.locator('#seal-text').textContent(), 'Not proved yet');
+    assert.equal(await seal(page), 'Your code isn’t proved yet');
     assert.deepEqual(await removal(page), [false, ''], 'nothing to remove yet');
   });
   await check('an example is proved', async () => {
@@ -148,9 +145,6 @@ await part('right', async (page) => {
     assert.match(text, /may still run forever[^]*takes what that promises as true[^]*64-bit PC with Linux[^]*no proof covers that tool/);
     await shot(page, 'proved-learn-more');
     await page.click('#proof-more summary');
-    await page.click('#unproved');
-    await shot(page, 'proved-note');
-    await page.keyboard.press('Escape');
     return text.match(/Your code took \d+ seconds/)[0];
   });
   await check('a proved page fits a phone', async () => {
@@ -171,7 +165,7 @@ await part('right', async (page) => {
     await page.keyboard.type(' + 1');
     assert.equal(await proof(page), 'stale');
     await looks(page, 'stale', 'none');
-    assert.equal(await page.locator('#seal-text').textContent(), 'Not proved yet');
+    assert.equal(await seal(page), 'Your code changed since the last proof');
     assert.equal(await offered(page), false, 'the library goes with a proof of this text only');
     assert.equal(await page.locator('#proof-more').isVisible(), false);
     await shot(page, 'edited');
@@ -497,7 +491,7 @@ await part('trouble', async (page, context) => {
     await page.keyboard.type(' + 1');
     await page.waitForFunction(() => !['load', 'work'].includes(document.body.dataset.proof), null, { timeout: 90000 });
     assert.equal(await proof(page), 'stale');
-    assert.equal(await page.locator('#seal-text').textContent(), 'Not proved yet');
+    assert.equal(await seal(page), 'Your code changed since the last proof');
   });
   await check('words for a page that a proof took with it', async () => {
     await page.evaluate(() => localStorage.setItem('rattleforge.proving', '1'));
@@ -669,7 +663,7 @@ await part('library', async (page, context) => {
     await page.keyboard.press('Enter');
     assert.equal(await page.evaluate(() => document.activeElement.id), 'cancel-proof', 'a keyboard keeps its place');
     assert.equal(await proof(page), 'proved', 'its own result stays');
-    assert.equal(await seal(page), 'Your code is proved');
+    assert.equal(await seal(page), 'Your code is proved, and the library code isn’t checked');
     await page.waitForFunction(() => /^\d+ of 149 MB$/.test(document.querySelector('#whole-progress .count').textContent) && /^It takes 1\.8 GB of space, and is only needed the first time\.$/.test(document.getElementById('whole-detail').textContent), null, { timeout: 30000 });
     await page.waitForFunction(() => parseInt(document.querySelector('#whole-progress .count').textContent) > 70);
     await shot(page, 'library-loading');
@@ -692,9 +686,6 @@ await part('library', async (page, context) => {
     const text = await pane(page);
     assert.match(text, /nothing in them was left unproved[^]*no proof covers that tool/);
     await page.click('#proof-more summary');
-    await page.click('#unproved');
-    await shot(page, 'library-passed-note');
-    await page.keyboard.press('Escape');
     return text.match(/Your code took \d+ seconds, and the library code \d+/)[0];
   });
   await check('a page that passed fits a phone', async () => {
@@ -710,10 +701,10 @@ await part('library', async (page, context) => {
     await page.locator('.cm-line', { hasText: 'cents / people' }).click();
     await page.keyboard.press('End');
     await page.keyboard.type(' + 1');
-    assert.deepEqual([await proof(page), await whole(page), await seal(page)], ['stale', 'stale', 'Not proved yet']);
+    assert.deepEqual([await proof(page), await whole(page), await seal(page)], ['stale', 'stale', 'Your code changed since the last proof']);
     await looks(page, 'stale', 'stale');
     for (let n = 0; n < 8 && await proof(page) === 'stale'; n++) await page.keyboard.press('Control+z');
-    assert.deepEqual([await proof(page), await whole(page), await seal(page)], ['proved', 'passed', 'Code and library proved']);
+    assert.deepEqual([await proof(page), await whole(page), await seal(page)], ['proved', 'passed', 'Your code is proved, and the library code is checked']);
     await looks(page, 'proved', 'passed');
   });
   await check('a cancel leaves the first result, and the button to go on', async () => {
@@ -726,7 +717,7 @@ await part('library', async (page, context) => {
     await page.click('#cancel-proof');
     await page.waitForFunction(() => document.body.dataset.whole === 'stopped');
     await page.locator('#check-library').waitFor({ timeout: 1000 }); // (a moment later, once the page has looked at what is left to download)
-    assert.deepEqual([await proof(page), await seal(page), await offered(page)], ['proved', 'Your code is proved', true]);
+    assert.deepEqual([await proof(page), await seal(page), await offered(page)], ['proved', 'Your code is proved, and the library code isn’t checked', true]);
     assert.match(await wholePane(page), /canceled\s+Your code is still proved/);
     assert.equal(pieces(), before);
   });
@@ -736,7 +727,7 @@ await part('library', async (page, context) => {
     await page.locator('.cm-line', { hasText: 'cents / people' }).click();
     await page.keyboard.press('End');
     await page.keyboard.type(' + 1');
-    assert.deepEqual([await proof(page), await seal(page)], ['stale', 'Not proved yet']);
+    assert.deepEqual([await proof(page), await seal(page)], ['stale', 'Your code changed since the last proof']);
     await page.waitForFunction(() => !document.getElementById('prove').hidden, null, { timeout: 3000 });
     assert.equal(await checkLibrary(page, null), 'stale');
     assert.match(await wholePane(page), /The library check was stopped/);
@@ -773,7 +764,7 @@ await part('always', async (page) => {
     await page.evaluate(() => localStorage.setItem('rattleforge.buttons', 'two'));
     await page.reload();
     await page.waitForFunction(() => document.body.dataset.state === 'ready');
-    assert.deepEqual([await page.locator('#prove').innerText(), await page.locator('#always-library').isChecked()], ['Prove', false]);
+    assert.deepEqual([await page.locator('#prove > span').innerText(), await page.locator('#always-library').isChecked()], ['Prove', false]);
     assert.equal(await page.evaluate(() => localStorage.getItem('rattleforge.buttons')), null);
     await always(page, true);
     await page.reload();
@@ -786,7 +777,7 @@ await part('always', async (page) => {
   await check('Prove then does both, and shows the own result first', async () => {
     await page.click('#prove');
     await page.waitForFunction(() => document.body.dataset.proof === 'proved' && ['load', 'work'].includes(document.body.dataset.whole), null, { timeout: 150000 });
-    assert.equal(await seal(page), 'Your code is proved');
+    assert.equal(await seal(page), 'Your code is proved, and the library code isn’t checked');
     assert.equal(await checkLibrary(page, null), 'passed', await pane(page));
   });
   await check('a program that promises nothing isn’t called proved', async () => {

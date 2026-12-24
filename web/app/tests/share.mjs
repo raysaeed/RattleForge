@@ -140,9 +140,7 @@ if (process.env.PART !== 'proof') {
     await mine.click('#programs-button');
     await mine.click('#new-program');
     await write(mine, '// my own work\n');
-    await mine.click('#programs-button');
-    // (the list puts the reader in its search box a moment after it opens)
-    await mine.waitForFunction(() => document.activeElement.id === 'search');
+    await mine.click('#name');
     await mine.fill('#new-name', 'From a friend');
     await mine.keyboard.press('Enter');
     await write(mine, '// typed just now\n');
@@ -157,7 +155,7 @@ if (process.env.PART !== 'proof') {
     assert.equal(await about(mine), 'Shared with you');
     assert.equal(await saved(mine), kept);
     await mine.goBack();
-    await mine.waitForFunction(() => document.getElementById('about').textContent === 'Your own program');
+    await mine.waitForFunction(() => document.getElementById('about').textContent === '');
     assert.equal(await code(mine), '// typed just now\n');
     await mine.goForward();
     await mine.waitForFunction(() => document.getElementById('about').textContent === 'Shared with you');
@@ -172,7 +170,7 @@ if (process.env.PART !== 'proof') {
     await mine.click('.cm-content');
     await mine.keyboard.press('Control+End');
     await mine.keyboard.type('// x');
-    assert.deepEqual([await title(mine), await about(mine), mine.url()], ['From a friend 2', 'Your own program', home]);
+    assert.deepEqual([await title(mine), await about(mine), mine.url()], ['From a friend 2', '', home]);
     await mine.reload();
     await ready(mine);
     assert.equal(await code(mine), `${HELLO}// x`);
@@ -188,7 +186,21 @@ if (process.env.PART !== 'proof') {
     assert.equal(await mine.locator('#saved').textContent(), 'Saved on this device');
     await mine.reload();
     await ready(mine);
-    assert.deepEqual([await title(mine), await about(mine), await code(mine)], ['Kept', 'Your own program', HELLO]);
+    assert.deepEqual([await title(mine), await about(mine), await code(mine)], ['Kept', '', HELLO]);
+  });
+
+  await check('New program over a shared one that wasn’t kept can be taken back', async () => {
+    const page = await visit(await link(HELLO, { name: 'Lent' }));
+    await titled(page, 'Lent');
+    assert.equal(await page.locator('#name').count(), 0);
+    await page.click('#welcome-close');
+    await page.click('#new-button');
+    await titled(page, 'My program');
+    assert.match(await page.locator('#toast').innerText(), /Lent wasn’t saved here/);
+    await page.click('#toast button');
+    await titled(page, 'Lent');
+    assert.deepEqual([await about(page), await code(page)], ['Shared with you', HELLO]);
+    await page.context().close();
   });
 
   await check('links that don’t open', async () => {
@@ -294,13 +306,11 @@ if (process.env.PART !== 'proof') {
 
   const FILES = { 'specs/Lib.antt': '-- specs ⦃x⦄\n', 'proofs/Invariants.antt': '-- invariants\n', 'proofs/Lib.antt': '-- proofs\n' };
   const big = `// ${randomBytes(26_000).toString('base64')}\n`;
-  const fromMenu = async (page, button) => {
-    await page.click('#more-button');
-    const [file] = await Promise.all([page.waitForEvent('download'), page.click(button)]);
+  const save = async (page) => {
+    const [file] = await Promise.all([page.waitForEvent('download'), page.click('#save-button')]);
     return { name: file.suggestedFilename(), path: await file.path() };
   };
   const pick = async (page, files) => {
-    await page.click('#more-button');
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('#open-file')]);
     await chooser.setFiles(files);
   };
@@ -320,7 +330,7 @@ if (process.env.PART !== 'proof') {
     await titled(page, 'All: of/it');
     const was = await all(page);
     assert.deepEqual(was, { name: 'All: of/it', stdin: '4\n2', Program: HELLO, Specs: FILES['specs/Lib.antt'], Invariants: FILES['proofs/Invariants.antt'], Proofs: FILES['proofs/Lib.antt'] });
-    const file = await fromMenu(page, '#more .save-file');
+    const file = await save(page);
     assert.equal(file.name, 'All of it.rattleforge.json');
     const other = await visit();
     await other.evaluate(() => navigator.serviceWorker.ready);
@@ -330,7 +340,7 @@ if (process.env.PART !== 'proof') {
     assert.deepEqual(await all(other), was);
     await other.waitForTimeout(800);
     assert.deepEqual(await other.evaluate(() => [document.body.dataset.state, document.body.dataset.proof, document.getElementById('output').textContent]), ['ready', 'idle', '']);
-    assert.equal(await other.evaluate(() => document.getElementById('seal-text').textContent.trim()), 'Not proved yet');
+    assert.equal(await other.evaluate(() => document.getElementById('prove').ariaLabel), 'Prove. Your code isn’t proved yet');
     assert.equal(await other.locator('#saved').textContent(), 'Saved on this device');
     // Picked again, it is the same program. With the reader's own changes, those stay, and the file gets a free name.
     await pick(other, file.path);
@@ -362,7 +372,7 @@ if (process.env.PART !== 'proof') {
     await pick(other, await file.path());
     await titled(other, 'My program');
     // (the editor draws only a part of so long a line)
-    const again = await fromMenu(other, '#more .save-file');
+    const again = await save(other);
     assert.equal(JSON.parse(readFileSync(again.path)).program, big);
     assert.equal(readFileSync(again.path, 'utf8'), readFileSync(await file.path(), 'utf8'));
     await other.context().close();
@@ -400,7 +410,7 @@ if (process.env.PART !== 'proof') {
     await pick(page, { name: 'x.json', mimeType: '', buffer: Buffer.from(JSON.stringify({ rattleforge: 1, id: 'example-halfway', name: `${nasty}\u202e`, program: `// ${nasty}\n`, input: nasty, files: {} })) });
     await titled(page, nasty);
     assert.equal(await page.locator('main img:not(.cm-widgetBuffer), #top img').count(), 0);
-    assert.equal(await about(page), 'Your own program');
+    assert.equal(await about(page), '');
     await open(page, 'Halfway');
     assert.notEqual(await code(page), `// ${nasty}\n`);
     await page.context().close();
@@ -415,7 +425,7 @@ if (process.env.PART !== 'proof') {
         const box = document.getElementById(one).getBoundingClientRect();
         return document.documentElement.scrollWidth <= innerWidth && box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;
       }, id);
-      for (const id of ['share-button', 'keep', 'saved']) assert(await fits(id), id);
+      for (const id of ['share-button', 'new-button', 'open-file', 'save-button', 'keep', 'saved']) assert(await fits(id), id);
       await shot(page, `phone-${width}-opened`);
       await linkOf(page);
       for (const id of ['share', 'copy-link', 'share-notes']) assert(await fits(id), id);
@@ -425,7 +435,7 @@ if (process.env.PART !== 'proof') {
       await shot(page, `phone-${width}-how`);
       await page.keyboard.press('Escape');
       await page.click('#more-button');
-      for (const id of ['more', 'open-file']) assert(await fits(id), id);
+      for (const id of ['more']) assert(await fits(id), id);
       await shot(page, `phone-${width}-menu`);
       await page.context().close();
     });

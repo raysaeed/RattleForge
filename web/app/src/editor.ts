@@ -125,6 +125,7 @@ export interface EditorOptions {
   onCursor: (line: number, column: number) => void;
   onRun: () => void;
   onStop: () => void;
+  onProve: () => void;
 }
 
 export function createEditor(options: EditorOptions) {
@@ -132,6 +133,7 @@ export function createEditor(options: EditorOptions) {
     Prec.highest(keymap.of([
       { key: 'Mod-Enter', run: () => (options.onRun(), true) },
       { key: 'Mod-Shift-Enter', run: () => (options.onStop(), true) },
+      { key: 'Alt-Enter', run: () => (options.onProve(), true) },
     ])),
     lineNumbers(),
     // The first ones it knows. These also change the order of the letters around them, and code may come in a link.

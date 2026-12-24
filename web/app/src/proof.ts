@@ -125,11 +125,6 @@ export function createProof(options: ProofOptions) {
     const more = stale ? [] : learnMore();
     $('proof-more').hidden = !more.length;
     $('proof-limits').replaceChildren(...more.map((text) => element('p', text)));
-    // A phone has room for the last word only (style.css).
-    const seal = (first: string, last: string) => `<span class="wide">${first} </span><span class="last">${last}</span>`;
-    $('seal-text').innerHTML = proved ? seal(passed ? 'Code and library' : 'Your code is', 'proved') : passed ? 'Checked' : dataset.proof === 'open' ? 'Not proved' : 'Not proved<span class="wide"> yet</span>';
-    $('seal-title').textContent = proved ? (passed ? 'Your code and the library code it uses are proved' : 'Your code is proved')
-      : passed ? 'Checked, but this code promises nothing' : 'Nothing here is proved yet';
     // The button shows this with its color and its checks (style.css).
     $('prove').setAttribute('aria-label', `Prove. ${proved ? `Your code is proved, and the library code ${passed ? 'is checked' : 'isn’t checked'}`
       : passed ? 'Checked, but this code promises nothing' : stale ? 'Your code changed since the last proof' : 'Your code isn’t proved yet'}`);

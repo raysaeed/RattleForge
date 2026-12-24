@@ -65,7 +65,8 @@ await check('first load', async () => {
   assert.equal(await state(page), 'loading');
   await page.waitForFunction(() => document.body.dataset.state === 'ready');
   const took = Date.now() - began;
-  assert(await page.locator('#unproved').isVisible());
+  assert.equal(await page.locator('#prove').getAttribute('aria-label'), 'Prove. Your code isn’t proved yet');
+  assert.equal(await page.locator('#prove svg').isVisible(), false, 'no check before a proof');
   await shot(page, 'desktop-dark');
   return `${took} ms from this computer, so with no download time`;
 });
@@ -206,10 +207,6 @@ await check('mistakes inside contracts are left to Prove, and the page says so',
   const said = await state(page);
   await page.click('#tab-mistakes');
   assert.match(await page.locator('#no-mistakes').innerText(), /Only Prove checks its promises/);
-  await page.click('#unproved');
-  assert.match(await page.locator('#unproved-note').innerText(), /Nothing here is proved yet/);
-  await shot(page, 'desktop-not-proved');
-  await page.keyboard.press('Escape');
   return `a contract full of mistakes: ${said}`;
 });
 
@@ -259,10 +256,10 @@ await check('the keyboard alone', async () => {
   await page.waitForFunction(() => document.body.dataset.state === 'ready');
   const at = () => page.evaluate(() => document.activeElement.id || document.activeElement.className || document.activeElement.tagName);
   const path = [];
-  for (let n = 0; n < 10; n++) { await page.keyboard.press('Tab'); path.push(await at()); }
-  assert.equal(path[9], 'run');
+  for (let n = 0; n < 11; n++) { await page.keyboard.press('Tab'); path.push(await at()); }
+  assert.equal(path[10], 'run');
   for (let n = 0; n < 6 && !/cm-|check/.test(path.at(-1)); n++) { await page.keyboard.press('Tab'); path.push(await at()); }
-  assert.deepEqual(path.slice(0, 9), ['programs-button', 'pill help-link', 'pill help-link', 'unproved', 'more-button', 'lessons-start', 'share-button', 'save-button', 'prove']);
+  assert.deepEqual(path.slice(0, 10), ['programs-button', 'pill help-link', 'pill help-link', 'share-button', 'more-button', 'lessons-start', 'new-button', 'open-file', 'save-button', 'prove']);
   if (path.at(-1) === 'check') { await page.keyboard.press('Tab'); path.push(await at()); }
   assert.match(path.at(-1), /cm-/);
   await page.keyboard.press('Control+Enter');
@@ -374,7 +371,7 @@ await check('contracts and macros, on a light page', async () => {
   await light.made.close();
 });
 
-await check('"Not proved" is in sight at every size', async () => {
+await check('every button is in sight at every size', async () => {
   const sizes = [[320, 568], [360, 740], [390, 844], [600, 900], [820, 1100], [821, 600], [1024, 640], [1440, 900], [2560, 1400]];
   const any = await context();
   // The welcome of a first visit has its own test (welcome.mjs).
@@ -386,7 +383,7 @@ await check('"Not proved" is in sight at every size', async () => {
     const wrong = await any.page.evaluate(() => {
       const found = [];
       if (document.documentElement.scrollWidth > innerWidth) found.push('scrolls sideways');
-      for (const id of ['unproved', 'share-button', 'save-button', 'prove', 'run', 'programs-button', 'more-button', 'code']) {
+      for (const id of ['share-button', 'new-button', 'open-file', 'save-button', 'prove', 'run', 'programs-button', 'more-button', 'code']) {
         const box = document.getElementById(id).getBoundingClientRect();
         const x = box.left + box.width / 2;
         const y = box.top + box.height / 2;
@@ -410,7 +407,7 @@ for (const width of [390, 360, 800]) {
     await shot(narrow.page, `narrow-${width}`);
     const wide = await narrow.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert(wide <= 0, `the page is ${wide} pixels too wide`);
-    const small = await narrow.page.evaluate(() => [...document.querySelectorAll('header button, #dock button, #run, #prove, #share-button, #save-button')].filter((one) => one.checkVisibility() && one.getBoundingClientRect().height < 40).map((one) => one.id));
+    const small = await narrow.page.evaluate(() => [...document.querySelectorAll('header button, #dock button, #run, #prove, #file-buttons button')].filter((one) => one.checkVisibility() && one.getBoundingClientRect().height < 40).map((one) => one.id));
     assert.deepEqual(small, []);
     await run(narrow.page);
     await narrow.page.waitForTimeout(300);
@@ -420,7 +417,6 @@ for (const width of [390, 360, 800]) {
   });
 }
 
-part = process.env.PART;
 await check('About, from the foot of the page and from the menu, also on a phone', async () => {
   for (const viewport of [{ width: 1440, height: 860 }, { width: 1024, height: 560 }, { width: 390, height: 844 }, { width: 320, height: 568 }]) {
     const { page } = await context({ viewport });
@@ -510,24 +506,35 @@ await check('How to use, from the bar and from the menu, leads to the lessons', 
     await page.context().close();
   }
 });
-await check('the bar is whole at every width, whatever the seal says', async () => {
+await check('the bar and the row under it are whole at every width', async () => {
   const { page } = await context();
   await page.goto(home);
   await page.waitForFunction(() => document.body.dataset.state === 'ready');
-  const seal = (first, last) => `<span class="wide">${first} </span><span class="last">${last}</span>`; // (as proof.ts has it)
   let count = 0;
-  for (let width = 320; width <= 1200; width += width < 960 ? 1 : 20) {
-    await page.setViewportSize({ width, height: 800 });
-    for (const text of ['Not proved<span class="wide"> yet</span>', 'Not proved', 'Checked', seal('Your code is', 'proved'), seal('Code and library', 'proved')]) {
-      const wrong = await page.evaluate((html) => {
-        document.getElementById('seal-text').innerHTML = html;
+  for (const name of ['', 'Receipt checker for the corner shop']) {
+    if (name) {
+      await page.click('#new-button');
+      await page.click('#name');
+      await page.fill('#new-name', name);
+      await page.keyboard.press('Enter');
+    }
+    for (let width = 320; width <= 1200; width += width < 960 ? 1 : 20) {
+      await page.setViewportSize({ width, height: 800 });
+      const wrong = await page.evaluate(() => {
         const header = document.querySelector('header'), found = [];
         if (header.scrollWidth > header.clientWidth) found.push(`too wide by ${header.scrollWidth - header.clientWidth}`);
-        const shown = [...header.querySelectorAll('h1, button')].filter((one) => one.checkVisibility()).map((one) => ({ name: one.textContent.trim() || one.id, cut: one.tagName === 'BUTTON' && one.scrollWidth > one.clientWidth + 1, ...one.getBoundingClientRect().toJSON() }));
-        for (const [index, one] of shown.entries()) if (one.cut || one.left < 0 || one.right > innerWidth || (index && one.left < shown[index - 1].right + 4)) found.push(one.name);
+        const boxes = (within) => [...document.querySelectorAll(within)].filter((one) => one.checkVisibility()).map((one) => ({ name: one.textContent.trim() || one.id, cut: one.matches('.pill, .go') && one.scrollWidth > one.clientWidth + 1, ...one.getBoundingClientRect().toJSON() }));
+        for (const [index, one] of boxes('header :is(h1, button)').entries()) if (one.cut || one.left < 0 || one.right > innerWidth || (index && one.left < boxes('header :is(h1, button)')[index - 1].right + 4)) found.push(one.name);
+        const row = boxes('#title, #lessons-start, #top .go');
+        for (const [index, one] of row.entries()) {
+          if (one.cut || one.left < 0 || one.right > innerWidth) found.push(one.name);
+          for (const other of row.slice(index + 1)) if (one.left < other.right && other.left < one.right && one.top < other.bottom && other.top < one.bottom) found.push(`${one.name} over ${other.name}`);
+        }
+        const [title, first] = [document.getElementById('title'), document.getElementById('new-button')].map((one) => one.getBoundingClientRect());
+        if (first.top < title.bottom || Math.abs(first.left - title.left) > 2) found.push('the file buttons aren’t under the name');
         return found;
-      }, text);
-      assert.deepEqual(wrong, [], `${width} wide, ${text}`);
+      });
+      assert.deepEqual(wrong, [], `${width} wide, ${name || 'an example'}`);
       count++;
     }
   }
@@ -752,6 +759,96 @@ await check('no keyboard shortcuts where there is only a finger', async () => {
   assert.deepEqual(await keys(desk), [true, true, true]);
   await desk.context().close();
 });
+await check('New program, and a name that is changed where it stands', async () => {
+  for (const options of [{}, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }]) {
+    const { page } = await context({ permissions: ['clipboard-read', 'clipboard-write'], ...options });
+    await page.addInitScript(() => localStorage.getItem('rattleforge.open') ?? localStorage.setItem('rattleforge.open', 'example-halfway'));
+    await page.goto(home);
+    await page.waitForFunction(() => document.body.dataset.state === 'ready');
+    const title = () => page.locator('#title').innerText();
+    const names = () => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('rattleforge.program.')).map((key) => JSON.parse(localStorage[key]).name).sort());
+    const press = (id) => options.hasTouch ? page.tap(id) : page.click(id);
+    const rename = async (name, key = 'Enter') => { await press('#name'); await page.fill('#new-name', name); if (key) await page.keyboard.press(key); };
+    assert.equal(await page.locator('#name').count(), 0, 'an example keeps its name');
+    // What was typed a moment before New is kept.
+    await write(page, 'fn main() {} // edited');
+    await press('#new-button');
+    assert.equal(await title(), 'My program');
+    assert.equal(await page.locator('#about').isVisible(), false);
+    assert.match(await page.evaluate(() => localStorage['rattleforge.program.example-halfway']), /edited/);
+    await rename('  Tax   table ');
+    assert.equal(await title(), 'Tax table');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'name');
+    await rename('No', 'Escape');
+    assert.equal(await title(), 'Tax table');
+    await rename('   ');
+    assert.equal(await page.locator('#new-name').getAttribute('aria-invalid'), 'true');
+    await page.keyboard.press('Escape');
+    assert.equal(await title(), 'Tax table');
+    await rename('Tax table');
+    assert.equal(await title(), 'Tax table', 'its own name isn’t in use');
+    // A name in use gets a free one. Leaving the field keeps the name too, on the program that it was typed for.
+    await press('#new-button');
+    await rename('Tax table');
+    assert.equal(await title(), 'Tax table 2');
+    await rename('Third', null);
+    await press('#new-button');
+    assert.equal(await title(), 'My program');
+    assert.deepEqual(await names(), ['Halfway', 'My program', 'Tax table', 'Third']);
+    await page.reload();
+    await page.waitForFunction(() => document.body.dataset.state === 'ready');
+    assert.equal(await title(), 'My program');
+    await page.context().close();
+  }
+});
+await check('Alt+Enter does just what the Prove button does, in the editor and outside it', async () => {
+  const { page } = await context();
+  await page.goto(home);
+  await page.waitForFunction(() => document.body.dataset.state === 'ready');
+  assert.deepEqual(await page.evaluate(() => [document.getElementById('prove-key').innerText, document.getElementById('prove').getAttribute('aria-keyshortcuts'), [...document.querySelectorAll('#keys dt')].find((one) => one.textContent === 'Prove')?.nextSibling.textContent, document.querySelector('[data-keys=prove]').textContent]), ['Alt ↵', 'Alt+Enter', 'Alt+Enter', 'Alt+Enter']);
+  // Only the presses are counted here. What a press does is in proof.mjs.
+  await page.evaluate(() => {
+    window.presses = 0;
+    document.getElementById('prove').addEventListener('click', (event) => { presses++; event.stopImmediatePropagation(); }, true);
+  });
+  const presses = () => page.evaluate(() => window.presses);
+  const text = () => page.locator('.cm-content').innerText();
+  await page.click('.cm-content');
+  const before = await text();
+  await page.keyboard.press('Alt+Enter');
+  assert.equal(await presses(), 1);
+  assert.equal(await text(), before, 'no new line');
+  await page.keyboard.type('\\l');
+  await page.waitForSelector('.cm-tooltip-autocomplete');
+  await page.keyboard.press('Alt+Enter');
+  assert.equal(await presses(), 2, 'with a list of signs open');
+  // On another button it proves, and doesn't press that one.
+  for (const id of ['share-button', 'new-button', 'prove']) {
+    await page.focus(`#${id}`);
+    await page.keyboard.press('Alt+Enter');
+  }
+  assert.equal(await presses(), 5);
+  assert.equal(await page.locator('#share').evaluate((one) => one.matches(':popover-open')), false);
+  assert.notEqual(await page.locator('#title').innerText(), 'My program');
+  await page.click('#tab-input');
+  await page.focus('#stdin');
+  await page.keyboard.press('Alt+Enter');
+  assert.equal(await presses(), 6);
+  assert.equal(await page.inputValue('#stdin'), '');
+  // AltGr is Ctrl and Alt on Windows. A key that is held down is one press.
+  await page.keyboard.press('Alt+Shift+Enter');
+  await page.evaluate(() => document.getElementById('prove').hidden = true);
+  await page.keyboard.press('Alt+Enter');
+  await page.evaluate(() => document.getElementById('prove').hidden = false);
+  assert.equal(await presses(), 6, 'other keys, and while a proof runs');
+  await page.keyboard.down('Alt');
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await page.keyboard.up('Alt');
+  assert.equal(await presses(), 7);
+  await page.context().close();
+});
 await check('the files above the code are never cut: with one and with several, whatever the badge says, and with larger letters', async () => {
   const wide = [320, 360, 390, 412, 430, 600, 821, 1024, 1440];
   const HELLO = '#![dialect(Rust)]\n\nfn main() {\n    println!("Hello");\n}\n';
@@ -785,6 +882,7 @@ await check('the files above the code are never cut: with one and with several, 
   }
   return [...said].join(', ');
 });
+part = process.env.PART; // (both halves)
 await check('nothing asked of another site, and no errors in the console', () => {
   assert.deepEqual(outside, []);
   assert.deepEqual([...new Set(problems)], []);

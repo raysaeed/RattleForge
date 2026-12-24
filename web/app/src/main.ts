@@ -21,6 +21,7 @@ import { createWelcome } from './welcome.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+const proveKeys = `${mac ? 'Option' : 'Alt'}+Enter`;
 
 /** A program that runs longer is stopped. The Stop button works long before that. */
 const TIME_LIMIT = 60_000;
@@ -50,6 +51,11 @@ function show(state: State, status: string, detail = '') {
   $('stop').hidden = !busy;
   $('run').hidden = busy;
   $<HTMLButtonElement>('run').disabled = !engine || busy;
+}
+
+/** What the keys for Prove do: just what the button does, and nothing while it's away because a proof runs. */
+function pressProve() {
+  if (!$('prove').hidden) $('prove').click();
 }
 
 function ready() {
@@ -452,15 +458,73 @@ function open(next: store.Program, fromLink = false) {
   welcome.opened(program.id, visiting);
 }
 
-/** The last word gets the color, as in the headings of raysaeed.com. */
+/** The last word gets the color, as in the headings of raysaeed.com. The name of the reader's own program is a button. */
 function sayName() {
+  renaming = null;
   const { name } = program;
   const cut = name.lastIndexOf(' ') + 1;
   const last = document.createElement('em');
   last.textContent = name.slice(cut);
-  $('title').replaceChildren(name.slice(0, cut), last);
-  $('about').textContent = store.exampleIds().find((one) => one.id === program.id)?.about ?? lessons.about(program.id) ?? (visiting ? 'Shared with you' : 'Your own program');
+  const isOwn = !visiting && !store.isExample(program.id);
+  if (isOwn) {
+    const button = document.createElement('button');
+    button.id = 'name';
+    button.title = 'Rename';
+    button.setAttribute('aria-label', `${name}. Rename`);
+    const words = document.createElement('span');
+    words.append(name.slice(0, cut), last);
+    button.append(words);
+    button.insertAdjacentHTML('beforeend', '<svg class="i" aria-hidden="true"><use href="#i-pen"/></svg>');
+    button.onclick = rename;
+    $('title').replaceChildren(button);
+  } else $('title').replaceChildren(name.slice(0, cut), last);
+  $('about').textContent = store.exampleIds().find((one) => one.id === program.id)?.about ?? lessons.about(program.id) ?? (visiting ? 'Shared with you' : '');
   document.title = `${name} · RattleForge`;
+}
+
+/** The field that the name is changed in, while it is. */
+let renaming: HTMLInputElement | null = null;
+
+/** Changes the name where it stands. Enter or a click elsewhere keeps it, and Escape doesn't. */
+function rename() {
+  const field = document.createElement('input');
+  Object.assign(field, { id: 'new-name', value: program.name, maxLength: 60, autocomplete: 'off', spellcheck: false, enterKeyHint: 'done' });
+  field.setAttribute('aria-label', 'Name of this program');
+  const done = (keepIt: boolean, byKey: boolean) => {
+    if (renaming !== field) return;
+    const name = field.value.replace(/\s+/g, ' ').trim();
+    // Without a name it can't be found again, so the field stays until there is one, or gives up as the reader leaves it.
+    if (keepIt && !name && byKey) {
+      field.setAttribute('aria-invalid', 'true');
+      field.placeholder = 'Type a name';
+      return;
+    }
+    if (keepIt && name && name !== program.name) {
+      program.name = store.freeName(name, program.id);
+      store.save(program);
+    }
+    sayName();
+    if (byKey) $('name').focus();
+  };
+  field.onkeydown = (event) => {
+    if (event.isComposing || !['Enter', 'Escape'].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    done(event.key === 'Enter', true);
+  };
+  field.oninput = () => field.removeAttribute('aria-invalid');
+  field.onblur = () => done(true, false);
+  $('title').replaceChildren(field);
+  renaming = field;
+  field.focus();
+  field.select();
+}
+
+/** Opens something in place of a shared program that was never kept. It can be had back, as its address goes too. */
+function leaveFor(next: store.Program) {
+  const left = visiting ? { ...program } : null;
+  open(next);
+  if (left) toast(`${left.name} wasn’t saved here.`, () => open(left, true));
 }
 
 function sayInputSize() {
@@ -511,11 +575,9 @@ function listPrograms() {
   $('lessons-row').replaceChildren(...(showLessons ? [programButton('', row.name, row.about, row.open)] : []));
   $('nothing-found').hidden = mine.length + examples.length > 0 || showLessons;
   const isExample = store.isExample(program.id);
-  $('rename').hidden = isExample;
   $('delete-program').hidden = isExample || visiting;
   $('reset-example').hidden = !store.isEdited(program.id);
-  $('this-program').hidden = wanted !== '' || (isExample && !store.isEdited(program.id));
-  $<HTMLInputElement>('new-name').value = program.name;
+  $('this-program').hidden = wanted !== '' || visiting || (isExample && !store.isEdited(program.id));
 }
 
 let undo = () => {};
@@ -554,6 +616,7 @@ const editor = createEditor({
   },
   onRun: run,
   onStop: stop,
+  onProve: pressProve,
 });
 
 // Specs and proofs
@@ -733,7 +796,7 @@ createFiles({
     const same = store.own().find((one) => one.name === found.name && one.text === found.text && one.stdin === found.stdin && store.sameFiles(one.files, found.files));
     const next = same ?? { ...found, id: crypto.randomUUID(), name: store.freeName(found.name) };
     if (!same) store.save(next);
-    if (next.id !== program.id) open(next);
+    if (next.id !== program.id) leaveFor(next);
   },
   trouble: share.trouble,
 });
@@ -767,9 +830,22 @@ $('run').onclick = run;
 $('stop').onclick = stop;
 $('retry').onclick = start;
 $('run-key').textContent = mac ? '⌘ ↵' : 'Ctrl ↵';
+$('prove-key').textContent = mac ? '⌥ ↵' : 'Alt ↵';
+$('run').setAttribute('aria-keyshortcuts', mac ? 'Meta+Enter' : 'Control+Enter');
+$('prove').setAttribute('aria-keyshortcuts', 'Alt+Enter');
+for (const [what, keys] of Object.entries({ run: mac ? '⌘+Enter' : 'Ctrl+Enter', prove: proveKeys })) {
+  document.querySelector(`[data-keys=${what}]`)!.textContent = keys;
+}
 document.addEventListener('keydown', (event) => {
   // The editor has its own bindings for Enter. These are for the rest of the page.
-  if (event.defaultPrevented || !(mac ? event.metaKey : event.ctrlKey)) return;
+  if (event.defaultPrevented || event.isComposing) return;
+  // (AltGr counts as Ctrl and Alt together on Windows)
+  if (event.key === 'Enter' && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+    event.preventDefault();
+    if (!event.repeat) pressProve();
+    return;
+  }
+  if (!(mac ? event.metaKey : event.ctrlKey)) return;
   if (event.key.toLowerCase() === 'k') {
     event.preventDefault();
     // The toggle event comes later, and by then the next letter may have been typed.
@@ -803,18 +879,11 @@ $('search').onkeydown = (event) => {
   event.preventDefault();
   document.querySelector<HTMLButtonElement>('#own-programs button, #lessons-row button, #to-prove button, #examples button')?.click();
 };
-$('new-program').onclick = () => {
+// What is open is saved first (open), and a new name is kept as the field for it loses the focus.
+for (const id of ['new-program', 'new-button']) $(id).onclick = () => {
   $('programs').hidePopover();
-  open(store.create());
+  leaveFor(store.create());
   editor.view.focus();
-};
-$('rename').onsubmit = (event) => {
-  event.preventDefault();
-  keep();
-  program.name = $<HTMLInputElement>('new-name').value.trim() || program.name;
-  store.save(program);
-  sayName();
-  $('programs').hidePopover();
 };
 $('delete-program').onclick = () => {
   const gone = { ...program };
@@ -883,6 +952,7 @@ const mod = mac ? '⌘' : 'Ctrl';
 $('keys').replaceChildren(
   ...Object.entries({
     'Run': `${mod}+Enter`,
+    'Prove': proveKeys,
     'Stop': `${mod}+Shift+Enter`,
     'Write ≤ ≡ × → in a contract': Object.keys(SYMBOLS).filter((name) => ['le', 'eq', 'and', 'to'].includes(name)).map((name) => `\\${name}`).join(' '),
     'Open a program': `${mod}+K`,

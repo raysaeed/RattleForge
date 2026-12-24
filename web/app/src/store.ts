@@ -123,9 +123,9 @@ export function own(): Program[] {
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
 
-/** The name, with a number after it if one of the reader's programs has it already. */
-export function freeName(name: string): string {
-  const names = new Set(own().map((program) => program.name));
+/** The name, with a number after it if one of the reader's programs has it already, but for the one with this `id`. */
+export function freeName(name: string, id?: string): string {
+  const names = new Set(own().filter((program) => program.id !== id).map((program) => program.name));
   let free = name;
   for (let n = 2; names.has(free); n++) free = `${name} ${n}`;
   return free;

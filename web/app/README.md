@@ -81,7 +81,7 @@ A link leads to the address that the page was opened at. For a copy that people 
 
 ## Programs in files
 
-"Save to a file", beside Share and in the menu, downloads the program that is open, with its name, code, specs, invariants, proofs and input, as JSON that a person can read. What was proved isn't in it. "Open a file" makes it one of the reader's programs, under a name that is still free, so it changes no other. It neither runs nor is proved until they press the button. Files can be up to 10 MB, and a plain `.rt` file opens too. Nothing of this leaves the device.
+New program, "Open a file" and "Save to a file" stand under the program's name. "Save to a file" downloads the program that is open, with its name, code, specs, invariants, proofs and input, as JSON that a person can read. What was proved isn't in it. "Open a file" makes it one of the reader's programs, under a name that is still free, so it changes no other. It neither runs nor is proved until they press the button. Files can be up to 10 MB, and a plain `.rt` file opens too. Nothing of this leaves the device.
 
 ## The first visit, and the lessons
 
