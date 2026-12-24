@@ -44,10 +44,10 @@
     <button id="save-button" class="go second save-file" aria-label="Save to a file" title="Save your code, proof files and input to a file"><svg class="i" aria-hidden="true"><use href="#i-save"/></svg><span>Save to a file</span></button>
     <input id="file-picker" type="file" aria-label="File to open" hidden>
   </div>
-  <button id="prove" class="go"><svg class="i checks" viewBox="0 0 28 20" aria-hidden="true"><path d="m2.500 10.800 4.200 4.200 8.300-9.800"/><path d="m14.300 13.300 1.700 1.700 8.300-9.800"/></svg><span>Prove</span><kbd id="prove-key"></kbd></button>
-  <button id="cancel-proof" class="go second" hidden><svg class="i" aria-hidden="true"><use href="#i-stop"/></svg><span>Cancel</span></button>
   <button id="run" class="go" disabled><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Run</span><kbd id="run-key"></kbd></button>
   <button id="stop" class="go" hidden><svg class="i" aria-hidden="true"><use href="#i-stop"/></svg><span>Stop</span></button>
+  <button id="prove" class="go"><svg class="i checks" viewBox="0 0 28 20" aria-hidden="true"><path d="m2.500 10.800 4.200 4.200 8.300-9.800"/><path d="m14.300 13.300 1.700 1.700 8.300-9.800"/></svg><span>Prove</span><kbd id="prove-key"></kbd></button>
+  <button id="cancel-proof" class="go second" hidden><svg class="i" aria-hidden="true"><use href="#i-stop"/></svg><span>Cancel</span></button>
 </div>
 
 <main>
@@ -174,14 +174,14 @@
   <span class="links"><button popovertarget="about-page" aria-haspopup="dialog">About</button> <a href="./privacy.html">Privacy and disclaimer</a> <a href="./licenses.html">Licenses</a></span>
 </footer>
 
-<div id="programs" popover role="dialog" aria-label="Programs">
+<div id="programs" popover role="dialog" aria-label="Programs" tabindex="-1">
   <div class="search"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input id="search" type="search" placeholder="What do you want to open?" aria-label="Search programs" autocomplete="off"><button id="new-program" class="go"><svg class="i small" aria-hidden="true"><use href="#i-plus"/></svg>New program</button></div>
   <div id="own-section">
     <h3>Your programs</h3>
     <ul id="own-programs"></ul>
   </div>
+  <p id="deleted" role="status"></p>
   <div id="this-program">
-    <button id="delete-program" class="ghost">Delete this program</button>
     <button id="reset-example" class="ghost">Put this example back as it was</button>
   </div>
   <ul id="lessons-row"></ul>
@@ -289,6 +289,7 @@
   <span class="tile big" aria-hidden="true"><svg viewBox="0 0 20 30"><use href="#rattle"/></svg></span>
   <h2 id="welcome-title">Welcome to RattleForge</h2>
   <p>RattleForge lets you use Rattle, Anthropic’s new programming language, right in your browser. It works on Windows, Mac and your phone. Proofs work best on a computer.</p>
+  <p>Run tries your code once. Prove checks that it keeps its promises for every input.</p>
   <p>It’s free, your code stays private on your device, and it works offline once it’s set up.</p>
   <div class="acts">
     <button id="welcome-run" class="go"></button>
@@ -309,6 +310,19 @@
   </ol>
   <p>Proofs work best on a computer. Prove needs Chrome or Edge 137, Firefox 134, Safari 27.3, or newer.</p>
   <button id="how-lessons" class="go">Start the lessons</button>
+  <h3 id="signs-title">Signs in promises</h3>
+  <p class="long">A promise has some signs of its own, as in <code>ensures { a ≤ result × b ≤ result }</code>. Type the short form, then press Enter.</p>
+  <ul class="signs" aria-labelledby="signs-title">
+    <li><code>≤</code> <span>at most</span> <kbd>\le</kbd></li>
+    <li><code>≥</code> <span>at least</span> <kbd>\ge</kbd></li>
+    <li><code>≡</code> <span>equal, for <code>==</code></span> <kbd>\eq</kbd></li>
+    <li><code>≢</code> <span>not equal, for <code>!=</code></span> <kbd>\ne</kbd></li>
+    <li><code>×</code> <span>and, for <code>&amp;&amp;</code></span> <kbd>\and</kbd></li>
+    <li><code>⊎</code> <span>or, for <code>||</code></span> <kbd>\or</kbd></li>
+    <li><code>→</code> <span>if this, then that</span> <kbd>\to</kbd></li>
+    <li><code>¬</code> <span>not, for <code>!</code></span> <kbd>\not</kbd></li>
+  </ul>
+  <p>Numbers that can go below zero, such as <code>i32</code>, need <code>ℤ</code> after the sign: <code>≤ℤ</code>, <code>&lt;ℤ</code>, <code>+ℤ</code>. Beside them, <code>5</code> is written <code>pos 5</code>. Type <kbd>\int</kbd> for <code>ℤ</code>.</p>
   <h3>What are the tabs?</h3>
   <ul>
     <li><b>Program:</b> your code and its promises. Run uses only this one.</li>
@@ -325,7 +339,7 @@
   <button class="quiet" popovertarget="about-page" popovertargetaction="hide" aria-label="Close" autofocus><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button>
   <h2 id="about-title">About RattleForge</h2>
   <h3>What is this?</h3>
-  <p>A free place to write, run and prove Rattle code in your browser. Rattle is Anthropic’s new programming language.</p>
+  <p>A free place to write, run and prove Rattle code in your browser. Rattle is Anthropic’s new programming language. <a id="to-rattle" href="https://github.com/anthropics/rattle" target="_blank" rel="noopener noreferrer">See Rattle on GitHub</a>.</p>
   <h3>What does Prove do?</h3>
   <p>Run tries your code once. Prove checks that your code keeps its promises for every input.</p>
   <h3>Is my code private?</h3>
@@ -353,6 +367,7 @@
     <path class="s1" d="M2.900 23.100h14.200c2 0 2.500 6 0 6H2.900c-2.500 0-2-6 0-6z"/>
   </symbol>
   <symbol id="i-grid" viewBox="0 0 20 20"><rect x="3" y="3" width="5.500" height="5.500" rx="1.200"/><rect x="11.500" y="3" width="5.500" height="5.500" rx="1.200"/><rect x="3" y="11.500" width="5.500" height="5.500" rx="1.200"/><rect x="11.500" y="11.500" width="5.500" height="5.500" rx="1.200"/></symbol>
+  <symbol id="i-bin" viewBox="0 0 20 20"><path d="M4 6h12M8 6V4.200A1.200 1.200 0 0 1 9.200 3h1.600A1.200 1.200 0 0 1 12 4.200V6M5.500 6l.700 9.700A1.400 1.400 0 0 0 7.600 17h4.800a1.400 1.400 0 0 0 1.400-1.300L14.500 6M8.500 9v5M11.500 9v5"/></symbol>
   <symbol id="i-down" viewBox="0 0 20 20"><path d="m5 7.500 5 5 5-5"/></symbol>
   <symbol id="i-menu" viewBox="0 0 20 20"><path d="M4 6.500h12M4 13.500h12"/></symbol>
   <symbol id="i-gear" viewBox="0 0 20 20"><path d="M8.43 4.31L8.68 2.31L11.32 2.31L11.57 4.31L12.91 4.87L14.50 3.63L16.37 5.50L15.13 7.09L15.69 8.43L17.69 8.68L17.69 11.32L15.69 11.57L15.13 12.91L16.37 14.50L14.50 16.37L12.91 15.13L11.57 15.69L11.32 17.69L8.68 17.69L8.43 15.69L7.09 15.13L5.50 16.37L3.63 14.50L4.87 12.91L4.31 11.57L2.31 11.32L2.31 8.68L4.31 8.43L4.87 7.09L3.63 5.50L5.50 3.63L7.09 4.87z"/><circle cx="10" cy="10" r="2.500"/></symbol>

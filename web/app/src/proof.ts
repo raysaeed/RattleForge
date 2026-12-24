@@ -57,6 +57,9 @@ export interface ProofOptions {
   goTo: (reason: Reason) => void;
   mark: (reasons: Reason[]) => void;
   writeFile: (file: string, text: string) => void;
+  /** Promises written with signs of Rust, which the prover doesn't take, and what puts all of them right. */
+  signs: () => { message: string; why: string[]; fixes: boolean; at: number; line: number; column: number; length: number }[];
+  fixSigns: () => void;
   /** Puts in the known fix of this program, or null if it has none. */
   fix: () => (() => void) | null;
   /** Gets each new state of what `report` gives, also while a proof runs. */
@@ -226,18 +229,28 @@ export function createProof(options: ProofOptions) {
 
   function refused(text: Text, result: ProofResult, contracts: Contracts) {
     if (DAMAGED.test(result.text)) return settle('failed', null, 'The prover needs a new download', `${AGAIN} This says nothing about your program.`);
-    const { kind, reasons, invariants } = readRefusal(result.text);
+    const { kind, reasons: said, invariants } = readRefusal(result.text);
+    // Where a promise has signs of Rust, what the prover says of that function comes from them, so the plain words take its place.
+    const signs = kind === 'mistake' && !stale ? options.signs() : [];
+    const lineAt = (place: number) => text.text.slice(0, place).split('\n').length;
+    const spoiled = contracts.functions.filter(({ from, to }) => signs.some(({ at }) => from <= at && at < to)).map(({ from, to }) => [lineAt(from), lineAt(to)]);
+    const rest = said.filter(({ file, line }) => !(file === MAIN && line && spoiled.some(([first, last]) => first <= line && line <= last)));
+    const reasons: Reason[] = [...signs.map(({ message, why, line, column, length }) => ({ file: MAIN, line, column, length, title: message, plain: why.join('\n') })), ...rest];
     if (kind !== 'limit') found.reasons = reasons;
     const count = reasons.length;
     if (kind === 'limit') settle('failed', text, 'The prover gave up', 'This says nothing about your program. It’s too large for the prover, or uses something that the prover can’t do yet.');
-    else if (kind === 'mistake') settle('open', text, count === 1 ? 'A mistake to fix first' : `${count} mistakes to fix first`, 'The prover can’t read this contract or proof yet, so nothing is proved.');
+    else if (kind === 'mistake') settle('open', text, count === 1 ? 'A mistake to fix first' : `${count} mistakes to fix first`, signs.length ? 'The prover can’t read this promise yet, so nothing is proved. Promises have signs of their own.' : 'The prover can’t read this contract or proof yet, so nothing is proved.');
     else settle('open', text, count === 1 ? 'One thing isn’t proved' : `${count} things aren’t proved`, promisesNothing(contracts) ? 'Rattle asks for a proof wherever this program could go wrong.' : 'So the program may break a promise, or the prover needs help to see that it doesn’t.');
     const body: HTMLElement[] = [element('ol', reasons.map((reason) => row(reason, [
       ...(reason.plain ? [element('span', reason.plain, 'plain')] : reason.detail ? [kind === 'open' ? code(reason.detail) : element('small', reason.detail)] : []),
       ...(reason.here ? [fact('Here', code(reason.here))] : []),
       ...(reason.example ? [fact('For example', code(reason.example))] : []),
     ])), 'reasons')];
-    if (invariants) {
+    if (signs.some(({ fixes }) => fixes)) {
+      const button = element('button', 'Fix it for me', 'go') as HTMLButtonElement;
+      button.onclick = () => { if (!stale) options.fixSigns(); };
+      body.push(element('div', [button, element('p', 'This writes the signs that a promise takes. You can undo it.')], 'fix'));
+    } else if (invariants) {
       const help = element('div', [
         element('p', 'The prover needs to know what holds each time a loop starts a turn. That’s called an invariant. Until you write it, the prover knows nothing about what happened before that turn.'),
       ], 'help');
@@ -259,7 +272,7 @@ export function createProof(options: ProofOptions) {
     $('proof-body').replaceChildren(...body);
     $('proof-words').hidden = false;
     $('proof-text').textContent = result.text.replaceAll('src/program/', '').trim();
-    if (kind !== 'limit') options.mark(reasons.filter((reason) => reason.line));
+    if (kind !== 'limit') options.mark(rest.filter((reason) => reason.line));
   }
 
   /** Shows what goes on, with the seconds that it takes. */

@@ -38,6 +38,8 @@ export interface Contracts {
   hidden: boolean;
   /** It declares or gives functions of other languages. The prover takes the contracts of those as true. */
   outside: boolean;
+  /** Where the text of each `requires` and `ensures` of a function is, and where that function's parameters start. */
+  clauses: { from: number; to: number; head: number }[];
 }
 
 export const promisesNothing = ({ functions, facts, invariants }: Contracts) => !functions.length && !facts.length && !invariants.length;
@@ -98,7 +100,7 @@ function afterClause(source: string, open: number): number {
 }
 
 export function readContracts(source: string): Contracts {
-  const found: Contracts = { functions: [], facts: [], invariants: [], hidden: false, outside: false };
+  const found: Contracts = { functions: [], facts: [], invariants: [], hidden: false, outside: false, clauses: [] };
   let place = 0;
 
   function next(from = place): Token | null {
@@ -145,6 +147,7 @@ export function readContracts(source: string): Contracts {
     // A `panics_only_if` or a `total_if` takes the place of a mark, so with one of them nothing is said of it.
     let limited = false;
     let depth = 0;
+    const head = place;
     for (;;) {
       const token = next();
       if (!token || (depth === 0 && token.text === '{')) break;
@@ -164,6 +167,7 @@ export function readContracts(source: string): Contracts {
         const text = clauseText(after.from, place);
         if (token.text === 'requires') it.needs.push(text);
         if (token.text === 'ensures') it.keeps.push(text);
+        if (counts && (token.text === 'requires' || token.text === 'ensures') && source[place - 1] === '}') found.clauses.push({ from: after.from + 1, to: place - 1, head });
         if (token.text === 'panics_only_if' || token.text === 'total_if') limited = true;
       }
     }

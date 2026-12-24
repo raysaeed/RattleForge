@@ -60,26 +60,40 @@ function symbols(context: CompletionContext): CompletionResult | null {
 class LineNote extends WidgetType {
   readonly text: string;
   readonly kind: string;
-  constructor(text: string, kind: string) {
+  /** Does what the note says, for those that come with a button. */
+  readonly fix?: () => void;
+  constructor(text: string, kind: string, fix?: () => void) {
     super();
     this.text = text;
     this.kind = kind;
+    this.fix = fix;
   }
   override eq(other: LineNote) {
-    return other.text === this.text && other.kind === this.kind;
+    return other.text === this.text && other.kind === this.kind && other.fix === this.fix;
+  }
+  /** A click on a note puts the cursor in its line, as a click beside it does. Only its button is its own. */
+  override ignoreEvent(event: Event) {
+    return event.target instanceof Element && !!event.target.closest('button');
   }
   toDOM() {
     const note = document.createElement('span');
     note.className = `${this.kind}-note`;
     note.append(...withCode(this.text.split('\n')[0]));
+    if (this.fix) {
+      const button = document.createElement('button');
+      button.textContent = 'Fix';
+      button.setAttribute('aria-label', 'Fix this promise');
+      button.onclick = this.fix;
+      note.append(button);
+    }
     return note;
   }
 }
 
-type Mark = Pick<Mistake, 'message' | 'line' | 'column' | 'length'>;
+type Mark = Pick<Mistake, 'message' | 'line' | 'column' | 'length'> & { fix?: () => void };
 
-/** Marks on lines, each with a note: one kind for mistakes, and one for what the prover couldn't show. */
-function lineMarks(kind: 'mistake' | 'unproved') {
+/** Marks on lines, each with a note: for mistakes, for what the prover couldn't show, and for Rust's signs in a promise. */
+function lineMarks(kind: 'mistake' | 'unproved' | 'hint') {
   const set = StateEffect.define<Mark[]>();
   const field = StateField.define<DecorationSet>({
     create: () => Decoration.none,
@@ -102,7 +116,7 @@ function lineMarks(kind: 'mistake' | 'unproved') {
           return [
             Decoration.line({ class: `${kind}-line` }).range(line.from),
             ...(mark.length && to > from ? [Decoration.mark({ class: `${kind}-text` }).range(from, to)] : []),
-            Decoration.widget({ widget: new LineNote(mark.message, kind), side: 1 }).range(line.to),
+            Decoration.widget({ widget: new LineNote(mark.message, kind, mark.fix), side: 1 }).range(line.to),
           ];
         });
         marks = Decoration.set(ranges, true);
@@ -115,6 +129,7 @@ function lineMarks(kind: 'mistake' | 'unproved') {
 }
 const mistakeMarks = lineMarks('mistake');
 const unprovedMarks = lineMarks('unproved');
+const hintMarks = lineMarks('hint');
 
 /** The path of the program itself. Its specs and proofs are other files. */
 export const MAIN = 'src/main.rt';
@@ -156,6 +171,7 @@ export function createEditor(options: EditorOptions) {
     syntaxHighlighting(colors),
     mistakeMarks.field,
     unprovedMarks.field,
+    hintMarks.field,
     matchMedia('(max-width: 760px)').matches ? EditorView.lineWrapping : [],
     EditorView.contentAttributes.of({
       autocapitalize: 'off',
@@ -231,9 +247,16 @@ export function createEditor(options: EditorOptions) {
       const to = text.length - same;
       view.dispatch({ changes: { from, to: old.length - same, insert: text.slice(from, to) }, selection: { anchor: from, head: to }, effects: EditorView.scrollIntoView(from, { y: 'center' }), annotations: isolateHistory.of('full') });
     },
+    /** Makes some small changes in the program that is on screen. One undo takes them all back. */
+    edit(changes: { from: number; to: number; insert: string }[]) {
+      show(MAIN);
+      view.dispatch({ changes, effects: EditorView.scrollIntoView(changes[0].from), annotations: isolateHistory.of('full') });
+    },
     /** The program itself, whichever file is on screen. */
     text: () => (shown === MAIN ? view.state : others.get(MAIN)!).doc.toString(),
     showMistakes: (mistakes: Mistake[]) => mark(MAIN, mistakeMarks.set.of(mistakes)),
+    /** Marks what a promise would need written another way. */
+    showHints: (hints: Mark[]) => mark(MAIN, hintMarks.set.of(hints)),
     /** Marks what a proof lacks, by file. */
     showUnproved(marks: (Mark & { file: string })[]) {
       for (const file of [shown, ...others.keys()]) mark(file, unprovedMarks.set.of(marks.filter((one) => one.file === file)));

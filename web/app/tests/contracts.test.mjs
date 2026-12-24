@@ -153,6 +153,11 @@ test('mistakes, limits, and words that nobody foresaw', () => {
   assert.equal(readRefusal(`${typo}${OPEN}`).kind, 'mistake');
   assert.equal(readRefusal('error: this rests on the axiom `a`\n --> src/program/proofs/Lib.antt:1:1\n').reasons[0].file, 'proofs/Lib.antt');
   assert.equal(readRefusal('error: no proof can be generated yet for an upcast\n --> src/program/src/main.rt:3:1\n').kind, 'limit');
+  // What a newcomer from Rust meets most has plain words, once a line, and the prover's own below them.
+  const say = (...messages) => readRefusal(messages.map((it, at) => `error: ${it}\n --> src/program/src/main.rt:4:${at + 1}\n\n`).join('')).reasons.map(({ title, detail }) => [title.slice(0, 32), detail]);
+  const below = 'expected type ℕ, but this has type ℤ';
+  assert.deepEqual(say(below, `computed as far as they go, the two types are ℕ (expected) and ℤ (found): ${below}`), [['Numbers that can go below zero, ', below]]);
+  assert.equal(say('expected type ℕ, but this has type RattleIeee.Float.Float')[0][0], 'expected type ℕ, but this has ty');
   const other = readRefusal('something else');
   assert.deepEqual([other.kind, other.reasons.length, other.reasons[0].detail], ['mistake', 1, 'something else']);
 });

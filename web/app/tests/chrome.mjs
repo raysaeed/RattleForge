@@ -257,9 +257,9 @@ await check('the keyboard alone', async () => {
   const at = () => page.evaluate(() => document.activeElement.id || document.activeElement.className || document.activeElement.tagName);
   const path = [];
   for (let n = 0; n < 11; n++) { await page.keyboard.press('Tab'); path.push(await at()); }
-  assert.equal(path[10], 'run');
+  assert.equal(path[10], 'prove');
   for (let n = 0; n < 6 && !/cm-|check/.test(path.at(-1)); n++) { await page.keyboard.press('Tab'); path.push(await at()); }
-  assert.deepEqual(path.slice(0, 10), ['programs-button', 'pill help-link', 'pill help-link', 'share-button', 'more-button', 'lessons-start', 'new-button', 'open-file', 'save-button', 'prove']);
+  assert.deepEqual(path.slice(0, 10), ['programs-button', 'pill help-link', 'pill help-link', 'share-button', 'more-button', 'lessons-start', 'new-button', 'open-file', 'save-button', 'run']);
   if (path.at(-1) === 'check') { await page.keyboard.press('Tab'); path.push(await at()); }
   assert.match(path.at(-1), /cm-/);
   await page.keyboard.press('Control+Enter');
@@ -440,7 +440,8 @@ await check('About, from the foot of the page and from the menu, also on a phone
     const text = await about.innerText();
     for (const heading of ['What is this?', 'What does Prove do?', 'Is my code private?', 'Is it finished?', 'Who made it?']) assert(text.includes(heading), heading);
     assert.match(text, /Ray Saeed, with Claude and Neon, and tested with Hermes\. It isn’t made or endorsed by Anthropic\./);
-    assert.equal(await about.locator('a').first().getAttribute('href'), 'https://raysaeed.com');
+    assert.equal(await about.locator('a', { hasText: 'Ray Saeed' }).getAttribute('href'), 'https://raysaeed.com');
+    assert.equal(await about.locator('a', { hasText: 'See Rattle on GitHub' }).getAttribute('href'), 'https://github.com/anthropics/rattle');
     const follow = about.locator('a', { hasText: 'Follow me on X' });
     assert.deepEqual(await follow.evaluate((it) => [it.href, it.target, it.rel]), ['https://x.com/RaySaeedTech', '_blank', 'noopener noreferrer']);
     assert(text.includes(`Version ${JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version} (beta)`), 'the version of package.json');
@@ -629,6 +630,7 @@ await check('the privacy page, and no cookies', async () => {
     page.on('response', (response) => answers.push(response));
     await page.goto(home);
     await page.waitForFunction(() => document.body.dataset.state === 'ready');
+    await page.click('#welcome-close');
     await page.click('#run');
     await page.waitForFunction(() => document.body.dataset.state === 'finished');
     if (viewport.width <= 820) await page.click('#more-button');
@@ -882,6 +884,116 @@ await check('the files above the code are never cut: with one and with several, 
   }
   return [...said].join(', ');
 });
+await check('a promise with the signs of Rust gets a hint while typing, and one press puts it right', async () => {
+  for (const options of [{}, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }]) {
+    const { page } = await context({ permissions: ['clipboard-read', 'clipboard-write'], ...options });
+    await page.addInitScript(() => localStorage.getItem('rattleforge.open') ?? localStorage.setItem('rattleforge.open', 'example-halfway'));
+    await page.goto(home);
+    await page.waitForFunction(() => document.body.dataset.state === 'ready');
+    await write(page, 'fn larger(a: i32, b: i32) -> i32\n    ensures { a <= result && b <= result }\n{\n    if a > b { a } else { b }\n}\nfn main() {}\n');
+    const note = page.locator('.hint-note'), code = () => page.evaluate(() => JSON.parse(Object.entries(localStorage).find(([key]) => key.startsWith('rattleforge.program.'))[1]).text);
+    await note.waitFor();
+    assert.match(await note.innerText(), /^Write it as a ≤ℤ result × b ≤ℤ result\s*Fix$/);
+    await page.waitForFunction(() => document.getElementById('check').textContent === '1 hint for Prove');
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.click('#check');
+    await page.waitForFunction(() => document.getElementById('no-mistakes').textContent.startsWith('The code compiles.'));
+    assert.match(await page.locator('#pane-mistakes').innerText(), /The code compiles\. Before you press Prove, write this promise another way:\s+Line 2\s+Write it as[^]*which end in ℤ\.\s+Fix it for me/);
+    await page.click('#mistakes .ghost');
+    await page.waitForFunction(() => document.getElementById('check').textContent === 'Code compiles');
+    assert.equal(await note.count(), 0);
+    await page.waitForTimeout(900);
+    assert.match(await code(), /ensures \{ a ≤ℤ result × b ≤ℤ result \}/);
+    // One undo takes it back. Without the setting, nothing is said while typing.
+    await page.click('.cm-content');
+    await page.keyboard.press('Control+z');
+    await note.waitFor();
+    await page.click('#more-button');
+    await page.click('label:has(#live)');
+    assert.equal(await note.count(), 0);
+    await page.context().close();
+  }
+});
+await check('a click on a note puts the cursor in its line, and long lines go under the line numbers', async () => {
+  const { page } = await context({ permissions: ['clipboard-read', 'clipboard-write'] });
+  await page.goto(home);
+  await page.waitForFunction(() => document.body.dataset.state === 'ready');
+  await page.click('#welcome-close');
+  await write(page, `fn main() {\n    let a = 1;\n    nothing();\n    println!("${'long '.repeat(60)}");\n}\n`);
+  await page.locator('.mistake-note').first().click();
+  assert.match(await page.locator('#cursor').innerText(), /^Line 3,/);
+  await page.evaluate(() => { document.querySelector('.cm-scroller').scrollLeft = 300; });
+  // What is on top over the numbers is their own column, and nothing shows through it.
+  const [on, alpha] = await page.evaluate(() => {
+    const gutters = document.querySelector('.cm-gutters'), { left, width, top } = gutters.getBoundingClientRect();
+    const canvas = new OffscreenCanvas(1, 1).getContext('2d');
+    canvas.fillStyle = getComputedStyle(gutters).backgroundColor;
+    canvas.fillRect(0, 0, 1, 1);
+    return [!!document.elementFromPoint(left + width / 2, top + 95)?.closest('.cm-gutters'), canvas.getImageData(0, 0, 1, 1).data[3]];
+  });
+  assert.deepEqual([on, alpha], [true, 255]);
+  await page.context().close();
+});
+await check('a bin on each program of the reader’s own asks first, and the menu stays open', async () => {
+  for (const options of [{}, { viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true }]) {
+    const { page } = await context(options);
+    await page.addInitScript(() => {
+      if (localStorage.getItem('rattleforge.open')) return;
+      for (const name of ['Alpha', 'Beta', 'Gamma', 'Delta']) localStorage.setItem(`rattleforge.program.${name}`, JSON.stringify({ name, text: `// ${name}\nfn main() {}\n`, stdin: '', files: {} }));
+      localStorage.setItem('rattleforge.open', 'Gamma');
+    });
+    await page.goto(home);
+    await page.waitForFunction(() => document.body.dataset.state === 'ready');
+    await page.click('#programs-button');
+    const names = () => page.locator('#own-programs strong').allInnerTexts(), bin = (name) => page.getByRole('button', { name: `Delete ${name}`, exact: true });
+    const focus = () => page.evaluate(() => document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent);
+    const stored = () => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('rattleforge.program.')).length);
+    assert.deepEqual(await names(), ['Alpha', 'Beta', 'Delta', 'Gamma']);
+    assert.equal(await page.locator('.bin').count(), 4, 'none on the examples');
+    const { width, height } = await bin('Beta').boundingBox();
+    assert(width >= 44 && height >= 44, `${width} x ${height}`);
+    await bin('Beta').click();
+    const ask = page.getByRole('alertdialog', { name: 'Delete Beta?' });
+    assert.match(await ask.innerText(), /This deletes it from this device for good\.\s+Delete\s+Cancel/);
+    assert.equal(await focus(), 'Cancel');
+    await page.keyboard.press('Escape');
+    assert.deepEqual([await stored(), await focus(), await page.locator('#programs').isVisible()], [4, 'Delete Beta', true]);
+    // Two in a row, the second by keys, and then the one that is open.
+    await bin('Beta').click();
+    await ask.getByRole('button', { name: 'Delete' }).click();
+    assert.deepEqual([await stored(), await focus(), await names()], [3, 'Delete Delta', ['Alpha', 'Delta', 'Gamma']]);
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Enter');
+    assert.deepEqual([await stored(), await focus(), await page.locator('#deleted').innerText()], [2, 'Delete Gamma', 'Delta is deleted.']);
+    await bin('Gamma').click();
+    await page.locator('.ask .danger').click();
+    assert.deepEqual([await stored(), await names(), await page.locator('#title').innerText(), await page.locator('#programs').isVisible()], [1, ['Alpha'], 'Alpha', true]);
+    await bin('Alpha').click();
+    await page.locator('.ask .danger').click();
+    assert.deepEqual([await stored(), await names(), await page.locator('#title').innerText(), await page.locator('#programs').isVisible()], [0, [], 'Halfway', true]);
+    await page.reload();
+    await page.waitForFunction(() => document.body.dataset.state === 'ready');
+    assert.equal(await stored(), 0, 'nothing brings them back');
+    await page.context().close();
+  }
+});
+await check('Run stands before Prove on a computer, for the eye and for the Tab key', async () => {
+  const { page } = await context();
+  await page.addInitScript(() => localStorage.setItem('rattleforge.open', 'example-halfway'));
+  await page.goto(home);
+  await page.waitForFunction(() => document.body.dataset.state === 'ready');
+  for (const width of [821, 900, 1024, 1280, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 800 });
+    const [run, prove] = [await page.locator('#run').boundingBox(), await page.locator('#prove').boundingBox()];
+    assert(run.x + run.width <= prove.x && Math.abs(run.y - prove.y) < 1, `${width}`);
+  }
+  await page.focus('#run');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'prove');
+  await page.context().close();
+});
+
 part = process.env.PART; // (both halves)
 await check('nothing asked of another site, and no errors in the console', () => {
   assert.deepEqual(outside, []);

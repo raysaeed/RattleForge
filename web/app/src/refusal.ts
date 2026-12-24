@@ -123,6 +123,17 @@ function numbers(goal: string): string | undefined {
   return names?.length ? names.join(', ') : undefined;
 }
 
+/** What some of the prover's words for a contract come down to. Only those that a newcomer from Rust meets most, each tried with the prover. */
+const PLAIN: [RegExp, string][] = [
+  [/^expected type ℕ, but this has type ℤ|^computed as far as they go, the two types are ℕ \(expected\) and ℤ|^the numeral \d+ is checked against ℤ/, 'Numbers that can go below zero, such as `i32`, need signs of their own: `≤ℤ`, `+ℤ`, and `pos 5` for `5`'],
+  [/ has type RattleOwnership\.References\.RefValue /, 'This is a reference. Write `.now` after its name for the value behind it'],
+  [/ has type RattleOwnership\.References\.MutValue /, 'This is a `&mut`. Write `.old` after its name for what it was, or `.new` for what it is at the end'],
+  [/^expected type Bool, but this has type Type 0/, 'A statement stands here in place of a value. Join statements with `×` for “and” or `⊎` for “or”, not with `&&` or `||`'],
+  [/^expected type Type \S+, but this has type Bool/, 'This is a value, true or false. Say which one it is, as in `result ≡ true`'],
+  [/^non-associative operators of one level side by side/, 'Put parentheses around each part, and compare two things at a time'],
+  [/^expected the end of the term, found as\b/, 'A promise has no `as`'],
+];
+
 const LIMIT = /step limit|memory limit|step or memory limit|MiB of stack|too deep|deeper than|could not allocate|no proof can be generated yet|compiler bug/;
 
 export function readRefusal(text: string): Refusal {
@@ -147,9 +158,10 @@ export function readRefusal(text: string): Refusal {
     if (!subject) {
       const carets = /^ *\| *(\^+)/m.exec(block);
       const more = lines.slice(at < 0 ? 1 : at + 1).filter((line) => !/^ *\d* *\|/.test(line) && !/^found \d+ error/.test(line)).map((line) => line.trim()).filter(Boolean);
-      const reason = { ...where, length: carets?.[1].length, title: message, detail: more.join('\n') || undefined };
+      const plain = PLAIN.find(([words]) => words.test(message))?.[1];
+      const reason = { ...where, length: carets?.[1].length, title: plain ?? message, detail: (plain ? message : more.join('\n')) || undefined };
       // (a clause is read twice where it is stated and proved, and then said twice)
-      if (!refusal.reasons.some((it) => it.title === reason.title && it.file === file && it.line === reason.line && it.column === reason.column)) refusal.reasons.push(reason);
+      if (!refusal.reasons.some((it) => it.title === reason.title && it.file === file && it.line === reason.line && (plain || it.column === reason.column))) refusal.reasons.push(reason);
       continue;
     }
     open++;

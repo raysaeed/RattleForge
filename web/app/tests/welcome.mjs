@@ -68,7 +68,7 @@ const packs = () => requests.filter((path) => path.endsWith('.zst'));
 const WORDS = [
   'Welcome to RattleForge',
   'RattleForge lets you use Rattle, Anthropic’s new programming language, right in your browser. It works on Windows, Mac and your phone. Proofs work best on a computer.',
-  'It’s free, your code stays private on your device, and it works offline once it’s set up.',
+  'Run tries your code once. Prove checks that it keeps its promises for every input.', 'It’s free, your code stays private on your device, and it works offline once it’s set up.',
   'Try the example', 'Start the lessons', 'Prove downloads 141 MB the first time and takes 1.3 GB of space.',
 ];
 const TABLET = { size: [768, 1024], hasTouch: true };

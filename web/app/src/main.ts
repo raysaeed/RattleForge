@@ -15,6 +15,7 @@ import { createShare } from './share.ts';
 import { createPicture } from './picture.ts';
 import { createProgress } from './progress.ts';
 import { reportAddress } from './report.ts';
+import { placeOf, readSigns, type Hint } from './signs.ts';
 import * as store from './store.ts';
 import { byTouch } from './touch.ts';
 import { createWelcome } from './welcome.ts';
@@ -160,20 +161,52 @@ function fadeFiles() {
   style.setProperty('--after', `${Math.min(24, Math.max(0, scrollWidth - clientWidth - scrollLeft))}px`);
 }
 
-/** Shows what the compiler said, in the text and in the list. Null means that it hasn't looked yet. */
-function setMistakes(mistakes: Mistake[] | null) {
+/** What the compiler said. Null means that it hasn't looked yet. */
+let mistakes: Mistake[] | null = null;
+/** Promises with signs that the prover doesn't take. It would say so itself, but only after a proof. */
+let hints: Hint[] = [];
+
+function setMistakes(now: Mistake[] | null) {
+  mistakes = now;
   editor.showMistakes(mistakes ?? []);
+  sayFindings();
+}
+
+function setHints(now: Hint[]) {
+  hints = now;
+  const text = editor.text();
+  editor.showHints(hints.map((hint) => ({ message: hint.message, ...placeOf(text, hint), fix: hint.edits ? () => fixSigns(hint) : undefined })));
+  sayFindings();
+}
+
+/** Writes a promise with the signs that it takes, or all of them. It looks again, as the text may have changed since the hint. */
+function fixSigns(one?: Hint) {
+  const like = (all: Hint[]) => all.filter(({ message }) => message === one?.message);
+  const now = readSigns(editor.text(), program.files);
+  const some = one ? like(now).slice(like(hints).indexOf(one)).slice(0, 1) : now;
+  const edits = some.flatMap((hint) => hint.edits ?? []);
+  if (!edits.length) return;
+  view('code');
+  editor.edit(edits);
+  listFiles();
+  setHints(readSigns(editor.text(), program.files));
+}
+
+/** Shows what was found, in the badge and in the list. */
+function sayFindings() {
   const count = mistakes?.length ?? 0;
   const words = count === 1 ? '1 mistake' : `${count} mistakes`;
+  const some = hints.length === 1 ? '1 hint' : `${hints.length} hints`;
   const check = $('check');
-  check.dataset.check = mistakes === null ? 'none' : count ? 'bad' : 'good';
-  badge = mistakes === null ? ['', '', ''] : count ? [words, String(count), ''] : ['Code compiles', 'Compiles', ''];
+  check.dataset.check = count ? 'bad' : hints.length ? 'hint' : mistakes === null ? 'none' : 'good';
+  badge = count ? [words, String(count), ''] : hints.length ? [`${some} for Prove`, some, ''] : mistakes === null ? ['', '', ''] : ['Code compiles', 'Compiles', ''];
   check.setAttribute('aria-label', badge[0]);
   fitHead();
-  $('mistake-count').hidden = !count;
-  $('mistake-count').textContent = String(count);
+  $('mistake-count').hidden = !count && !hints.length;
+  $('mistake-count').textContent = String(count + hints.length);
   $('no-mistakes').hidden = count > 0;
-  $('no-mistakes').textContent = mistakes === null ? 'Nothing checked yet.' : 'The code compiles. Only Prove checks its promises.';
+  $('no-mistakes').textContent = hints.length ? `${mistakes === null ? '' : 'The code compiles. '}Before you press Prove, write ${hints.length === 1 ? 'this promise' : 'these promises'} another way:`
+    : mistakes === null ? 'Nothing checked yet.' : 'The code compiles. Only Prove checks its promises.';
   $('mistakes').replaceChildren(
     ...(mistakes ?? []).map((mistake) => {
       const item = document.createElement('li');
@@ -195,6 +228,37 @@ function setMistakes(mistakes: Mistake[] | null) {
         listFiles();
       };
       item.append(button);
+      return item;
+    }),
+    ...hints.map((hint) => {
+      const item = document.createElement('li');
+      item.className = 'hint';
+      const button = document.createElement('button');
+      const where = document.createElement('span');
+      const place = placeOf(editor.text(), hint);
+      where.textContent = `Line ${place.line}`;
+      const message = document.createElement('strong');
+      message.append(...withCode(hint.message));
+      button.append(where, message);
+      for (const reason of hint.why) {
+        const line = document.createElement('small');
+        line.append(...withCode(reason));
+        button.append(line);
+      }
+      button.onclick = () => {
+        view('code');
+        editor.goTo(place);
+        listFiles();
+      };
+      item.append(button);
+      if (hint.edits) {
+        const fix = document.createElement('button');
+        fix.className = 'ghost';
+        fix.textContent = 'Fix it for me';
+        fix.setAttribute('aria-label', `Fix the promise in line ${place.line} for me`);
+        fix.onclick = () => fixSigns(hint);
+        item.append(fix);
+      }
       return item;
     }),
   );
@@ -241,6 +305,7 @@ function finish(result: Result) {
 
 let checking: AbortController | null = null;
 let checkSoon = 0;
+let hintSoon = 0;
 let live = store.read('rattleforge.live') !== 'off';
 
 function stopCheck() {
@@ -252,6 +317,8 @@ function stopCheck() {
 
 function checkLater(wait: number) {
   stopCheck();
+  clearTimeout(hintSoon);
+  if (live) hintSoon = window.setTimeout(() => setHints(readSigns(editor.text(), program.files)), wait);
   if (live && engine && !running) checkSoon = window.setTimeout(check, wait);
 }
 
@@ -449,6 +516,7 @@ function open(next: store.Program, fromLink = false) {
   sayName();
   clearResults();
   setMistakes(null);
+  setHints([]);
   openTab('output');
   view('code');
   sayWhereSaved();
@@ -557,13 +625,89 @@ function programButton(id: string, name: string, about: string, onChoose?: () =>
   return item;
 }
 
+/** One of the reader's own programs, with a bin at the end of its row. That one asks first, in the same row. */
+function ownRow(one: store.Program) {
+  const item = programButton(one.id, one.name, '');
+  const bin = document.createElement('button');
+  bin.className = 'bin';
+  bin.dataset.id = one.id;
+  bin.title = 'Delete';
+  bin.setAttribute('aria-label', `Delete ${one.name}`);
+  bin.innerHTML = '<svg class="i" aria-hidden="true"><use href="#i-bin"/></svg>';
+  bin.onclick = () => askToDelete(one);
+  item.classList.add('own');
+  item.append(bin);
+  return item;
+}
+
+const binOf = (id: string) => [...document.querySelectorAll<HTMLElement>('#own-programs .bin')].find((bin) => bin.dataset.id === id);
+/** Does something to the menu that would scroll it. */
+function keepPlace(change: () => void) {
+  const { scrollTop } = $('programs');
+  change();
+  $('programs').scrollTop = scrollTop;
+}
+
+function askToDelete({ id, name }: store.Program) {
+  // One question at a time.
+  keepPlace(listPrograms);
+  const row = binOf(id)!.parentElement!;
+  const ask = document.createElement('div');
+  ask.className = 'ask';
+  ask.setAttribute('role', 'alertdialog');
+  ask.setAttribute('aria-labelledby', 'ask-title');
+  ask.setAttribute('aria-describedby', 'ask-about');
+  const title = document.createElement('strong');
+  title.id = 'ask-title';
+  title.textContent = `Delete ${name}?`;
+  const about = document.createElement('p');
+  about.id = 'ask-about';
+  about.textContent = 'This deletes it from this device for good.';
+  const yes = document.createElement('button');
+  yes.className = 'danger';
+  yes.textContent = 'Delete';
+  const no = document.createElement('button');
+  no.className = 'ghost';
+  no.textContent = 'Cancel';
+  no.onclick = () => {
+    keepPlace(listPrograms);
+    binOf(id)?.focus({ preventScroll: true });
+  };
+  yes.onclick = () => {
+    // (what is open is saved as something else opens, so it goes after that)
+    if (id === program.id) open(store.own().find((one) => one.id !== id) ?? store.load(store.exampleIds()[0].id)!);
+    store.forget(id);
+    // The menu stays as it is, for whoever wants to delete another one: the next one's bin has the focus now, or else the last one's.
+    const at = [...$('own-programs').children].indexOf(row);
+    keepPlace(listPrograms);
+    $('deleted').textContent = `${name} is deleted.`;
+    const bins = document.querySelectorAll<HTMLElement>('#own-programs .bin');
+    (bins[Math.min(at, bins.length - 1)] ?? $('programs')).focus({ preventScroll: true });
+  };
+  ask.onkeydown = (event) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    no.click();
+  };
+  const buttons = document.createElement('div');
+  // Cancel comes where the bin was, so that a second press on it deletes nothing.
+  buttons.append(yes, no);
+  ask.append(title, about, buttons);
+  row.replaceChildren(ask);
+  row.className = 'asking';
+  no.focus();
+  row.scrollIntoView({ block: 'nearest' });
+}
+
 function listPrograms() {
+  $('deleted').textContent = '';
   saveNow();
   const wanted = $<HTMLInputElement>('search').value.trim().toLowerCase();
   const matches = (text: string) => text.toLowerCase().includes(wanted);
   const mine = store.own().filter((one) => matches(one.name));
   const examples = store.exampleIds().filter((one) => matches(`${one.name} ${one.about} ${one.contracts ? 'contracts promises prove' : ''}`));
-  $('own-programs').replaceChildren(...mine.map((one) => programButton(one.id, one.name, '')));
+  $('own-programs').replaceChildren(...mine.map(ownRow));
   $('own-section').hidden = !mine.length;
   // Those that Prove has something to check in come first.
   for (const [id, some] of Object.entries({ 'to-prove': examples.filter((one) => one.contracts), examples: examples.filter((one) => !one.contracts) })) {
@@ -575,9 +719,8 @@ function listPrograms() {
   $('lessons-row').replaceChildren(...(showLessons ? [programButton('', row.name, row.about, row.open)] : []));
   $('nothing-found').hidden = mine.length + examples.length > 0 || showLessons;
   const isExample = store.isExample(program.id);
-  $('delete-program').hidden = isExample || visiting;
   $('reset-example').hidden = !store.isEdited(program.id);
-  $('this-program').hidden = wanted !== '' || visiting || (isExample && !store.isEdited(program.id));
+  $('this-program').hidden = wanted !== '' || visiting || !isExample || !store.isEdited(program.id);
 }
 
 let undo = () => {};
@@ -738,6 +881,17 @@ const proof = createProof({
   },
   mark: (reasons) => editor.showUnproved(reasons.map((reason) => ({ file: reason.file, message: reason.title, line: reason.line!, column: reason.column ?? 1, length: reason.length ?? 0 }))),
   writeFile,
+  signs() {
+    // (shown in the code too, also where nothing is said while typing)
+    setHints(readSigns(editor.text(), program.files));
+    return hints.map(({ message, why, ...hint }) => ({ message, why, fixes: !!hint.edits, ...placeOf(editor.text(), hint), at: hint.from }));
+  },
+  fixSigns() {
+    const before = editor.text();
+    fixSigns();
+    toast('Fixed. Press Prove to check it.', () => editor.change(before));
+    if (!byTouch()) $('prove').focus();
+  },
   fix() {
     const { id } = program;
     const fixed = id === store.exampleIds()[0].id ? fixHalfway(editor.text()) : null;
@@ -885,16 +1039,6 @@ for (const id of ['new-program', 'new-button']) $(id).onclick = () => {
   leaveFor(store.create());
   editor.view.focus();
 };
-$('delete-program').onclick = () => {
-  const gone = { ...program };
-  $('programs').hidePopover();
-  open(store.own().find((one) => one.id !== gone.id) ?? store.original(store.exampleIds()[0].id)!);
-  store.forget(gone.id);
-  toast(`Deleted ${gone.name}.`, () => {
-    store.save(gone);
-    open(gone);
-  });
-};
 $('reset-example').onclick = () => {
   const mine = { ...program };
   $('programs').hidePopover();
@@ -935,8 +1079,10 @@ $<HTMLInputElement>('live').checked = live;
 $('live').onchange = () => {
   live = $<HTMLInputElement>('live').checked;
   store.write('rattleforge.live', live ? 'on' : 'off');
-  if (live) checkLater(0);
-  else stopCheck();
+  if (live) return checkLater(0);
+  stopCheck();
+  clearTimeout(hintSoon);
+  setHints([]);
 };
 
 for (const radio of document.querySelectorAll<HTMLInputElement>('[name=theme]')) {

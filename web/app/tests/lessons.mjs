@@ -353,9 +353,12 @@ await part('around', async (first, context) => {
     await page.keyboard.press('Enter');
     assert.equal(await at(), 'lesson');
     await page.keyboard.press('Shift+Tab');
+    assert.equal(await at(), 'prove');
+    await page.keyboard.press('Shift+Tab');
     assert.equal(await at(), 'run');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.body.dataset.state === 'finished');
+    await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
     assert.equal(await at(), 'lesson-write');
     await page.keyboard.press('Enter');
