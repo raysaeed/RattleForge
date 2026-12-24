@@ -63,9 +63,8 @@ CHROME=path/to/chrome npm run test:welcome      # the first visit, at every size
 CHROME=path/to/chrome npm run test:offline      # with the site gone, and from one version to the next
 CHROME=path/to/chrome npm run test:start        # with a file missing that the page starts with, and never more than one reload by itself
 npm run windows                                 # to release/RattleForge-windows.zip
-npm run preview -- FOLDER                       # what the branch rattleforge-preview holds
-npm run launch -- FOLDER [--github]             # the real site's folder; --github links the code and a new issue, once anyone can open them
-npm run launch -- --readme                      # writes the site's address into ../../README.md, once it's up
+npm run preview -- FOLDER                       # a site to try things on, which search engines stay out of
+npm run launch -- FOLDER --github               # the real site's folder, which the branch rattleforge-live holds; --github links the code and a new issue
 CHROME=path/to/chrome npm run test:launch       # both folders: their tags, headers and links, and that the page works
 npm run dev                                     # while working on it
 ```

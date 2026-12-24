@@ -7,13 +7,12 @@
 //
 //   node scripts/launch.mjs FOLDER             a folder that doesn't exist yet
 //   node scripts/launch.mjs FOLDER --github    with links to the code and to report a bug, for when anyone can open them
-//   node scripts/launch.mjs --readme           writes the address into the repository's readme, for when the site is up
 //
 // `npx wrangler deploy` in the folder puts the site online, and gives it its address.
 
 import { execFileSync } from 'node:child_process';
-import { cpSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { cpSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { app, siteFolder } from './site-folder.mjs';
 
 const HOST = 'rattleforge.raysaeed.com';
@@ -25,45 +24,37 @@ const PICTURE = 'link-preview.png';
 const ALT = 'The words “Write, run and prove Rattle code in your browser” beside a short function marked “Your code is proved”.';
 
 const options = process.argv.slice(2);
-if (options.includes('--readme')) {
-  const path = resolve(process.env.README ?? join(app, '../../README.md'));
-  const text = readFileSync(path, 'utf8');
-  const changed = text.replace(/^The site isn't online yet\..*$/m, `**Open it at [${HOST}](${SITE}).** You can also [build it yourself](#build-it-yourself).`);
-  if (changed === text) throw new Error('the readme doesn’t say that the site isn’t online');
-  writeFileSync(path, changed);
-} else {
-  const [out] = options.filter((one) => !one.startsWith('--'));
-  if (!out) throw new Error('which folder?');
-  const site = siteFolder(out, { name: 'rattleforge', workers_dev: false, routes: [{ pattern: HOST, custom_domain: true }] }, `# RattleForge's site
+const [out] = options.filter((one) => !one.startsWith('--'));
+if (!out) throw new Error('which folder?');
+const site = siteFolder(out, { name: 'rattleforge', workers_dev: false, routes: [{ pattern: HOST, custom_domain: true }] }, `# RattleForge's site
 
 Built from web/app on the branch rattle-c by scripts/launch.mjs. Change it there, not here.
 `);
-  const dist = join(site.folder, 'dist');
-  if (/noindex/i.test(readFileSync(join(dist, '_headers'), 'utf8'))) throw new Error('dist/ keeps search engines away');
-  cpSync(join(app, 'launch', PICTURE), join(dist, PICTURE));
+const dist = join(site.folder, 'dist');
+if (/noindex/i.test(readFileSync(join(dist, '_headers'), 'utf8'))) throw new Error('dist/ keeps search engines away');
+cpSync(join(app, 'launch', PICTURE), join(dist, PICTURE));
 
-  // Open Graph's tags (https://ogp.me). X reads them too, but for the shape of its card.
-  const tag = (kind, name, content) => `<meta ${kind}="${name}" content="${content}">\n`;
-  const canonical = (path) => `<link rel="canonical" href="${SITE}${path}">\n`;
-  site.edit('dist/index.html', '</head>', (end) => canonical('')
-    + tag('property', 'og:type', 'website') + tag('property', 'og:site_name', 'RattleForge') + tag('property', 'og:url', SITE)
-    + tag('property', 'og:title', TITLE) + tag('property', 'og:description', ABOUT)
-    + tag('property', 'og:image', SITE + PICTURE) + tag('property', 'og:image:type', 'image/png') + tag('property', 'og:image:width', 1200) + tag('property', 'og:image:height', 630)
-    + tag('property', 'og:image:alt', ALT) + tag('name', 'twitter:card', 'summary_large_image') + end);
-  // (Cloudflare serves these two without .html)
-  for (const name of ['privacy', 'licenses']) site.edit(`dist/${name}.html`, '</head>', (end) => canonical(name) + end);
+// Open Graph's tags (https://ogp.me). X reads them too, but for the shape of its card.
+const tag = (kind, name, content) => `<meta ${kind}="${name}" content="${content}">\n`;
+const canonical = (path) => `<link rel="canonical" href="${SITE}${path}">\n`;
+site.edit('dist/index.html', '</head>', (end) => canonical('')
+  + tag('property', 'og:type', 'website') + tag('property', 'og:site_name', 'RattleForge') + tag('property', 'og:url', SITE)
+  + tag('property', 'og:title', TITLE) + tag('property', 'og:description', ABOUT)
+  + tag('property', 'og:image', SITE + PICTURE) + tag('property', 'og:image:type', 'image/png') + tag('property', 'og:image:width', 1200) + tag('property', 'og:image:height', 630)
+  + tag('property', 'og:image:alt', ALT) + tag('name', 'twitter:card', 'summary_large_image') + end);
+// (Cloudflare serves these two without .html)
+for (const name of ['privacy', 'licenses']) site.edit(`dist/${name}.html`, '</head>', (end) => canonical(name) + end);
 
-  if (options.includes('--github')) {
-    const link = (look = '') => `<a${look} href="${CODE}" target="_blank" rel="noopener noreferrer">GitHub</a>`;
-    const licenses = '<a href="./licenses.html">Licenses</a>';
-    site.edit('dist/index.html', `${licenses}</span>\n</footer>`, (it) => it.replace(licenses, `${licenses} ${link()}`));
-    site.edit('dist/index.html', `${licenses}</p>`, (it) => it.replace(licenses, `${licenses} ${link()}`));
-    // (src/report.ts fills the issue in)
-    site.edit('dist/index.html', '<p id="reach"><a ', (it) => it.replace('>', ' class="links">'));
-    site.edit('dist/index.html', 'Follow me on X</a></p>', (it) => it.replace('</p>', ` <a id="report-bug" href="${CODE}/issues/new" target="_blank" rel="noopener noreferrer">Report a bug</a></p>`));
-    site.edit('dist/index.html', '<a class="ghost" href="./privacy.html">', (it) => `${link(' class="ghost"')}\n      ${it}`);
-  }
-  // The list of what works offline has the hash of each page, and these have changed.
-  execFileSync(process.execPath, [join(app, 'scripts/offline.mjs'), dist], { stdio: 'inherit' });
-  console.log(site.folder);
+if (options.includes('--github')) {
+  const link = (look = '') => `<a${look} href="${CODE}" target="_blank" rel="noopener noreferrer">GitHub</a>`;
+  const licenses = '<a href="./licenses.html">Licenses</a>';
+  site.edit('dist/index.html', `${licenses}</span>\n</footer>`, (it) => it.replace(licenses, `${licenses} ${link()}`));
+  site.edit('dist/index.html', `${licenses}</p>`, (it) => it.replace(licenses, `${licenses} ${link()}`));
+  // (src/report.ts fills the issue in)
+  site.edit('dist/index.html', '<p id="reach"><a ', (it) => it.replace('>', ' class="links">'));
+  site.edit('dist/index.html', 'Follow me on X</a></p>', (it) => it.replace('</p>', ` <a id="report-bug" href="${CODE}/issues/new" target="_blank" rel="noopener noreferrer">Report a bug</a></p>`));
+  site.edit('dist/index.html', '<a class="ghost" href="./privacy.html">', (it) => `${link(' class="ghost"')}\n      ${it}`);
 }
+// The list of what works offline has the hash of each page, and these have changed.
+execFileSync(process.execPath, [join(app, 'scripts/offline.mjs'), dist], { stdio: 'inherit' });
+console.log(site.folder);

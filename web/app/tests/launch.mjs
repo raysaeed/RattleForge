@@ -8,7 +8,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -79,17 +79,6 @@ await check('its code is that of Halfway, once it is fixed', () => {
   const letters = readFileSync(join(app, 'launch/link-preview.html'), 'utf8').match(/<pre>(.*?)<\/pre>/s)[1].replace(/<[^>]+>/g, '');
   const source = readFileSync(join(app, 'src/examples/halfway.rt'), 'utf8').replace('(low + high) / 2', 'low + (high - low) / 2').replace(/^ {4}\/\/.*\n/gm, '');
   assert(source.includes(letters), letters);
-});
-await check('the readme gets the address when asked, once', () => {
-  const copy = join(place, 'README.md');
-  copyFileSync(join(app, '../../README.md'), copy);
-  const before = readFileSync(copy, 'utf8');
-  if (before.includes(SITE)) return 'it has it already';
-  script('launch.mjs', ['--readme'], { README: copy });
-  const after = readFileSync(copy, 'utf8');
-  assert(after.includes(`](${SITE})`) && !after.includes("isn't online yet"));
-  assert.equal(after.split('\n').length, before.split('\n').length);
-  assert.throws(() => script('launch.mjs', ['--readme'], { README: copy }));
 });
 
 const { server, home } = await serve(() => {}, () => join(folders.launch, 'dist'));

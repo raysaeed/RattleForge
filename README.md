@@ -7,7 +7,7 @@ Write, run and prove [Rattle](https://github.com/anthropics/rattle) programs in 
 > [!WARNING]
 > RattleForge is a beta, and Rattle is a research preview with known holes. Use both for learning and playing, not for code that has to be right.
 
-The site isn't online yet. Until then, you can [build it yourself](#build-it-yourself).
+**Open it at [rattleforge.raysaeed.com](https://rattleforge.raysaeed.com/).** You can also [build it yourself](#build-it-yourself).
 
 ## What it does
 
@@ -54,9 +54,9 @@ Running needs a recent browser. Proving needs Chrome or Edge 137, Firefox 134 or
 | Where | What was tried |
 |---|---|
 | Chromium 158 on Linux | The page's automated tests: running, proving, the library check, sharing, lessons and offline use |
-| Edge 159 on Windows 11 | A test page with two recorded proofs: it accepted the right one and refused the wrong one. An earlier version of the editor page, without Prove, also opened on Windows |
-| An Android phone, in Chrome and in Firefox | Proving, on the preview site. In Chrome that was the Halfway example, with the bug and without it |
-| Prove with typed code on Windows; macOS, iPhones, Safari, and Firefox on a computer | Not tried |
+| A Windows PC and a MacBook | Running and proving, by hand, on December 24, 2026 |
+| An Android phone, in Chrome and in Firefox | Running and proving, by hand |
+| iPhones and Safari | Not confirmed yet |
 
 ## How it works
 
