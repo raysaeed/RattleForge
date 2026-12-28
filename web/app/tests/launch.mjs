@@ -53,6 +53,11 @@ await check('Cloudflare may add nothing to a page', () => {
   }
   assert.match(read('launch', 'dist/index.html'), /script-src 'self' 'wasm-unsafe-eval' 'sha256-[\w+/]{43}=';/);
 });
+await check('the privacy links of the real site go straight to the page', () => {
+  const links = (which) => read(which, 'dist/index.html').match(/href="[^"]*privacy[^"]*"/g);
+  for (const one of ['plain', 'launch']) assert.deepEqual(links(one), Array(3).fill('href="./privacy"'));
+  assert.deepEqual(links('preview'), Array(3).fill('href="./privacy.html"'));
+});
 await check('only the real site has an address, and only it says so', () => {
   const worker = (which) => JSON.parse(read(which, 'wrangler.jsonc'));
   assert.deepEqual([worker('launch').name, worker('launch').routes, worker('launch').workers_dev], ['rattleforge', [{ pattern: 'rattleforge.raysaeed.com', custom_domain: true }], false]);
