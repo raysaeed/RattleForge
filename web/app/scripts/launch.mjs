@@ -55,9 +55,9 @@ if (options.includes('--github')) {
   site.edit('dist/index.html', 'Follow me on X</a></p>', (it) => it.replace('</p>', ` <a id="report-bug" href="${CODE}/issues/new" target="_blank" rel="noopener noreferrer">Report a bug</a></p>`));
   site.edit('dist/index.html', '<a class="ghost" href="./privacy.html">', (it) => `${link(' class="ghost"')}\n      ${it}`);
 }
-// Straight to the address that Cloudflare gives the page, as privacy.html only forwards to it. Other servers know no
+// Straight to the addresses that Cloudflare gives them, as NAME.html only forwards to /NAME. Other servers know no
 // address but the file's own, so dist/ keeps that. The offline worker answers both.
-site.edit('dist/index.html', /href="\.\/privacy\.html"/g, 'href="./privacy"');
+site.edit('dist/index.html', /href="\.\/(privacy|licenses)\.html"/g, 'href="./$1"');
 // The list of what works offline has the hash of each page, and these have changed.
 execFileSync(process.execPath, [join(app, 'scripts/offline.mjs'), dist], { stdio: 'inherit' });
 console.log(site.folder);

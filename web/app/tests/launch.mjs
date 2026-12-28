@@ -53,10 +53,12 @@ await check('Cloudflare may add nothing to a page', () => {
   }
   assert.match(read('launch', 'dist/index.html'), /script-src 'self' 'wasm-unsafe-eval' 'sha256-[\w+/]{43}=';/);
 });
-await check('the privacy links of the real site go straight to the page', () => {
-  const links = (which) => read(which, 'dist/index.html').match(/href="[^"]*privacy[^"]*"/g);
-  for (const one of ['plain', 'launch']) assert.deepEqual(links(one), Array(3).fill('href="./privacy"'));
-  assert.deepEqual(links('preview'), Array(3).fill('href="./privacy.html"'));
+await check('the privacy and licenses links of the real site go straight to the page', () => {
+  for (const name of ['privacy', 'licenses']) {
+    const links = (which) => read(which, 'dist/index.html').match(new RegExp(`href="[^"]*${name}[^"]*"`, 'g'));
+    for (const one of ['plain', 'launch']) assert.deepEqual(links(one), Array(3).fill(`href="./${name}"`));
+    assert.deepEqual(links('preview'), Array(3).fill(`href="./${name}.html"`));
+  }
 });
 await check('only the real site has an address, and only it says so', () => {
   const worker = (which) => JSON.parse(read(which, 'wrangler.jsonc'));
