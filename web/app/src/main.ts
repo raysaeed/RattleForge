@@ -531,6 +531,9 @@ function open(next: store.Program, fromLink = false) {
   welcome.opened(program.id, visiting);
 }
 
+/** What index.html calls the page. Search engines run it too, so what opens first for everyone keeps this title. */
+const TITLE = document.title;
+
 /** The last word gets the color, as in the headings of raysaeed.com. The name of the reader's own program is a button. */
 function sayName() {
   renaming = null;
@@ -552,7 +555,7 @@ function sayName() {
     $('title').replaceChildren(button);
   } else $('title').replaceChildren(name.slice(0, cut), last);
   $('about').textContent = store.exampleIds().find((one) => one.id === program.id)?.about ?? lessons.about(program.id) ?? (visiting ? 'Shared with you' : '');
-  document.title = `${name} · RattleForge`;
+  document.title = !visiting && program.id === store.exampleIds()[0].id ? TITLE : `${name} · RattleForge`;
 }
 
 /** The field that the name is changed in, while it is. */

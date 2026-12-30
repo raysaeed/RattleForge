@@ -11,7 +11,7 @@
 // `npx wrangler deploy` in the folder puts the site online, and gives it its address.
 
 import { execFileSync } from 'node:child_process';
-import { cpSync, readFileSync } from 'node:fs';
+import { cpSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, siteFolder } from './site-folder.mjs';
 
@@ -43,7 +43,19 @@ site.edit('dist/index.html', '</head>', (end) => canonical('')
   + tag('property', 'og:image', SITE + PICTURE) + tag('property', 'og:image:type', 'image/png') + tag('property', 'og:image:width', 1200) + tag('property', 'og:image:height', 630)
   + tag('property', 'og:image:alt', ALT) + tag('name', 'twitter:card', 'summary_large_image') + end);
 // (Cloudflare serves these two without .html)
-for (const name of ['privacy', 'licenses']) site.edit(`dist/${name}.html`, '</head>', (end) => canonical(name) + end);
+const others = ['privacy', 'licenses'];
+for (const name of others) site.edit(`dist/${name}.html`, '</head>', (end) => canonical(name) + end);
+
+// For search engines: every page by its address (https://www.sitemaps.org/protocol.html), and where that list is.
+writeFileSync(join(dist, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${['', ...others].map((path) => `  <url><loc>${SITE}${path}</loc></url>\n`).join('')}</urlset>
+`);
+writeFileSync(join(dist, 'robots.txt'), `User-agent: *
+Allow: /
+
+Sitemap: ${SITE}sitemap.xml
+`);
 
 if (options.includes('--github')) {
   const link = (look = '') => `<a${look} href="${CODE}" target="_blank" rel="noopener noreferrer">GitHub</a>`;

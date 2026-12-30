@@ -8,7 +8,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -60,6 +60,14 @@ await check('the privacy and licenses links of the real site go straight to the 
     assert.deepEqual(links('preview'), Array(3).fill(`href="./${name}.html"`));
   }
 });
+await check('search engines may read everything, and find a list of the pages', () => {
+  const pages = readdirSync(join(folders.launch, 'dist')).filter((name) => name.endsWith('.html')).sort();
+  const canonical = pages.map((name) => read('launch', `dist/${name}`).match(/<link rel="canonical" href="([^"]+)">/)[1]);
+  assert.deepEqual([...read('launch', 'dist/sitemap.xml').matchAll(/<loc>(.*?)<\/loc>/g)].map(([, url]) => url).sort(), canonical.sort());
+  assert.equal(read('launch', 'dist/robots.txt'), `User-agent: *\nAllow: /\n\nSitemap: ${SITE}sitemap.xml\n`);
+  assert.doesNotMatch(read('launch', 'dist/sw.js'), /robots\.txt|sitemap\.xml/);
+  for (const name of ['robots.txt', 'sitemap.xml']) assert(!existsSync(join(folders.preview, 'dist', name)), name);
+});
 await check('only the real site has an address, and only it says so', () => {
   const worker = (which) => JSON.parse(read(which, 'wrangler.jsonc'));
   assert.deepEqual([worker('launch').name, worker('launch').routes, worker('launch').workers_dev], ['rattleforge', [{ pattern: 'rattleforge.raysaeed.com', custom_domain: true }], false]);
@@ -101,6 +109,9 @@ await check('the tags, as a browser reads them', async () => {
   assert.deepEqual([tags['og:type'], tags['og:url'], tags['og:image'], tags['twitter:card']], ['website', SITE, `${SITE}link-preview.png`, 'summary_large_image']);
   for (const name of ['og:title', 'og:description', 'og:image:alt']) assert(tags[name].length > 20 && tags[name].length < 200, name);
   assert.doesNotMatch(tags['og:title'] + tags['og:description'], /Anthropic|Claude/);
+  // The title stays once the app runs, as search engines run it too.
+  await page.waitForFunction(() => document.body.dataset.state === 'ready');
+  assert.equal(await page.title(), 'RattleForge: write, run and prove Rattle in your browser');
   await page.close();
   return tags['og:title'];
 });
